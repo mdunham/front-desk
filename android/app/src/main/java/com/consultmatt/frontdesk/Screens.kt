@@ -135,7 +135,7 @@ fun App(api: Api, showing: Boolean, alerts: Alerts, opened: String?, taken: () -
                         val back = { if (call != null && !fromSearch) call = null else { person = null; call = null; fromSearch = false } }
                         BackHandler(onBack = back)
                         val backTo = if (fromSearch) "search" else if (call != null) "conversation" else "inbox"
-                        key(person, call) { HistoryScreen(api, showing, person!!, call, backTo, back, openCall = { call = it }, signedOut = signedOut) }
+                        key(person, call) { HistoryScreen(api, showing, person!!, call, backTo, back, openCall = { call = it }, signedOut = signedOut, unsaved = editing?.dirty == true) }
                     }
                     else -> Column(Modifier.fillMaxSize()) {
                         Box(Modifier.weight(1f)) {

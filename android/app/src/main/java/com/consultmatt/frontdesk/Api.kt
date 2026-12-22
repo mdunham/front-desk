@@ -51,6 +51,11 @@ class Api(private val jar: Jar, private val server: String = SERVER) {
     fun publish(draft: Long) = ask("POST", "/api/setup/publish", JSONObject().put("draft", draft))
     fun describeRule(text: String, groups: List<String>) = ask("POST", "/api/setup/describe", JSONObject().put("text", text).put("groups", JSONArray(groups)))
     fun tryNumber(body: JSONObject) = ask("POST", "/api/setup/try", body)
+    fun saveTopic(id: Int?, name: String, hint: String, retired: Boolean) =
+        ask(if (id == null) "POST" else "PUT", if (id == null) "/api/topics" else "/api/topics/$id", JSONObject().put("name", name).put("hint", hint).put("retired", retired))
+    fun testDraft(body: JSONObject) = ask("POST", "/api/setup/test", body)
+    fun findFact(right: String) = ask("POST", "/api/setup/fix", JSONObject().put("right", right))
+    fun saveFix(body: JSONObject) = ask("POST", "/api/setup/fix/save", body)
     fun useAgain(version: Long) = ask("POST", "/api/setup/versions/$version/live")
 
     /** A saved sample of one voice, or nothing if it didn't come. */
