@@ -3,6 +3,7 @@ import { decodeMulaw, Up2, Down3, fromB64, toB64, pcmBytes, bytesPcm } from "./a
 import { writeCall, forgetOldTranscripts } from "./store.js";
 import { api, webPage, forgetOldSignIns } from "./signin.js";
 import { sendReminders } from "./reminders.js";
+import { callBackTwiml } from "./callback.js";
 import { line, runLine, pausedEmail } from "./line.js";
 import { phoneCost, reportedCost, guessedCost } from "./prices.js";
 
@@ -64,6 +65,10 @@ export default {
     if (request.method !== "POST") return new Response("Front desk is running.");
     const p = new URLSearchParams(await request.text());
     if (!(await fromTwilio(request, env, p))) return new Response("no", { status: 403 });
+    if (url.pathname === "/callback" || url.pathname.startsWith("/callback/")) {
+      try { return await callBackTwiml(env, url, p, { twiml, xml }); }
+      catch (e) { console.error("call back", e.message); return twiml("<Say>Sorry, something went wrong. Goodbye.</Say><Hangup/>"); }
+    }
     const sid = p.get("CallSid") || "", to = p.get("To") || "", from = p.get("From") || "";
     // The call's own object keeps the record, then copies it to the database. Trouble here never holds up the caller.
     const save = (more) => {

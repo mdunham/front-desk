@@ -2,7 +2,7 @@
 // wrangler.jsonc, so an upload never undoes them, and not in D1, so calls don't depend on the database.
 // It handles one request at a time, so calls arriving together can't slip past a limit.
 import { BUSINESS, personNumber, forgetOldTranscripts, oldTranscripts } from "./store.js";
-import { NUMBER, CHECKED, longestCall } from "./prices.js";
+import { NUMBER, CHECKED, longestCall, CALLBACK_MINUTES, callbackCost } from "./prices.js";
 import { inCentral } from "./reminders.js";
 
 export const line = (env, method, ...args) => env.CALL.get(env.CALL.idFromName(`line:${BUSINESS}`)).line(method, ...args);
@@ -15,6 +15,7 @@ const CHOICES = {
   hidden: ["answer", "voicemail"], // callers who hide their number
 };
 const MOST_BLOCKED = 500;
+const RINGING = 90e3; // long enough to ring the cell and press 1
 
 const days = (now) => { const { year, month, day } = inCentral(now), two = (n) => String(n).padStart(2, "0"); return { month: `${year}-${two(month)}`, day: `${year}-${two(month)}-${two(day)}` }; };
 
@@ -44,12 +45,16 @@ function refusal(sql, why, now) {
 }
 
 // Runs inside the Durable Object. None of these wait for anything, so each one happens all at once.
+// The one call back under way, if any.
+const current = (sql, id, now) => sql.exec("SELECT * FROM callback WHERE id = ? AND until > ?", id, now).toArray()[0];
+const isBlocked = (sql, number) => !!sql.exec("SELECT 1 FROM blocked WHERE number = ?", number).toArray().length;
+
 const methods = {
   settings,
   // A call came in: is the caller blocked, and could the assistant take it?
   arrive(sql, env, from, to, now = Date.now()) {
     const number = personNumber(from, to);
-    const blocked = number ? !!sql.exec("SELECT 1 FROM blocked WHERE number = ?", number).toArray().length : settings(sql, env).hidden === "voicemail";
+    const blocked = number ? isBlocked(sql, number) : settings(sql, env).hidden === "voicemail";
     const { paused } = costs(sql, env, now);
     return { blocked, ...(!blocked && paused && refusal(sql, paused, now)) };
   },
@@ -69,6 +74,42 @@ const methods = {
     sql.exec(`INSERT INTO costs (call_id, month, day, phone, assistant) VALUES (?1, ?2, ?3, ?4, coalesce(?5, 0))
       ON CONFLICT DO UPDATE SET phone = excluded.phone, assistant = coalesce(?5, assistant)`, id, month, day, phone, assistant ?? null);
   },
+  // Call backs. One at a time, so two taps or two devices can't start two. The most it could cost is set aside
+  // until Twilio says how long it really was.
+  startCallback(sql, env, number, business, name, now = Date.now()) {
+    if (isBlocked(sql, number)) return { why: "blocked" };
+    if (sql.exec("SELECT 1 FROM callback WHERE until > ?", now).toArray().length) return { why: "busy" };
+    const most = callbackCost(CALLBACK_MINUTES * 60, CALLBACK_MINUTES * 60);
+    if (costs(sql, env, now).total + most > settings(sql, env).monthlyLimit * 1e6) return { why: "month" };
+    const id = crypto.randomUUID(), { month, day } = days(now);
+    sql.exec("DELETE FROM callback WHERE at < ?", now - 86400e3);
+    sql.exec("INSERT INTO callback (id, number, business, name, at, until) VALUES (?, ?, ?, ?, ?, ?)", id, number, business, name ?? null, now, now + RINGING);
+    sql.exec("INSERT INTO costs (call_id, month, day, phone) VALUES (?, ?, ?, ?)", `back:${id}`, month, day, most);
+    return { id };
+  },
+  calling(sql, env, now = Date.now()) { return sql.exec("SELECT number FROM callback WHERE until > ?", now).toArray()[0]?.number ?? null; },
+  // Matthew's cell answered. A request for a call back that's over, or too late, gets nothing.
+  answerCallback(sql, env, id, now = Date.now()) {
+    const c = current(sql, id, now);
+    if (!c) return null;
+    sql.exec("UPDATE callback SET until = ? WHERE id = ?", now + CALLBACK_MINUTES * 60e3 + RINGING, id);
+    return { number: c.number, name: c.name };
+  },
+  // Matthew pressed 1.
+  connectCallback(sql, env, id, now = Date.now()) {
+    const c = current(sql, id, now);
+    if (!c || isBlocked(sql, c.number)) return null;
+    sql.exec("UPDATE callback SET connected = 1 WHERE id = ?", id);
+    return { number: c.number, business: c.business };
+  },
+  dialedCallback(sql, env, id, seconds) { sql.exec("UPDATE callback SET seconds = ? WHERE id = ?", seconds, id); },
+  // Matthew's side of the call ended. With no word on how long the other side lasted, count it as just as long.
+  endCallback(sql, env, id, cellSeconds) {
+    const c = sql.exec("SELECT connected, seconds FROM callback WHERE id = ?", id).toArray()[0];
+    if (!c) return;
+    sql.exec("UPDATE callback SET until = 0 WHERE id = ?", id);
+    sql.exec("UPDATE costs SET phone = ? WHERE call_id = ?", callbackCost(cellSeconds, c.seconds ?? (c.connected ? cellSeconds : 0)), `back:${id}`);
+  },
   show(sql, env, now = Date.now()) {
     return { settings: settings(sql, env), costs: costs(sql, env, now), blocked: sql.exec("SELECT number, at FROM blocked ORDER BY at DESC, number").toArray() };
   },
@@ -85,6 +126,7 @@ const methods = {
 };
 export function runLine(sql, env, method, args) {
   sql.exec(`CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS callback (id TEXT PRIMARY KEY, number TEXT NOT NULL, business TEXT NOT NULL, name TEXT, at INTEGER NOT NULL, until INTEGER NOT NULL, connected INTEGER NOT NULL DEFAULT 0, seconds INTEGER);
     CREATE TABLE IF NOT EXISTS blocked (number TEXT PRIMARY KEY, at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS costs (call_id TEXT PRIMARY KEY, month TEXT NOT NULL, day TEXT NOT NULL, started INTEGER NOT NULL DEFAULT 0, phone INTEGER NOT NULL DEFAULT 0, assistant INTEGER NOT NULL DEFAULT 0);
     CREATE INDEX IF NOT EXISTS costs_by_month ON costs (month);
