@@ -62,6 +62,9 @@ export async function chatTests({ BASE, ok, emails, sql, writer, seen, script })
   talk("Matthew will get it.", { action: "message", message: { name: "Pat Example", callback: "pat@example.com", reason: "Wants a phone assistant", answers: [{ number: 2, answer: "Missed calls" }] } });
   r = await say("Yes", ip, chat);
   ok("chat: a message is saved", r.action === "message", x(r));
+  writer.reply = { ...writer.reply, message: { name: "Pat Example", callback: "Pat@example.com", reason: "Wants a phone assistant." } };
+  r = await say("Yes, send it", ip, chat);
+  const again = r.action;
   talk("Anything else?");
   r = await say("Thanks", ip, chat);
   ok("chat: it's told what is saved already", /Already saved for Matthew/.test(body().systemInstruction.parts[0].text));
@@ -75,12 +78,13 @@ export async function chatTests({ BASE, ok, emails, sql, writer, seen, script })
   await wait(1500);
   ok("chat: one email once it goes quiet, with the message and the transcript", emails.length === mail + 1 && /Message from Pat Example/.test(mailed.subject) && /TRANSCRIPT\nAssistant: Hi, I'm Matthew's automated[^]*Caller: What does Matthew do\?/.test(mailed.text) && /Missed calls/.test(mailed.text) && !mailed.text.includes("web:"), x(mailed));
   const c = sql(`SELECT * FROM calls WHERE id = '${chat.id}'`)[0];
-  ok("chat: it's over in the database then, with every line", c.chat === 1 && c.ended_at && sql(`SELECT count(*) AS n FROM transcript_lines WHERE call_id = '${chat.id}'`)[0].n === 9, x(c));
+  ok("chat: it's over in the database then, with every line", c.chat === 1 && c.ended_at && sql(`SELECT count(*) AS n FROM transcript_lines WHERE call_id = '${chat.id}'`)[0].n === 11, x(c));
+  ok("chat: the same message again isn't saved twice", again === "message" && sql(`SELECT count(*) AS n FROM messages WHERE call_id = '${chat.id}'`)[0].n === 1);
   r = await say("One more thing", ip, chat);
-  ok("chat: they can still carry on", r.reply === "Anything else?" && body().contents.length === 9, x(r));
+  ok("chat: they can still carry on", r.reply === "Anything else?" && body().contents.length === 11, x(r));
 
   talk("Matthew will get it.", { action: "message", message: { name: "Pat", reason: "Another thing" } });
-  await say("Two", ip, chat); await say("Three", ip, chat);
+  await say("Two", ip, chat); writer.reply.message.reason = "A third thing"; await say("Three", ip, chat); writer.reply.message.reason = "A fourth thing";
   r = await say("Four", ip, chat);
   ok("chat: a fourth message isn't promised, and the page offers the form", r.why === "full" && !r.reply && (await press("/web/message", ip, { id: chat.id, key: chat.key, name: "Pat", contact: "620-555-0100", message: "Four" })).sent, x(r));
 
