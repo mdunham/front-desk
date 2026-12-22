@@ -32,6 +32,11 @@ const shape = (topics) => ({ type: "object", required: ["reply", "action"], prop
   ...(topics.length && { topics: { type: "array", items: { type: "string", enum: topics.map((t) => t.name) } } }),
 } });
 
+// Whether a message says nothing an earlier one didn't. Anything different is kept, so no real one is lost.
+const plain = (v) => String(v ?? "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+const same = (old, now) => ["name", "callback", "reason", "business", "best_time"].every((k) => !plain(now[k]) || plain(now[k]) === plain(old[k])) && (!now.urgent || old.urgent)
+  && now.answers.every((a) => (old.answers || []).some((b) => b.question === a.question && plain(b.answer) === plain(a.answer)));
+
 // What differs from a call. The instructions before it are the ones a caller gets (profile.js).
 const typed = (messages) => `
 
@@ -40,10 +45,10 @@ Everything is typed, and nobody hears anything. Where the instructions say call 
 They were already greeted with: ${JSON.stringify(hello)}
 You can't run tools here. Fill in the form instead: "reply" is what you write next, and "action" is one of these.
 - talk: only the reply.
-- message: in place of save_message, once they have agreed the details are right. Put the details in "message", and tell them ${profile.owner} will get it.
+- message: in place of save_message. First read the details back with the action talk, and use message only once they say those are right. Put the details in "message", and tell them ${profile.owner} will get it.
 - owner: in place of transfer_to_owner. ${profile.owner} can't join a chat. Say they can press Call and ask for him there, or offer to take a message.
 - end: in place of end_call, with your goodbye.
-${messages.length ? `Already saved for ${profile.owner}: ${JSON.stringify(messages.map(({ name, callback, reason }) => ({ name, callback, reason })))}. Only save again if they ask for something new.` : "Nothing has been saved yet. Never say it has unless the action is message."}`;
+${messages.length ? `Already saved for ${profile.owner}: ${JSON.stringify(messages.map(({ name, callback, reason }) => ({ name, callback, reason })))}. ${profile.owner} has that. A yes, a thank you or "send it" now is not a new message, so use talk. Only save again if they ask for something new.` : "Nothing has been saved yet. Never say it has unless the action is message."}`;
 
 // Google wants turns that alternate, starting with the visitor.
 function turns(lines) {
@@ -80,13 +85,15 @@ export async function chatTurn(call, words) {
       answers: answered(message?.answers, plan.questions), ...(message?.urgent === true && { urgent: true }), at: Date.now() };
     // No reply, or a promise to pass on a message that isn't there. What the visitor wrote is still kept.
     if (!said || (saved && !saved.reason)) { await call.save({ lines, endedAt: undefined }); return { why: "trouble" }; }
+    // The same message again, usually after a "yes, send it": Matthew has it, so it isn't saved twice.
+    const repeat = saved && (rec.messages || []).some((m) => same(m, saved)), adds = saved && !repeat;
     // No room for another message, so the page offers the form. Nothing promises it was saved.
-    if (saved && (rec.messages || []).length >= MOST_MESSAGES) { await call.save({ lines, endedAt: undefined }); return { why: "full" }; }
+    if (adds && (rec.messages || []).length >= MOST_MESSAGES) { await call.save({ lines, endedAt: undefined }); return { why: "full" }; }
     const found = (plan.topics || []).filter((t) => Array.isArray(topics) && topics.includes(t.name)).map((t) => t.id);
     await call.save({ lines: [...lines, { who: "Assistant", text: said, at: Date.now() }], endedAt: undefined,
-      ...(saved && { messages: [...(rec.messages || []), saved] }), ...(found.length && { topics: [...new Set([...(rec.topics || []), ...found])] }) });
+      ...(adds && { messages: [...(rec.messages || []), saved] }), ...(found.length && { topics: [...new Set([...(rec.topics || []), ...found])] }) });
     // The rest waits for the end of the chat. This can't.
-    if (saved?.urgent) call.ctx.waitUntil(call.email(`URGENT: Message from ${saved.name || "a website visitor"}`, `${written([saved])[0]}\n\nFrom a chat on your website that may still be going.`).catch((e) => console.error("email", e.message)));
+    if (adds && saved.urgent) call.ctx.waitUntil(call.email(`URGENT: Message from ${saved.name || "a website visitor"}`, `${written([saved])[0]}\n\nFrom a chat on your website that may still be going.`).catch((e) => console.error("email", e.message)));
     if (action === "end") await chatLeft(call);
     return { reply: said, action: saved ? "message" : ["owner", "end"].includes(action) ? action : "talk" };
   } finally { call.chatting = false; }

@@ -2,7 +2,7 @@
 
 A button on consult-matt.com that lets a visitor talk to Matthew's assistant from their browser, by typing or by voice, with no phone and no Twilio. The code is `worker/src/chat.js` (the text chat), `worker/src/webcall.js` (starting a chat or a call), `worker/src/webring.js` (ringing Matthew and joining the two browsers) and the parts of the `Call` object marked `web`.
 
-**Where it stands:** the server, the page visitors see, the text chat, and answering on the Front Desk website are built, and tested with pretend calls between two real browsers with pretend microphones. Matthew has had one real call with the assistant from his phone's browser (December 22, 2026). The chat has only met a pretend model. The button itself comes next (plan phase 8). It is off until Matthew turns it on, with "Website calls" on the Business line screen.
+**Where it stands:** the server, the page visitors see, the text chat, and answering on the Front Desk website are built, and tested with pretend calls between two real browsers with pretend microphones. Matthew has had one real call with the assistant from his phone's browser (December 22, 2026). The button and the chat went live the same evening, and a test chat with the real model answered well. Answering and taking over haven't been tried for real. "Website calls and chats" is the switch, on the Business line screen.
 
 ## The simple version
 
@@ -31,7 +31,7 @@ It is the only Front Desk page that opens without signing in. It has no keys in 
 Matthew asked on December 22, 2026 for "the same similar type of AI, but with text messaging". So a chat uses the published setup: the same facts, questions, topics and own instructions as a call. The greeting is a fixed one, because "thanks for calling" doesn't suit a chat: *"Hi, I'm Matthew's automated assistant, and I keep a transcript for him. How can I help?"*
 
 - **It starts with the first message,** so someone who only opens the page isn't counted and costs nothing.
-- **It takes messages** the way it does on a call, up to three in one chat. After that the page opens the message form.
+- **It takes messages** the way it does on a call, up to three in one chat. It reads the details back first, and the same message given twice is saved once. After that the page opens the message form.
 - **Asking for Matthew:** he can't join a chat. The assistant says so and the page offers **Call and ask for Matthew**. On that call, asking for him rings his open screens.
 - **In the inbox** it says "Website chat", with the transcript and any message. The Android app calls it "Assistant answered" for now.
 - **One email** comes when the chat has been quiet for 10 minutes, or a minute after the visitor closes the page or says goodbye. An urgent message is emailed at once. A visitor can carry on after that, and then a second email follows.
