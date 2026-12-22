@@ -157,7 +157,7 @@ textarea { display: block; width: 100%; box-sizing: border-box; margin-bottom: 1
 #assistant #draftState { margin: 0 0 10px; font-weight: 600; color: var(--ink) }
 #past li button { min-height: 44px; font-size: 15px; padding: 0 16px }
 #panels { margin: 16px 0 4px }
-#callers input, .rule select, .rule textarea { font-size: 16px; letter-spacing: 0 }
+#callers input, .rule select, .rule textarea, #describe textarea { font-size: 16px; letter-spacing: 0 }
 #callers input { height: 44px; margin-bottom: 12px }
 #callers input[type=checkbox] { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--ink) }
 .rule, .group { margin-bottom: 10px; padding: 4px 16px 12px; border: 1px solid var(--line); border-radius: 14px }
@@ -173,7 +173,7 @@ textarea { display: block; width: 100%; box-sizing: border-box; margin-bottom: 1
 .rule .item { border: 0; padding: 0 }
 .faked { padding: 10px 12px; border-radius: 10px; background: var(--panel); color: var(--ink); font-weight: 600 }
 #try .row { align-items: center; flex-wrap: nowrap } #try input { margin-bottom: 10px } #try .row input { margin: 0 } #try .row input { width: 140px; flex: none } #try select { flex: 1; min-width: 0 }
-#rules { margin-top: 14px } #tried ul { margin: 8px 0 0 }
+#rules { margin-top: 14px } #describe { margin-top: 20px } #describe label { display: block; margin-bottom: 6px; font-weight: 600 } #filled ul { margin: 8px 0 0 } #tried ul { margin: 8px 0 0 }
 #tried li { display: block; padding: 8px 0; font-size: 14px }
 [hidden] { display: none !important }
 </style>
@@ -277,6 +277,13 @@ textarea { display: block; width: 100%; box-sizing: border-box; margin-bottom: 1
   <p>The first rule that matches a caller is the only one used. Blocked numbers are checked before any rule, and anyone can still press 0 to try you.</p>
   <div id="rules"></div>
   <button type="button" class="plain add" id="addRule">Add a rule</button>
+  <form id="describe">
+    <label for="words">Describe a rule</label>
+    <textarea id="words" rows="3" maxlength="600" placeholder="For example: when a new caller calls after 6 PM, take a message and mark it urgent."></textarea>
+    <p>It fills in a new rule above for you to check. Nothing is saved until you save the draft.</p>
+    <button class="plain">Fill in the form</button>
+  </form>
+  <div id="filled" aria-live="polite"></div>
   <h2>Groups</h2>
   <p>A named list of numbers that rules can share, such as Suppliers.</p>
   <div id="groups"></div>
@@ -355,10 +362,10 @@ function forget() {
   offFlag(false);
   asked++; drawn = "";
   ruleFor = null; $("tryNumber").value = "";
-  for (const id of ["rules", "groups", "tried", "makeRule", "rows", "callBack", "calls", "title", "sub", "hits", "count", "blocked", "lineNumber", "total", "parts"]) $(id).replaceChildren();
+  for (const id of ["rules", "groups", "tried", "filled", "makeRule", "rows", "callBack", "calls", "title", "sub", "hits", "count", "blocked", "lineNumber", "total", "parts"]) $(id).replaceChildren();
   setup = null; dirty = false; audio.pause();
   for (const id of ["voices", "past", "heardText", "draftState", "facts", "questions"]) $(id).replaceChildren();
-  for (const id of ["greetingOpen", "greetingClose", "manner", "own"]) $(id).value = "";
+  for (const id of ["greetingOpen", "greetingClose", "manner", "own", "words"]) $(id).value = "";
   $("blockNumber").value = ""; asking = null; $("confirm").hidden = true;
   $("q").value = ""; fromSearch = null; searched++; clearTimeout(typing);
 }
@@ -850,6 +857,24 @@ function ruleForCaller({ number, name }) {
   had.open = true;
   had.scrollIntoView({ block: "nearest" });
 }
+// The server fills in a rule from plain words. It lands on the screen like one typed by hand.
+async function describeRule() {
+  const text = $("words").value.trim();
+  if (!text) return error("Say what the rule should do.");
+  $("filled").replaceChildren(make("p", { textContent: "Filling in the form…" }));
+  const r = await ask("POST", "/api/setup/describe", { text, groups: groupNames() });
+  $("filled").replaceChildren();
+  if (r.status === 401) return load();
+  if (!r.ok) return error(r.error);
+  if ($("nav").hidden) return; // signed out while it was working
+  // A rule for certain numbers goes first, or a broader one could hide it. Others go last, so they hide nothing.
+  const first = !!r.rule.who.numbers?.length;
+  addRule(r.rule, first);
+  $("words").value = "";
+  $("filled").replaceChildren(make("article", {},
+    make("p", { className: "reason", textContent: `Filled in as the ${first ? "first" : "last"} rule. Check it, then save the draft.` }),
+    r.notes.length && make("ul", {}, ...r.notes.map((n) => make("li", { textContent: n })))));
+}
 async function tryNumber() {
   let data;
   try { data = typedRules(); } catch (e) { return error(e.message); }
@@ -1014,6 +1039,7 @@ $("addRule").onclick = () => addRule({ name: "", who: { numbers: [] }, then: {} 
 $("addGroup").onclick = () => addRow("groups", groupRow({ name: "", numbers: [] }));
 $("tryDay").replaceChildren(make("option", { value: "", textContent: "Right now" }), ...DAYS.map((d, i) => make("option", { value: i, textContent: d })));
 $("tryDay").onchange = () => ($("tryTime").hidden = !$("tryDay").value);
+$("describe").onsubmit = (e) => { e.preventDefault(); busy(describeRule); };
 $("try").onsubmit = (e) => { e.preventDefault(); busy(tryNumber); };
 $("addFact").onclick = () => addRow("facts", factRow({ title: "", text: "" }));
 $("addQuestion").onclick = () => addRow("questions", questionRow(""));

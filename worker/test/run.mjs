@@ -11,12 +11,14 @@ import { lineTests } from "./line.mjs";
 import { callbackTests } from "./callback.mjs";
 import { setupTests, builtInCall } from "./setup.mjs";
 import { matchingTests, explainTests, rulesTests } from "./rules.mjs";
+import { describeTests } from "./describe.mjs";
 const TOKEN = "test-token", PORT = 8799, BASE = `http://127.0.0.1:${PORT}`, emails = [];
 let script = "ok", fails = 0, seen = {}, usage = null, refused = 0;
 const ok = (n, c, x = "") => { console.log(c ? "PASS" : "FAIL", n, c ? "" : x); if (!c) fails++; };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const placed = []; let twilio = 201; // what pretend Twilio's REST API was asked, and how it answers
-const mock = createServer((q, r) => { let b = ""; q.on("data", (d) => (b += d)); q.on("end", () => { if (q.url.endsWith("/Calls.json")) { placed.push({ url: q.url, auth: q.headers.authorization, form: Object.fromEntries(new URLSearchParams(b)) }); return r.writeHead(twilio).end("{}"); } if (q.url.startsWith("/voices/")) return r.end("0123456789"); if (script === "nomail") return r.writeHead(500).end(); emails.push(JSON.parse(b)); r.end("{}"); }); });
+const writer = { asked: [], status: 200, reply: {} }; // the pretend text model
+const mock = createServer((q, r) => { let b = ""; q.on("data", (d) => (b += d)); q.on("end", () => { if (q.url.startsWith("/text/")) { writer.asked.push({ url: q.url, key: q.headers["x-goog-api-key"], body: JSON.parse(b) }); return r.writeHead(writer.status).end(JSON.stringify({ candidates: [{ content: { parts: [{ text: typeof writer.reply === "string" ? writer.reply : JSON.stringify(writer.reply) }] } }], usageMetadata: { promptTokenCount: 1000, candidatesTokenCount: 200 } })); } if (q.url.endsWith("/Calls.json")) { placed.push({ url: q.url, auth: q.headers.authorization, form: Object.fromEntries(new URLSearchParams(b)) }); return r.writeHead(twilio).end("{}"); } if (q.url.startsWith("/voices/")) return r.end("0123456789"); if (script === "nomail") return r.writeHead(500).end(); emails.push(JSON.parse(b)); r.end("{}"); }); });
 const wss = new WebSocketServer({ noServer: true });
 mock.on("upgrade", (q, s, h) => script === "down" ? s.end("HTTP/1.1 503 no\r\n\r\n") : setTimeout(() => wss.handleUpgrade(q, s, h, (w) => {
   seen = { url: q.url, audio: 0, msgs: [], texts: [] };
@@ -49,7 +51,7 @@ mock.on("upgrade", (q, s, h) => script === "down" ? s.end("HTTP/1.1 503 no\r\n\r
   });
 }), script === "late" ? 1500 : 0));
 await new Promise((r) => mock.listen(9133, r));
-const V = { TWILIO_AUTH_TOKEN: TOKEN, GEMINI_API_KEY: "k", OWNER_CELL: "+16205550123", OWNER_EMAIL: "me@example.com", RESEND_API_KEY: "r", RESEND_URL: "http://127.0.0.1:9133/emails", GEMINI_URL: "http://127.0.0.1:9133/live", MAX_CALLS_PER_DAY: "19", RING_ME_SECONDS: "18", TWILIO_ACCOUNT_SID: "ACtest", TWILIO_API_KEY_SID: "SKtest", TWILIO_API_KEY_SECRET: "made-up", TWILIO_URL: "http://127.0.0.1:9133", VOICES_URL: "http://127.0.0.1:9133/voices" };
+const V = { TWILIO_AUTH_TOKEN: TOKEN, GEMINI_API_KEY: "k", OWNER_CELL: "+16205550123", OWNER_EMAIL: "me@example.com", RESEND_API_KEY: "r", RESEND_URL: "http://127.0.0.1:9133/emails", GEMINI_URL: "http://127.0.0.1:9133/live", MAX_CALLS_PER_DAY: "19", RING_ME_SECONDS: "18", TWILIO_ACCOUNT_SID: "ACtest", TWILIO_API_KEY_SID: "SKtest", TWILIO_API_KEY_SECRET: "made-up", TWILIO_URL: "http://127.0.0.1:9133", VOICES_URL: "http://127.0.0.1:9133/voices", GEMINI_TEXT_URL: "http://127.0.0.1:9133/text" };
 let log = "";
 const quiet = { env: { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" }, encoding: "utf8" };
 const d1 = (dir, ...a) => spawnSync("npx", ["wrangler", "d1", ...a, "--local", "--persist-to", dir], quiet).stdout;
@@ -180,6 +182,7 @@ try {
   await callbackTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), post, mk, placed, twilio: (s) => (twilio = s) });
   await setupTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), post, mk, seen: () => seen, refused: () => refused });
   await rulesTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), post, mk, seen: () => seen });
+  await describeTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), writer });
 } catch (e) { fails++; console.log("FAIL crashed", e, log.slice(-2500)); }
 try { process.kill(-srv.pid); } catch {}
 console.log(fails ? `\n${fails} failed\n${log.slice(-1500)}` : "\nAll passed"); process.exit(fails ? 1 : 0);
