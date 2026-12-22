@@ -46,7 +46,9 @@ class Api(private val jar: Jar, internal val server: String = SERVER) {
     fun cancelReminder(sid: String) = ask("DELETE", "/api/calls/$sid/reminder")
 
     /** Says which way, so a tap on an old screen can't flip the line back. */
-    fun setLineOff(off: Boolean) = ask("PUT", "/api/line", JSONObject().put("name", "off").put("value", off))
+    fun setLineOff(off: Boolean) = setLine("off", off)
+    fun setLine(name: String, value: Any) = ask("PUT", "/api/line", JSONObject().put("name", name).put("value", value))
+    fun favorite(number: String, add: Boolean) = ask(if (add) "PUT" else "DELETE", "/api/line/favorites", JSONObject().put("number", number))
 
     fun setup() = ask("GET", "/api/setup")
 

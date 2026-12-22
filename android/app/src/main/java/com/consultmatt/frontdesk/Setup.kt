@@ -77,7 +77,7 @@ class Setup(val body: JSONObject) {
     }
 }
 
-const val OLD_SERVER = "The server is older than this app. It needs an update before setup works here."
+const val OLD_SERVER = "The server is older than this app. It needs an update before this screen works."
 
 /**
  * Nothing if the server is too old to say what this screen needs. Questions and topics came after the

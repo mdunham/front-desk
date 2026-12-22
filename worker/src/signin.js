@@ -120,7 +120,7 @@ async function signedInApi(request, env, path, me) {
     if (+(request.headers.get("content-length") || 0) > 1000) return reply(413, { error: "Too long." });
     return reply(200, await search(env, (await request.json().catch(() => null))?.q ?? ""));
   }
-  if (path === "/api/line" || path === "/api/line/blocked") {
+  if (path === "/api/line" || path === "/api/line/blocked" || path === "/api/line/favorites") {
     const done = await lineApi(request, env, path);
     if (done) return reply(...done);
   }

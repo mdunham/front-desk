@@ -4,6 +4,7 @@
 import { BUSINESS, personNumber, forgetOldTranscripts, oldTranscripts } from "./store.js";
 import { NUMBER, CHECKED, longestCall, CALLBACK_MINUTES, callbackCost, takeoverMost, TEXT_MOST } from "./prices.js";
 import { inCentral } from "./reminders.js";
+import { route, usual, validHours, HOURS } from "./route.js";
 
 export const line = (env, method, ...args) => env.CALL.get(env.CALL.idFromName(`line:${BUSINESS}`)).line(method, ...args);
 
@@ -14,8 +15,12 @@ const CHOICES = {
   transcriptDays: [30, 90, 182, 365, 730],
   hidden: ["answer", "voicemail"], // callers who hide their number
   off: [false, true], // the whole line: a message and voicemail only
+  answer: ["ring", "assistant", "only"], // who answers (route.js)
+  ringSeconds: [12, 15, 18, 21, 24, 27, 30],
+  favoritesRing: [true, false],
 };
 const MOST_BLOCKED = 500;
+const MOST_FAVORITES = 50;
 const DESCRIPTIONS_A_DAY = 20; // rules filled in from a description
 const TEXTS_A_DAY = 30; // ones Matthew sends
 const TALKS_A_DAY = 5; // each uses one of the voice connections that calls need too
@@ -25,7 +30,7 @@ const days = (now) => { const { year, month, day } = inCentral(now), two = (n) =
 
 function settings(sql, env) {
   const or = (value, other) => (+value >= 1 ? +value : other);
-  const s = { monthlyLimit: or(env.MONTHLY_LIMIT, 20), callsPerDay: or(env.MAX_CALLS_PER_DAY, 60), minutes: or(env.MAX_MINUTES, 6), transcriptDays: or(env.TRANSCRIPT_DAYS, 365), hidden: "answer", off: false };
+  const s = { monthlyLimit: or(env.MONTHLY_LIMIT, 20), callsPerDay: or(env.MAX_CALLS_PER_DAY, 60), minutes: or(env.MAX_MINUTES, 6), transcriptDays: or(env.TRANSCRIPT_DAYS, 365), hidden: "answer", off: false, ...usual(env), work: HOURS, favoritesRing: true, favorites: [] };
   for (const { name, value } of sql.exec("SELECT name, value FROM settings")) if (name in s) s[name] = JSON.parse(value);
   return s;
 }
@@ -66,11 +71,11 @@ const methods = {
   // A call came in: is the caller blocked, and could the assistant take it?
   arrive(sql, env, from, to, now = Date.now()) {
     const number = personNumber(from, to);
-    const { hidden, off } = settings(sql, env);
+    const s = settings(sql, env), { hidden, off } = s;
     const blocked = number ? isBlocked(sql, number) : hidden === "voicemail";
     if (off) return { blocked, off }; // no notice about limits: nothing is going to ring
     const { paused } = costs(sql, env, now);
-    return { blocked, ...(!blocked && paused && refusal(sql, paused, now)) };
+    return { blocked, route: route(s, number, now), ringSeconds: s.ringSeconds, ...(!blocked && paused && refusal(sql, paused, now)) };
   },
   // Asks for assistant time. The longest it could cost is set aside until the call reports what it really cost.
   claim(sql, env, id, now = Date.now()) {
@@ -203,7 +208,14 @@ const methods = {
   },
   set(sql, env, name, value) {
     put(sql, name, value);
-    sql.exec("DELETE FROM settings WHERE name LIKE 'told %'"); // a new limit gets its own notice
+    if (["monthlyLimit", "callsPerDay", "minutes"].includes(name)) sql.exec("DELETE FROM settings WHERE name LIKE 'told %'"); // a new limit gets its own notice
+  },
+  // Adds a favorite, or takes one away. Done here so two screens can't undo each other.
+  favorite(sql, env, number, add) {
+    const list = settings(sql, env).favorites.filter((n) => n !== number);
+    if (add && list.length >= MOST_FAVORITES) return false;
+    put(sql, "favorites", add ? [...list, number] : list);
+    return true;
   },
   block(sql, env, number, now = Date.now()) {
     if (sql.exec("SELECT count(*) AS n FROM blocked").one().n >= MOST_BLOCKED) return false;
@@ -251,8 +263,19 @@ export async function lineApi(request, env, path) {
     else if (!(await line(env, "block", number))) return [409, { error: `You can block up to ${MOST_BLOCKED} numbers.` }];
     return show();
   }
+  if (path === "/api/line/favorites" && (request.method === "PUT" || request.method === "DELETE")) {
+    const number = typedNumber(body.number);
+    if (!number) return [400, { error: "That isn't a full phone number." }];
+    if (!(await line(env, "favorite", number, request.method === "PUT"))) return [409, { error: `You can have up to ${MOST_FAVORITES} favorites.` }];
+    return show();
+  }
   if (path !== "/api/line" || request.method !== "PUT") return null;
   const { name, value, confirm } = body;
+  if (name === "work") {
+    if (!validHours(value)) return [400, { error: "Pick at least one day, and two different times." }];
+    await line(env, "set", name, { on: value.on, days: value.days, from: value.from, to: value.to });
+    return show();
+  }
   if (!Object.hasOwn(CHOICES, name) || !CHOICES[name].includes(value)) return [400, { error: "That isn't one of the choices." }];
   if (name !== "transcriptDays") { await line(env, "set", name, value); return show(); }
   // Keeping transcripts for less time deletes some now. The page has to send back how many, so nothing goes that wasn't shown.
