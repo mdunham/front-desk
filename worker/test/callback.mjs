@@ -1,7 +1,32 @@
 // Calling back from the business number. Run by run.mjs, with pretend Twilio's REST API.
+import { DatabaseSync } from "node:sqlite";
 import { canCall } from "../src/callback.js";
+import { runLine } from "../src/line.js";
+
+// The line's own storage, with a clock we can move: waiting out a real ring would slow every test run.
+function lostCallBack(ok) {
+  const db = new DatabaseSync(":memory:");
+  const sql = { exec: (q, ...a) => {
+    if (!a.length && q.includes(";")) return void db.exec(q);
+    const rows = db.prepare(q).all(...a);
+    return { toArray: () => rows, one: () => rows[0], [Symbol.iterator]: () => rows[Symbol.iterator]() };
+  } };
+  const run = (method, ...args) => runLine(sql, {}, method, args), t = Date.UTC(2026, 11, 10);
+  const start = (at) => run("startCallback", "+16205550166", "+16205550999", null, at);
+  const calls = (at) => run("show", at).costs.calls;
+  start(t);
+  ok("call back: set aside while the cell could still ring", calls(t + 60e3) === 60 * 14000);
+  ok("call back: never heard from again, so nothing counted", calls(t + 91e3) === 0, calls(t + 91e3));
+  const { id } = start(t + 100e3);
+  run("answerCallback", id, t + 110e3);
+  ok("call back: answered but never ended stays counted", calls(t + 3600e3) === 60 * 14000);
+  start(t + 7200e3);
+  start(t + 3 * 86400e3); // a day later the old record is dropped, after its money is released
+  ok("call back: a lost one is released before it's forgotten", calls(t + 4 * 86400e3) === 60 * 14000, calls(t + 4 * 86400e3));
+}
 
 export async function callbackTests({ BASE, ok, emails, sql, post, mk, placed, twilio }) {
+  lostCallBack(ok);
   const jar = {}, x = JSON.stringify, business = "+16205550999";
   const go = async (method, path, body, origin = BASE) => {
     const r = await fetch(BASE + path, { method, headers: { origin, "cf-connecting-ip": "203.0.113.203", cookie: Object.entries(jar).map((c) => c.join("=")).join("; ") }, body: body && x(body) });
