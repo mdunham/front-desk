@@ -3,7 +3,7 @@
 Keep this under 60 lines. Replace old lines instead of adding to them.
 
 **Phase:** 2, the inbox on the web (phase 1 waits on 1.4, which needs Matthew)
-**Next item:** 5.4, caller rules on the server. 2.7 waits on Matthew
+**Next item:** 5.5, caller rules screen. 2.7 waits on Matthew
 
 ## Waiting on Matthew
 
@@ -24,6 +24,7 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 
 ## Finished
 
+- 5.4: caller rules on the server (`worker/src/rules.js`, saved in each version under `rules` and `groups`; no screen until 5.5). The rule is picked when the call arrives and kept for the call; it shows on the transcript screen (`migrations/0007_rules.sql`). Topic tags wait for 5.7, key-press accepting for 5.9, and "Number verified" isn't shown yet (do it with 5.5). Tested with pretend calls in `npm test` (Dec 22, 2026)
 - 5.3: facts, questions and Matthew's own instructions on the Assistant screen. Answers are saved by question (`migrations/0006_answers.sql`) and show on the message card, in the call email and in search. Tested with pretend calls in `npm test` and the screen in a local browser. Whether the real voice asks them well is unproven (Dec 22, 2026)
 - 5.2: the Assistant screen on the web: voice (with saved samples in `worker/voices`), greeting, how much it says, tone, pauses, his own words, Save draft, Publish, earlier versions. A voice Google refuses gets one retry with `VOICE`; how Google really refuses one is a guess. Tested with pretend calls in `npm test` and a local browser (Dec 22, 2026)
 - Off switch on the Business line screen (the `off` setting): callers get voicemail, nothing rings, no assistant time. "Line is off" shows in the header. Tested with pretend calls (Dec 22, 2026)
@@ -45,7 +46,7 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 - Address: https://fd.consult-matt.com (Twilio webhook: POST `/voice`). It answers from outside; live audio through it is unproven. Fallback: https://frontdesk.md-inventory.workers.dev.
 - DNS stays at Hostinger. `fd` points at the Pages project `frontdesk-door`, whose only code is `worker/door/_worker.js`.
 - The Worker there runs `main` at 05a3b04 (5.1 and the off switch, migration 0005 applied; checked by hash, Dec 22). 5.2 is not uploaded yet. Uploads are manual until plan 2.7. Not yet proven there: a call saving to the live database, or a real call back.
-- The next upload needs: first apply `worker/migrations/0006_answers.sql` to the database (the new code can't save or show messages without it), then every file in `worker/src`. No new secrets, settings or Durable Object class. Voice samples aren't uploaded: the Worker reads them from `main` on GitHub, so they stop playing if the repository is made private.
+- The next upload needs: first apply `worker/migrations/0006_answers.sql`, then `0007_rules.sql`, to the database (the new code can't save calls or messages without them), then every file in `worker/src` (`rules.js` is new). No new secrets, settings or Durable Object class. Voice samples aren't uploaded: the Worker reads them from `main` on GitHub, so they stop playing if the repository is made private.
 
 ## Learned the hard way
 

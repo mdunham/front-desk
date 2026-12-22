@@ -1,6 +1,7 @@
 // The assistant's setup in versions: one draft, one live, all past ones kept (docs/ASSISTANT.md).
 // A call reads the live one once, as it starts, and keeps it to the end.
 import { BUSINESS } from "./store.js";
+import { validRules, validGroups, matchRule, needsHistory } from "./rules.js";
 import { profile, greeting, automated, instructions, TONES, TALK } from "./profile.js";
 
 // The parts of the setup a version holds. Owner, business name and the demo stay in code.
@@ -29,37 +30,55 @@ const FIELDS = {
   own: (v) => short(v, 2000),
   voice: (v) => typeof v === "string" && /^[A-Za-z0-9_-]{1,60}$/.test(v),
   pauseMs: (v) => Number.isInteger(v) && v >= 200 && v <= 2000,
+  // Caller rules and the named groups of numbers they can point at. See rules.js.
+  rules: (v) => validRules(v, OVERRIDES),
+  groups: validGroups,
 };
+const { greetingOpen: _o, greetingClose: _c, ...rest } = FIELDS;
+const OVERRIDES = { greetingOpen: _o, greetingClose: _c, ...Object.fromEntries(Object.entries(rest).filter(([k]) => k !== "rules" && k !== "groups")) };
 
 // Only known fields with sensible values. Anything else, stored or sent, is dropped for the built-in one.
 const clean = (data) => Object.fromEntries(Object.entries(data || {}).filter(([k, v]) => Object.hasOwn(FIELDS, k) && FIELDS[k](v)));
 
-// The finished plan for one call. Caller rules (plan item 5.4) will use `number` and `now`.
-export function planFor(env, version, number, now = Date.now()) {
-  const p = { ...profile, ...clean(version?.data) };
+// The finished plan for one call: the version, with the first matching caller rule laid over it.
+// `call` is { from, to }. The assistant only ever sees the result, never the rules or their names.
+export function planFor(env, version, call, now = Date.now(), before) {
+  const data = clean(version?.data), rule = matchRule(data, call, now, before);
+  const { answer = null, urgent = false, minutes = null, ...changes } = rule?.then ?? {};
+  const p = { ...profile, ...data, ...changes };
   return {
     version: version?.id ?? null,
+    rule: rule?.name ?? null,
+    answer, urgent, minutes,
     greeting: greeting(p),
-    instructions: instructions(p, number),
+    instructions: instructions(p, call.from),
     questions: p.questions,
     voice: p.voice || env.VOICE,
     pauseMs: p.pauseMs || +env.PAUSE_MS || 500,
   };
 }
 
+// Whether this number has called before now. Nothing if the database can't say.
+const calledBefore = async (env, { from, id = "" }) =>
+  !!(await env.DB.prepare("SELECT 1 FROM calls c JOIN people p ON p.id = c.person_id WHERE p.business_id = ?1 AND p.number = ?2 AND c.id <> ?3 LIMIT 1").bind(BUSINESS, from, id).first());
+
 const read = (row) => row && { id: row.id, state: row.state, createdAt: row.created_at, publishedAt: row.published_at, data: JSON.parse(row.data) };
 const one = async (env, state) =>
   read(await env.DB.prepare("SELECT * FROM versions WHERE business_id = ?1 AND state = ?2").bind(BUSINESS, state).first());
 
 // Never fails and never takes long: a database that's down or slow means the built-in setup.
-export async function livePlan(env, number, wait = 1500) {
+export async function livePlan(env, call, wait = 1500) {
   let timer;
+  const read = async () => {
+    const version = await one(env, "live");
+    const before = needsHistory(clean(version?.data).rules) ? await calledBefore(env, call).catch((e) => void console.error("history", e.message)) : undefined;
+    return planFor(env, version, call, Date.now(), before);
+  };
   try {
-    const version = await Promise.race([one(env, "live"), new Promise((_, no) => (timer = setTimeout(() => no(new Error("too slow")), wait)))]);
-    return planFor(env, version, number);
+    return await Promise.race([read(), new Promise((_, no) => (timer = setTimeout(() => no(new Error("too slow")), wait)))]);
   } catch (e) {
     console.error("setup", e.message);
-    return planFor(env, null, number);
+    return planFor(env, null, call);
   } finally { clearTimeout(timer); }
 }
 
@@ -103,6 +122,8 @@ export async function setupApi(request, env, path) {
     const body = await request.json().catch(() => null), data = clean(body?.data);
     const bad = Object.keys(body?.data || {}).filter((k) => !Object.hasOwn(data, k));
     if (!body?.data || bad.length) return [400, { error: `Check this and try again: ${bad.join(", ") || "nothing was sent"}.` }];
+    const lost = data.rules?.find((r) => r.who.group && !data.groups?.some((g) => g.name === r.who.group));
+    if (lost) return [400, { error: `The rule "${lost.name}" uses a group that isn't there.` }];
     // `base` is the draft the page was showing, so an old tab can't save over newer work.
     const draft = await one(env, "draft"), stale = [409, { error: "The draft changed somewhere else. Reload to see it." }];
     if ((draft?.id ?? null) !== (body.base ?? null)) return stale;

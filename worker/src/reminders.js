@@ -2,7 +2,7 @@
 import { BUSINESS } from "./store.js";
 
 const ZONE = "America/Chicago";
-const inZone = new Intl.DateTimeFormat("en-US", { timeZone: ZONE, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric" });
+const inZone = new Intl.DateTimeFormat("en-US", { timeZone: ZONE, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" });
 export const inCentral = (t) => Object.fromEntries(inZone.formatToParts(t).map((p) => [p.type, +p.value]));
 
 // The next 3 PM in Matthew's zone: today if that's still ahead, otherwise tomorrow. Daylight saving

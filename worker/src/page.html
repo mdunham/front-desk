@@ -403,7 +403,7 @@ function card(call, next, head, { dated, link, tagged } = {}) {
     make("div", { className: "head" },
       make("div", { className: `label ${color}` }, color === "blue" && make("span", { className: "mark", ariaHidden: "true" }), text),
       make("time", { className: "quiet", textContent: dated ? `${day(call.at)}, ${clock(call.at)}` : clock(call.at) })),
-    ...lines, tags.length && make("div", { className: "tags" }, ...tags), more.length && make("div", { className: "actions" }, ...more), waiting && remind);
+    ...lines, tagged && call.rule && make("div", { className: "quiet who", textContent: `Rule: ${call.rule}` }), tags.length && make("div", { className: "tags" }, ...tags), more.length && make("div", { className: "actions" }, ...more), waiting && remind);
 }
 // The message first, then what was said.
 function said(one, head) {
