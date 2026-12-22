@@ -4,6 +4,9 @@
     <!-- Message alerts: notifications, and the check that looks for them starts again after a restart. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Only for "Talk to the draft", and asked for when it's first pressed. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <!-- The sign-in never leaves this phone: no backup, and no copy to a new phone. -->
     <application
         android:allowBackup="false"

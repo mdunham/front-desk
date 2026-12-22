@@ -103,7 +103,17 @@ fun AssistantScreen(api: Api, showing: Boolean, editing: Editing?, change: (Edit
             }
         },
         test = { e ->
-            TypedTest(e, !busy, tested) { question, number, day, time ->
+            TypedTest(e, !busy, tested, talk = { number, day, time ->
+                TalkToDraft(showing, !busy) { session ->
+                    // What's on the screen is saved first, so that's what answers.
+                    run {
+                        val (next, problem) = api.save(e, publish = false)
+                        if (problem.isEmpty() && !next.dirty) session.start(api, talkAbout(next.setup.draft, number, day, time))
+                        else session.stop("")
+                        next to problem
+                    }
+                }
+            }) { question, number, day, time ->
                 tested = null
                 run {
                     val (next, result, problem) = api.test(e, question, number, day, time)
@@ -180,7 +190,7 @@ fun AssistantPanel(
                 return@Column
             }
             Text("Callers hear the published version. A draft is only for you.", style = Small, color = Muted)
-            Pick("What to set up", listOf("answers" to "How it answers", "callers" to "Caller rules", "topics" to "Topics", "test" to "Test by typing"), panel, true, pick)
+            Pick("What to set up", listOf("answers" to "How it answers", "callers" to "Caller rules", "topics" to "Topics", "test" to "Test it"), panel, true, pick)
             when (panel) {
                 "callers" -> rules(editing)
                 "topics" -> topics(editing)
