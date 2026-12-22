@@ -102,9 +102,11 @@ fun App(api: Api, showing: Boolean, alerts: Alerts, opened: String?, taken: () -
     var searching by rememberSaveable { mutableStateOf(false) }
     var fromSearch by rememberSaveable { mutableStateOf(false) } // so the way back leads to the results
     var sought by remember { mutableStateOf(Sought()) }
+    var assisting by rememberSaveable { mutableStateOf(false) }
+    var editing by rememberSaveable(stateSaver = EditingSaver) { mutableStateOf<Editing?>(null) } // kept across tabs
     LaunchedEffect(opened) {
         if (opened != null) {
-            person = opened; call = null; onLine = false; searching = false; fromSearch = false
+            person = opened; call = null; onLine = false; searching = false; assisting = false; fromSearch = false
             taken()
         }
     }
@@ -121,6 +123,7 @@ fun App(api: Api, showing: Boolean, alerts: Alerts, opened: String?, taken: () -
                     alerts.turnOff()
                     signedIn = false; onLine = false; filter = "all"; person = null; call = null; held = Held()
                     searching = false; fromSearch = false; sought = Sought()
+                    assisting = false; editing = null
                 }
                 when {
                     !signedIn -> SignIn(api) { signedIn = true }
@@ -136,7 +139,10 @@ fun App(api: Api, showing: Boolean, alerts: Alerts, opened: String?, taken: () -
                     }
                     else -> Column(Modifier.fillMaxSize()) {
                         Box(Modifier.weight(1f)) {
-                            if (searching) {
+                            if (assisting) {
+                                BackHandler { assisting = false }
+                                AssistantScreen(api, showing, editing, change = { editing = it }, signedOut = signedOut)
+                            } else if (searching) {
                                 BackHandler { searching = false }
                                 SearchScreen(api, showing, sought, signedOut = signedOut, open = { hit ->
                                     person = hit.conversation
@@ -145,7 +151,7 @@ fun App(api: Api, showing: Boolean, alerts: Alerts, opened: String?, taken: () -
                                 })
                             } else InboxScreen(api, showing, alerts, held, filter, pick = { filter = it }, openLine = { onLine = true }, open = { person = it }, signedOut = signedOut)
                         }
-                        Tabs(searching) { searching = it }
+                        Tabs(if (assisting) "Assistant" else if (searching) "Search" else "Inbox") { searching = it == "Search"; assisting = it == "Assistant" }
                     }
                 }
             }
@@ -153,16 +159,15 @@ fun App(api: Api, showing: Boolean, alerts: Alerts, opened: String?, taken: () -
     }
 }
 
-// DESIGN.md's third section, Assistant, is added when the app has it.
 @Composable
-private fun Tabs(searching: Boolean, pick: (Boolean) -> Unit) {
+private fun Tabs(current: String, pick: (String) -> Unit) {
     Column {
         Box(Modifier.fillMaxWidth().height(1.dp).background(Line))
         Row {
-            for ((words, search) in listOf("Inbox" to false, "Search" to true)) {
-                val on = searching == search
+            for (words in listOf("Inbox", "Search", "Assistant")) {
+                val on = current == words
                 Box(
-                    Modifier.weight(1f).heightIn(min = 56.dp).clickable(role = Role.Tab) { pick(search) }.semantics { selected = on },
+                    Modifier.weight(1f).heightIn(min = 56.dp).clickable(role = Role.Tab) { pick(words) }.semantics { selected = on },
                     contentAlignment = Alignment.Center,
                 ) { Text(words, style = if (on) style(16, FontWeight.Bold) else Body, color = if (on) Ink else Muted) }
             }
