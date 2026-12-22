@@ -190,6 +190,15 @@ textarea { display: block; width: 100%; box-sizing: border-box; margin-bottom: 1
 #assistant .said { color: #fff; font-size: 16px } #assistant #tested article p { color: var(--ink); font-size: 16px; white-space: pre-wrap } #assistant #tested article .label { color: var(--muted); font-size: 14px }
 #rules { margin-top: 14px } #describe { margin-top: 20px } #describe label { display: block; margin-bottom: 6px; font-weight: 600 } #filled ul { margin: 8px 0 0 } #tried ul { margin: 8px 0 0 }
 #tried li { display: block; padding: 8px 0; font-size: 14px }
+#live { position: fixed; z-index: 2; right: 16px; bottom: 16px; width: min(420px, calc(100vw - 32px)); max-height: min(560px, calc(100dvh - 96px)); box-sizing: border-box; display: flex; flex-direction: column; padding: 16px; border: 1px solid #CBD8FB; border-radius: 14px; background: linear-gradient(var(--ai-tint), #fff 76px); box-shadow: 0 12px 32px rgba(20,22,26,.18); overflow-wrap: anywhere }
+#live h2 { margin: 8px 0 0; font-size: 22px; font-weight: 700; letter-spacing: -.01em; text-transform: none; color: var(--ink) }
+#live p { margin: 4px 0 0; font-size: 15px }
+#liveWords { flex: 1; min-height: 80px; overflow-y: auto; margin: 8px 0 }
+#liveWords div { margin-top: 12px; white-space: pre-wrap }
+#liveWords b { display: block; font-size: 14px; color: var(--muted) } #liveWords .blue b { color: var(--ai) }
+#liveWords .blue { color: var(--ink) }
+#live button, #liveShow { min-height: 44px }
+#liveShow { position: fixed; z-index: 2; right: 16px; bottom: 16px; background: var(--ai); border-color: var(--ai) }
 [hidden] { display: none !important }
 </style>
 </head>
@@ -365,6 +374,14 @@ textarea { display: block; width: 100%; box-sizing: border-box; margin-bottom: 1
 </div>
 <p id="error" role="alert" hidden></p>
 </main>
+<aside id="live" aria-label="Live call" hidden>
+  <div class="head"><span class="label blue" id="liveState" role="status"></span><span class="label" id="liveTime"></span></div>
+  <h2 id="liveWho"></h2>
+  <div id="liveWords" role="log" aria-label="What's being said" tabindex="0"></div>
+  <p id="liveNote" role="status"></p>
+  <button type="button" class="plain" id="liveHide"></button>
+</aside>
+<button type="button" id="liveShow" hidden>Live call · Show</button>
 <script nonce="NONCE">
 const $ = (id) => document.getElementById(id);
 const error = (text) => { $("error").textContent = text || ""; $("error").hidden = !text; };
@@ -375,15 +392,16 @@ const show = (id) => {
   document.querySelector("main").className = id === "inbox" ? "wide" : id === "search" || id === "line" || id === "assistant" ? "search" : "";
   for (const [link, on] of [["toInbox", id === "inbox"], ["toSearch", id === "search"], ["toAssistant", id === "assistant"], ["toDevices", id === "line" || id === "devices"]]) on ? $(link).setAttribute("aria-current", "page") : $(link).removeAttribute("aria-current");
   if (!signedIn) forget(); // nothing about callers stays on a signed-out page
+  else watchLive();
   if (id === "enter") $("code").focus();
 };
 // Phones often reload a tab after a trip to the email app, so remember that a code is on its way.
 const waiting = { get: () => +sessionStorage.getItem("codeSent") > Date.now() - 10 * 60e3, set: (on) => on ? sessionStorage.setItem("codeSent", Date.now()) : sessionStorage.removeItem("codeSent") };
 
-async function ask(method, path, body) {
+async function ask(method, path, body, patience = 20e3) {
   try {
     // A read that hangs on a weak signal gives up, so the screen can say so. A change is never cut off.
-    const r = await fetch(path, { method, ...(method === "GET" && { signal: AbortSignal.timeout(20e3) }), ...(body && { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) });
+    const r = await fetch(path, { method, ...(method === "GET" && { signal: AbortSignal.timeout(patience) }), ...(body && { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) });
     return { status: r.status, ok: r.ok, ...(await r.json()) };
   } catch { return { status: 0, ok: false, error: "Can't reach Front Desk. Check your connection." }; }
 }
@@ -412,6 +430,7 @@ const keepDrafts = () => sessionStorage.setItem("drafts", JSON.stringify(drafts)
 const route = () => location.hash.match(/^#(p\d+|CA[0-9a-f]{32})(?:\/(CA[0-9a-f]{32}))?$/) || [];
 const openId = () => route()[1];
 function forget() {
+  onAir = []; hiddenCalls.clear(); drawLive();
   offFlag(false);
   delete heard.inbox; delete heard.line;
   asked++; drawn = ""; about = ""; $("about").hidden = true;
@@ -1241,6 +1260,65 @@ const NAMES = {
   transcriptDays: (v) => ({ 30: "30 days", 90: "3 months", 182: "6 months", 365: "1 year", 730: "2 years" }[v] || `${v} days`),
   hidden: (v) => ({ answer: "Answer as usual", voicemail: "Straight to voicemail" }[v]),
 };
+// Live words. The server is asked every 2 seconds during a call and every 6 otherwise, only while the
+// page is in view. Each ask stands alone, so a dropped one costs nothing but a moment.
+let onAir = [], watching = false, behind = false;
+const hiddenCalls = new Set();
+// A call that's gone from the answer stays on screen, marked over, until it's closed. A hidden one just goes.
+function heardLive(before, calls) {
+  const now = calls.map((c) => (c.unsure ? before.find((b) => b.id === c.id) : { ...c, started: Date.now() - c.seconds * 1000 })).filter(Boolean);
+  const over = before.filter((b) => !hiddenCalls.has(b.id) && !now.some((c) => c.id === b.id)).map((b) => ({ ...b, ended: b.ended || Date.now() }));
+  return [...now, ...over];
+}
+async function watchLive() {
+  if (watching) return;
+  watching = true;
+  try {
+    while (!document.hidden && !$("nav").hidden) {
+      const r = await ask("GET", "/api/live", undefined, 5e3);
+      if ($("nav").hidden) break; // signed out while it was asking
+      if (r.status === 401) { load(); break; }
+      behind = !r.ok;
+      if (r.ok) {
+        const was = onAir.filter((c) => !c.ended).length;
+        onAir = heardLive(onAir, r.calls);
+        if (onAir.filter((c) => !c.ended).length < was) load(); // the inbox has the finished call
+      }
+      drawLive();
+      await new Promise((done) => setTimeout(done, onAir.some((c) => !c.ended) ? 2e3 : 6e3));
+    }
+  } finally { watching = false; }
+}
+const liveShown = () => onAir.find((c) => !hiddenCalls.has(c.id));
+function drawLive() {
+  const c = liveShown(), words = $("liveWords");
+  $("live").hidden = !c;
+  $("liveShow").hidden = !!c || !onAir.some((o) => !o.ended);
+  if (!c) return words.replaceChildren();
+  if (words.dataset.call !== c.id) { words.dataset.call = c.id; words.replaceChildren(); }
+  const atEnd = words.scrollHeight - words.scrollTop - words.clientHeight < 40; // don't pull back someone reading
+  // Only what changed is touched, so a screen reader doesn't start over.
+  c.lines.forEach((l, i) => {
+    let row = words.children[i];
+    if (!row) words.append((row = make("div", {}, make("b"), make("span"))));
+    const who = l.who === "Assistant" ? "Assistant" : c.name || "Caller";
+    row.className = l.who === "Assistant" ? "blue" : "";
+    if (row.firstChild.textContent !== who) row.firstChild.textContent = who;
+    if (row.lastChild.textContent !== l.text) row.lastChild.textContent = l.text;
+  });
+  while (words.children.length > c.lines.length) words.lastChild.remove();
+  const state = c.ended ? "The assistant is off this call" : "Assistant is on the call";
+  if ($("liveState").textContent !== state) $("liveState").textContent = state;
+  $("liveWho").textContent = c.name || phone(c.from || "");
+  $("liveNote").textContent = c.ended ? "The call is in your inbox." : behind ? "Lost the connection. These words may be behind." : "Words show up a second or two late.";
+  $("liveHide").textContent = c.ended ? "Close" : "Hide";
+  if (atEnd) words.scrollTop = words.scrollHeight;
+  liveClock();
+}
+function liveClock() {
+  const c = liveShown(), s = c && Math.max(0, Math.round(((c.ended || Date.now()) - c.started) / 1000));
+  $("liveTime").textContent = c ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : "";
+}
 const offFlag = (off) => { $("offFlag").hidden = !off; };
 function showLine(r, mine) {
   if (mine !== undefined && mine !== asked) return;
@@ -1405,6 +1483,15 @@ $("q").oninput = () => { clearTimeout(typing); typing = setTimeout(find, 300); }
 for (const b of document.querySelectorAll("[data-filter]")) b.onclick = () => { filter = b.dataset.filter; load(); };
 $("about").onchange = () => { about = $("about").value; load(); };
 onhashchange = () => { stopTalk("Stopped."); audio.pause(); closeConfirm(); error(); $("fix").replaceChildren(); load(); };
+$("liveHide").onclick = () => {
+  const c = liveShown();
+  if (c.ended) onAir = onAir.filter((o) => o !== c);
+  else hiddenCalls.add(c.id);
+  drawLive();
+};
+$("liveShow").onclick = () => { hiddenCalls.clear(); drawLive(); };
+setInterval(liveClock, 1000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("nav").hidden) watchLive(); });
 // New calls show up by themselves while the tab is in view.
 const refresh = () => { if (!document.hidden && !$("nav").hidden) load(); };
 setInterval(refresh, 30e3);

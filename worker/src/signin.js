@@ -8,6 +8,7 @@ import { setupApi, voiceSample } from "./setup.js";
 import { topicsApi, allTopics } from "./topics.js";
 import { talkRequest } from "./talk.js";
 import { setTextDone } from "./texts.js";
+import { liveCalls } from "./live.js";
 import { sendText, sentTexts, canText, LONGEST } from "./send.js";
 import { callBackState, startCallBack } from "./callback.js";
 import { ringApi } from "./referee.js";
@@ -108,6 +109,7 @@ async function signedInApi(request, env, path, me) {
     const [list, settings] = await Promise.all([inbox(env, ...["filter", "topic"].map((k) => new URL(request.url).searchParams.get(k))), line(env, "settings").catch(() => null)]);
     return reply(200, { ...list, ...(settings && { lineOff: settings.off }) });
   }
+  if (path === "/api/live" && request.method === "GET") return reply(200, { calls: await liveCalls(env) });
   // Sent in the body, not the address, so names and numbers typed here stay out of request logs.
   if (path === "/api/search" && request.method === "POST") {
     if (+(request.headers.get("content-length") || 0) > 1000) return reply(413, { error: "Too long." });

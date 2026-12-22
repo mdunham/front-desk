@@ -298,6 +298,13 @@ export class Call extends DurableObject {
     await this.ctx.storage.deleteAll();
   }
 
+  // For the live words on screen. Nothing once the assistant is off the call, and it changes nothing.
+  live() {
+    if (this.over || !this.answered) return null;
+    return { seconds: Math.round((Date.now() - this.answered) / 1000), from: this.from, name: this.messages.at(-1)?.name || null,
+      lines: this.lines.slice(-200).map(({ who, text }) => ({ who, text: text.trim() })).filter((l) => l.text) };
+  }
+
   begin(from) {
     if (this.queue) return;
     Object.assign(this, { from, up: new Up2(), down: new Down3(), pending: [], outbox: [], lines: [], messages: [], topics: [], gaps: [], began: Date.now(), queue: Promise.resolve() });
