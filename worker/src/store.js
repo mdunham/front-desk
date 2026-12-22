@@ -30,13 +30,14 @@ export async function writeCall(env, rec) {
   await db.batch([
     ...(person ? [db.prepare("INSERT INTO people (business_id, number, created_at) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING").bind(BUSINESS, person, start)] : []),
     // A call starts as missed and stays that way until someone takes it.
-    db.prepare(`INSERT INTO calls (id, business_id, person_id, from_number, to_number, started_at, ended_at, outcome, assistant_ended, assistant_seconds, owner_seconds, updated_at, blocked)
-      VALUES (?1, ?2, (SELECT id FROM people WHERE business_id = ?2 AND number = ?3), ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+    db.prepare(`INSERT INTO calls (id, business_id, person_id, from_number, to_number, started_at, ended_at, outcome, assistant_ended, assistant_seconds, owner_seconds, updated_at, blocked, version_id)
+      VALUES (?1, ?2, (SELECT id FROM people WHERE business_id = ?2 AND number = ?3), ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
       ON CONFLICT (id) DO UPDATE SET ended_at = excluded.ended_at, outcome = excluded.outcome, assistant_ended = excluded.assistant_ended,
-        assistant_seconds = excluded.assistant_seconds, owner_seconds = excluded.owner_seconds, updated_at = excluded.updated_at, blocked = excluded.blocked
+        assistant_seconds = excluded.assistant_seconds, owner_seconds = excluded.owner_seconds, updated_at = excluded.updated_at, blocked = excluded.blocked,
+        version_id = coalesce(excluded.version_id, calls.version_id)
       WHERE excluded.updated_at >= calls.updated_at`)
       .bind(rec.id, BUSINESS, person, rec.from || "unknown", rec.to || "", start, rec.endedAt ?? null, rec.outcome || "missed",
-        rec.assistantEnded ?? null, rec.assistantSeconds ?? null, rec.ownerSeconds ?? null, rec.updatedAt, rec.blocked ? 1 : 0),
+        rec.assistantEnded ?? null, rec.assistantSeconds ?? null, rec.ownerSeconds ?? null, rec.updatedAt, rec.blocked ? 1 : 0, rec.version ?? null),
     // Lists go in as one statement each, because the free plan limits queries per request.
     ...(messages.length ? [db.prepare(`INSERT INTO messages (id, business_id, call_id, kind, name, callback, company, reason, best_time, urgent, recording_url, seconds, created_at, done_at)
       SELECT value->>'id', ?1, ?2, value->>'kind', value->>'name', value->>'callback', value->>'company', value->>'reason', value->>'best_time',

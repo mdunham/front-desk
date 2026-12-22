@@ -4,6 +4,7 @@ import { BUSINESS } from "./store.js";
 import { inbox, conversation, transcript, CONVERSATION, CALL_BACK } from "./inbox.js";
 import { search } from "./search.js";
 import { lineApi, downloadPart, line } from "./line.js";
+import { setupApi } from "./setup.js";
 import { callBackState, startCallBack } from "./callback.js";
 import { nextThree, setReminder, cancelReminder, setDone } from "./reminders.js";
 
@@ -109,6 +110,10 @@ async function signedInApi(request, env, path, me) {
   }
   if (path === "/api/line" || path === "/api/line/blocked") {
     const done = await lineApi(request, env, path);
+    if (done) return reply(...done);
+  }
+  if (path === "/api/setup" || path.startsWith("/api/setup/")) {
+    const done = await setupApi(request, env, path);
     if (done) return reply(...done);
   }
   if (path.startsWith("/api/download/") && request.method === "GET") {

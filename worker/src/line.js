@@ -30,6 +30,8 @@ const put = (sql, name, value) => sql.exec("INSERT INTO settings VALUES (?, ?) O
 
 function costs(sql, env, now) {
   const s = settings(sql, env), { month, day } = days(now);
+  // A call back nobody answered and Twilio never reported on (still waiting on its first ring) cost nothing.
+  sql.exec("UPDATE costs SET phone = 0 WHERE phone > 0 AND call_id IN (SELECT 'back:' || id FROM callback WHERE until = at + ? AND until <= ?)", RINGING, now);
   const { assistant, calls } = sql.exec("SELECT coalesce(sum(assistant), 0) AS assistant, coalesce(sum(phone), 0) AS calls FROM costs WHERE month = ?", month).one();
   const { today } = sql.exec("SELECT count(*) AS today FROM costs WHERE day = ? AND started = 1", day).one();
   const total = NUMBER + assistant + calls;
@@ -85,8 +87,8 @@ const methods = {
     if (sql.exec("SELECT 1 FROM callback WHERE until > ?", now).toArray().length) return { why: "busy" };
     const most = callbackCost(CALLBACK_MINUTES * 60, CALLBACK_MINUTES * 60);
     if (costs(sql, env, now).total + most > settings(sql, env).monthlyLimit * 1e6) return { why: "month" };
+    sql.exec("DELETE FROM callback WHERE at < ?", now - 86400e3); // after costs(), which releases lost ones
     const id = crypto.randomUUID(), { month, day } = days(now);
-    sql.exec("DELETE FROM callback WHERE at < ?", now - 86400e3);
     sql.exec("INSERT INTO callback (id, number, business, name, at, until) VALUES (?, ?, ?, ?, ?, ?)", id, number, business, name ?? null, now, now + RINGING);
     sql.exec("INSERT INTO costs (call_id, month, day, phone) VALUES (?, ?, ?, ?)", `back:${id}`, month, day, most);
     return { id };

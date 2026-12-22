@@ -1,4 +1,5 @@
-import { profile, instructions } from "./profile.js";
+import { profile } from "./profile.js";
+import { livePlan } from "./setup.js";
 import { decodeMulaw, Up2, Down3, fromB64, toB64, pcmBytes, bytesPcm } from "./audio.js";
 import { writeCall, forgetOldTranscripts } from "./store.js";
 import { api, webPage, forgetOldSignIns } from "./signin.js";
@@ -267,11 +268,13 @@ export class Call extends DurableObject {
   }
 
   async connect() {
+    // The setup is read once, here, so a call keeps its version even if another is published meanwhile.
+    const setup = livePlan(this.env, this.from);
     const base = this.env.GEMINI_URL || "https://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
     const r = await fetch(`${base}?key=${encodeURIComponent(this.env.GEMINI_API_KEY)}`, { headers: { upgrade: "websocket" } });
     if (!r.webSocket) throw new Error("no connection, status " + r.status);
-    const g = r.webSocket;
-    g.accept();
+    const g = r.webSocket, plan = (this.plan = await setup);
+    g.accept(); // after the wait, so nothing the voice does is missed
     if (this.over) return g.close(1000, "done"); // the call ended while we were connecting
     this.gemini = g;
     g.addEventListener("message", (e) => {
@@ -284,10 +287,10 @@ export class Call extends DurableObject {
     g.addEventListener("close", (e) => { if (!this.over) { console.error("voice closed", e.code, e.reason); this.finish(this.leaving || "failed"); } });
     this.send({ setup: {
       model: "models/" + this.env.GEMINI_MODEL,
-      generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: this.env.VOICE } } } },
-      systemInstruction: { parts: [{ text: instructions(profile, this.from) }] },
+      generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: plan.voice } } } },
+      systemInstruction: { parts: [{ text: plan.instructions }] },
       // How long a caller must pause before it's the assistant's turn. Lower is faster but cuts people off.
-      realtimeInputConfig: { automaticActivityDetection: { silenceDurationMs: +this.env.PAUSE_MS || 500 } },
+      realtimeInputConfig: { automaticActivityDetection: { silenceDurationMs: plan.pauseMs } },
       tools, inputAudioTranscription: {}, outputAudioTranscription: {},
     } });
   }
@@ -316,14 +319,14 @@ export class Call extends DurableObject {
     const last = this.lines.at(-1);
     if (last?.who === who) last.text += text; else this.lines.push({ who, text, at: Date.now() });
   }
-  keep(more) { this.ctx.waitUntil(this.save({ lines: this.lines, messages: this.messages, ...more }).catch((e) => console.error("call not saved", e.message))); }
+  keep(more) { this.ctx.waitUntil(this.save({ lines: this.lines, messages: this.messages, version: this.plan?.version, ...more }).catch((e) => console.error("call not saved", e.message))); }
 
   fromGemini(m) {
     if (m.usageMetadata) this.voiceCost = (this.voiceCost || 0) + reportedCost(m.usageMetadata);
     if (this.over) return;
     if (m.setupComplete) {
       this.ready = true;
-      this.tell(`A caller just connected. Greet them with exactly: "${profile.greeting}"`);
+      this.tell(`A caller just connected. Greet them with exactly: "${this.plan.greeting}"`);
     }
     const c = m.serverContent;
     if (c) {
