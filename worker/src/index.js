@@ -1,6 +1,7 @@
 import { profile, instructions } from "./profile.js";
 import { decodeMulaw, Up2, Down3, fromB64, toB64, pcmBytes, bytesPcm } from "./audio.js";
 import { writeCall, forgetOldTranscripts } from "./store.js";
+import { api, webPage, forgetOldSignIns } from "./signin.js";
 
 const enc = new TextEncoder();
 const xml = (s) => String(s).replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -42,7 +43,7 @@ const ringOwner = (env, to, sid, say) =>
   env.OWNER_CELL ? `<Say>${xml(say)}</Say>${dialOwner(env, to, sid, "/dialed", 20)}` : voicemail();
 
 export default {
-  async scheduled(event, env) { await forgetOldTranscripts(env); },
+  async scheduled(event, env) { await Promise.all([forgetOldTranscripts(env), forgetOldSignIns(env)]); },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const media = url.pathname.match(/^\/media\/(CA[0-9a-f]{32})\/([0-9a-f]{40})$/);
@@ -51,6 +52,8 @@ export default {
         return new Response("no", { status: 403 });
       return env.CALL.get(env.CALL.idFromName(media[1])).fetch(request);
     }
+    if (url.pathname.startsWith("/api/")) return api(request, env, email);
+    if (request.method === "GET" && url.pathname === "/") return webPage();
     if (request.method !== "POST") return new Response("Front desk is running.");
     const p = new URLSearchParams(await request.text());
     if (!(await fromTwilio(request, env, p))) return new Response("no", { status: 403 });
@@ -113,13 +116,14 @@ export default {
 };
 
 async function email(env, subject, text) {
-  if (!env.RESEND_API_KEY || !env.OWNER_EMAIL) return console.log("email not set up"); // the subject names the caller
+  if (!env.RESEND_API_KEY || !env.OWNER_EMAIL) return void console.log("email not set up"); // the subject names the caller
   const r = await fetch(env.RESEND_URL || "https://api.resend.com/emails", {
     method: "POST",
     headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, "content-type": "application/json" },
     body: JSON.stringify({ from: env.RESEND_FROM || "Front desk <onboarding@resend.dev>", to: [env.OWNER_EMAIL], subject: subject.replace(/\s+/g, " ").slice(0, 150), text }),
   });
   if (!r.ok) console.error("email failed", r.status);
+  return r.ok;
 }
 
 const S = (description) => ({ type: "STRING", description });
