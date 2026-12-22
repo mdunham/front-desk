@@ -44,7 +44,7 @@ import kotlinx.coroutines.withContext
  * so one person's history is never shown under another's.
  */
 @Composable
-fun HistoryScreen(api: Api, showing: Boolean, id: String, call: String?, back: () -> Unit, openCall: (String) -> Unit, signedOut: () -> Unit) {
+fun HistoryScreen(api: Api, showing: Boolean, id: String, call: String?, backTo: String, back: () -> Unit, openCall: (String) -> Unit, signedOut: () -> Unit) {
     var thread by remember { mutableStateOf<History?>(null) } // only what the server has said
     var updated by remember { mutableStateOf(0L) }
     var error by remember { mutableStateOf("") }
@@ -80,7 +80,7 @@ fun HistoryScreen(api: Api, showing: Boolean, id: String, call: String?, back: (
         }
     }
     HistoryPanel(
-        thread, call != null, error, refused, updated, busy, back, retry = { again++ }, openCall = openCall,
+        thread, call != null, backTo, error, refused, updated, busy, back, retry = { again++ }, openCall = openCall,
         done = { message, done -> act { api.setDone(message, done) } },
         remind = { sid, at -> act { if (at == null) api.cancelReminder(sid) else api.remind(sid, at) } },
     )
@@ -88,12 +88,12 @@ fun HistoryScreen(api: Api, showing: Boolean, id: String, call: String?, back: (
 
 @Composable
 fun HistoryPanel(
-    thread: History?, one: Boolean, error: String, refused: String, updated: Long, busy: Boolean, back: () -> Unit, retry: () -> Unit,
+    thread: History?, one: Boolean, backTo: String, error: String, refused: String, updated: Long, busy: Boolean, back: () -> Unit, retry: () -> Unit,
     openCall: (String) -> Unit, done: (String, Boolean) -> Unit, remind: (String, Long?) -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 8.dp)) {
-            TextButton(back, Modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(0.dp)) { Text(if (one) "Back to conversation" else "Back to inbox") }
+            TextButton(back, Modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(0.dp)) { Text("Back to $backTo") }
             if (thread != null) {
                 Text(thread.who, style = Heading)
                 val under = listOfNotNull(thread.company, thread.number.takeIf { thread.name != null }, "Opted out of texts".takeIf { thread.optedOut })

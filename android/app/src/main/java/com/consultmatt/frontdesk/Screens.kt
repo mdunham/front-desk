@@ -1,6 +1,10 @@
 package com.consultmatt.frontdesk
 
+import android.Manifest
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -87,13 +92,22 @@ internal val Strong = style(16, FontWeight.SemiBold)
 internal val Small = style(14)
 
 @Composable
-fun App(api: Api, showing: Boolean) {
+fun App(api: Api, showing: Boolean, alerts: Alerts, opened: String?, taken: () -> Unit) {
     var signedIn by remember { mutableStateOf(api.signedIn) }
     var onLine by rememberSaveable { mutableStateOf(false) }
     var filter by rememberSaveable { mutableStateOf("all") }
     var person by rememberSaveable { mutableStateOf<String?>(null) } // whose history is open
     var call by rememberSaveable { mutableStateOf<String?>(null) } // and which call of theirs
     var held by remember { mutableStateOf(Held()) }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var fromSearch by rememberSaveable { mutableStateOf(false) } // so the way back leads to the results
+    var sought by remember { mutableStateOf(Sought()) }
+    LaunchedEffect(opened) {
+        if (opened != null) {
+            person = opened; call = null; onLine = false; searching = false; fromSearch = false
+            taken()
+        }
+    }
     MaterialTheme(
         colorScheme = lightColorScheme(
             primary = Ink, onPrimary = Color.White, background = Color.White, surface = Color.White,
@@ -103,20 +117,54 @@ fun App(api: Api, showing: Boolean) {
     ) {
         Surface(Modifier.fillMaxSize(), color = Color.White) {
             Box(Modifier.safeDrawingPadding().imePadding()) {
-                val signedOut = { signedIn = false; onLine = false; filter = "all"; person = null; call = null; held = Held() }
+                val signedOut = {
+                    alerts.turnOff()
+                    signedIn = false; onLine = false; filter = "all"; person = null; call = null; held = Held()
+                    searching = false; fromSearch = false; sought = Sought()
+                }
                 when {
                     !signedIn -> SignIn(api) { signedIn = true }
                     onLine -> {
                         BackHandler { onLine = false }
-                        LineScreen(api, showing, back = { onLine = false }, signedOut = signedOut)
+                        LineScreen(api, showing, alerts, back = { onLine = false }, signedOut = signedOut)
                     }
                     person != null -> {
-                        val back = { if (call != null) call = null else person = null }
+                        val back = { if (call != null && !fromSearch) call = null else { person = null; call = null; fromSearch = false } }
                         BackHandler(onBack = back)
-                        key(person, call) { HistoryScreen(api, showing, person!!, call, back, openCall = { call = it }, signedOut = signedOut) }
+                        val backTo = if (fromSearch) "search" else if (call != null) "conversation" else "inbox"
+                        key(person, call) { HistoryScreen(api, showing, person!!, call, backTo, back, openCall = { call = it }, signedOut = signedOut) }
                     }
-                    else -> InboxScreen(api, showing, held, filter, pick = { filter = it }, openLine = { onLine = true }, open = { person = it }, signedOut = signedOut)
+                    else -> Column(Modifier.fillMaxSize()) {
+                        Box(Modifier.weight(1f)) {
+                            if (searching) {
+                                BackHandler { searching = false }
+                                SearchScreen(api, showing, sought, signedOut = signedOut, open = { hit ->
+                                    person = hit.conversation
+                                    call = hit.id.takeIf { it.startsWith("CA") }
+                                    fromSearch = true
+                                })
+                            } else InboxScreen(api, showing, alerts, held, filter, pick = { filter = it }, openLine = { onLine = true }, open = { person = it }, signedOut = signedOut)
+                        }
+                        Tabs(searching) { searching = it }
+                    }
                 }
+            }
+        }
+    }
+}
+
+// DESIGN.md's third section, Assistant, is added when the app has it.
+@Composable
+private fun Tabs(searching: Boolean, pick: (Boolean) -> Unit) {
+    Column {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Line))
+        Row {
+            for ((words, search) in listOf("Inbox" to false, "Search" to true)) {
+                val on = searching == search
+                Box(
+                    Modifier.weight(1f).heightIn(min = 56.dp).clickable(role = Role.Tab) { pick(search) }.semantics { selected = on },
+                    contentAlignment = Alignment.Center,
+                ) { Text(words, style = if (on) style(16, FontWeight.Bold) else Body, color = if (on) Ink else Muted) }
             }
         }
     }
@@ -178,7 +226,7 @@ private class Held {
 
 @Composable
 private fun InboxScreen(
-    api: Api, showing: Boolean, held: Held, filter: String,
+    api: Api, showing: Boolean, alerts: Alerts, held: Held, filter: String,
     pick: (String) -> Unit, openLine: () -> Unit, open: (String) -> Unit, signedOut: () -> Unit,
 ) {
     var error by remember { mutableStateOf("") }
@@ -192,6 +240,7 @@ private fun InboxScreen(
                 // If the line's setting couldn't be read, keep what the screen showed.
                 held.inbox = fresh.copy(lineOff = fresh.lineOff ?: held.inbox?.lineOff)
                 held.drawn = filter
+                alerts.saw(fresh.rows.filter { it.open })
                 held.updated = System.currentTimeMillis()
                 error = ""
             } else error = reply.error
@@ -281,7 +330,7 @@ internal fun Tag(words: String, color: Color) =
     Text(words, Modifier.clip(RoundedCornerShape(6.dp)).background(color).padding(horizontal = 8.dp, vertical = 2.dp), style = style(13, FontWeight.SemiBold), color = Color.White)
 
 @Composable
-private fun LineScreen(api: Api, showing: Boolean, back: () -> Unit, signedOut: () -> Unit) {
+private fun LineScreen(api: Api, showing: Boolean, alerts: Alerts, back: () -> Unit, signedOut: () -> Unit) {
     var off by remember { mutableStateOf<Boolean?>(null) } // only what the server has said
     var error by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -317,11 +366,11 @@ private fun LineScreen(api: Api, showing: Boolean, back: () -> Unit, signedOut: 
             busy = false
             if (!api.signedIn) signedOut() else error = reply.error
         }
-    })
+    }, alerts = { AlertsCard(alerts, showing) })
 }
 
 @Composable
-fun LinePanel(off: Boolean?, busy: Boolean, error: String, back: () -> Unit, retry: () -> Unit, set: (Boolean) -> Unit, signOut: () -> Unit) {
+fun LinePanel(off: Boolean?, busy: Boolean, error: String, back: () -> Unit, retry: () -> Unit, set: (Boolean) -> Unit, signOut: () -> Unit, alerts: @Composable () -> Unit = {}) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         TextButton(back, Modifier.sizeIn(minHeight = 48.dp)) { Text("Back to inbox") }
         Text("Business line", style = Heading)
@@ -344,9 +393,39 @@ fun LinePanel(off: Boolean?, busy: Boolean, error: String, back: () -> Unit, ret
         }
         if (error.isNotEmpty()) Text(error, style = Strong, color = Red)
         if (off == null && !busy) Action("Try again", true, onClick = retry)
+        alerts()
         Text("Limits, blocked numbers and costs are on the website.", style = Small, color = Muted)
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Panel).padding(16.dp)) {
             TextButton(signOut, Modifier.heightIn(min = 48.dp), enabled = !busy) { Text("Sign out of this phone", color = Red) }
+        }
+    }
+}
+
+@Composable
+private fun AlertsCard(alerts: Alerts, showing: Boolean) {
+    var on by remember { mutableStateOf(alerts.on) }
+    // Read again on coming back, in case it was changed in the phone's settings.
+    var blocked by remember(showing) { mutableStateOf(alerts.blocked) }
+    fun turnOn() {
+        alerts.turnOn()
+        on = true
+        blocked = alerts.blocked
+    }
+    // Android 13 and later ask before an app may notify.
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { turnOn() }
+    Column(
+        Modifier.fillMaxWidth().border(1.dp, Line, RoundedCornerShape(14.dp)).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(if (on) "Message alerts are on" else "Message alerts are off", style = style(20, FontWeight.Bold))
+        Text("This phone checks for new messages about every 15 minutes, sometimes longer. It isn't instant yet.", style = Small, color = Muted)
+        if (on && blocked) Text("Android is blocking them. Allow notifications for Front Desk in the phone's settings.", style = Strong, color = Red)
+        Action(if (on) "Turn alerts off" else "Turn alerts on", true) {
+            if (on) {
+                alerts.turnOff()
+                on = false
+            } else if (Build.VERSION.SDK_INT >= 33 && blocked) ask.launch(Manifest.permission.POST_NOTIFICATIONS)
+            else turnOn()
         }
     }
 }

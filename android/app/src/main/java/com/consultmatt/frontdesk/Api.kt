@@ -30,6 +30,7 @@ class Api(private val jar: Jar, private val server: String = SERVER) {
     fun sendCode() = ask("POST", "/api/code")
     fun enterCode(code: String) = ask("POST", "/api/session", JSONObject().put("code", code))
     fun inbox(filter: String) = ask("GET", "/api/inbox?filter=$filter")
+    fun search(q: String) = ask("POST", "/api/search", JSONObject().put("q", q))
     fun line() = ask("GET", "/api/line")
     fun conversation(id: String) = ask("GET", "/api/conversations/$id")
     fun call(sid: String) = ask("GET", "/api/calls/$sid")
