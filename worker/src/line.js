@@ -31,6 +31,10 @@ const WEB_STARTS = 5, WEB_STARTS_ALL = 40; // a day: for one visitor, and for ev
 const WEB_CALLS = 10; // a day with the assistant, so strangers can't use up what phone callers need
 const WEB_AT_ONCE = 2;
 const WEB_MINUTES = 5;
+// Website chats (chat.js). Google allows a project only so many text requests a day (reported as 500 on the free plan,
+// Dec 22, 2026), and Matthew's own tools need some of them.
+const CHATS = 5, CHATS_ALL = 40; // a day: for one visitor, and for everyone
+const CHAT_REPLIES = 30, VISITOR_REPLIES = 60, ALL_REPLIES = 200; // in one chat, then a day
 const RINGING = 90e3; // long enough to ring the cell and press 1
 
 const days = (now) => { const { year, month, day } = inCentral(now), two = (n) => String(n).padStart(2, "0"); return { month: `${year}-${two(month)}`, day: `${year}-${two(month)}-${two(day)}` }; };
@@ -118,6 +122,28 @@ const methods = {
     const minutes = Math.min(room.minutes, WEB_MINUTES);
     sql.exec("UPDATE web SET until = ? WHERE id = ?", now + (minutes + 1) * 60e3, id); // in case its end is never reported
     return { minutes };
+  },
+  // A visitor wrote their first words in the chat.
+  chatArrive(sql, env, id, from, now = Date.now()) {
+    const { day } = days(now), s = settings(sql, env);
+    sql.exec("DELETE FROM chats WHERE day <> ?", day);
+    if (s.off || !s.web || isBlocked(sql, from)) return { why: "away" };
+    const { all, mine } = sql.exec("SELECT count(*) AS 'all', coalesce(sum(visitor = ?), 0) AS mine FROM chats", from).one();
+    if (mine >= CHATS || all >= CHATS_ALL) return { why: "many" };
+    sql.exec("INSERT INTO chats (id, visitor, day) VALUES (?, ?, ?)", id, from, day);
+    return {};
+  },
+  // Room for one reply. Set aside like a call, and settled with spent().
+  chatReply(sql, env, id, size, chat, from, now = Date.now()) {
+    const { month, day } = days(now), s = settings(sql, env), most = Math.max(TEXT_MOST, size);
+    if (s.off || !s.web || isBlocked(sql, from)) return { why: "away" };
+    const { all, mine, here } = sql.exec("SELECT coalesce(sum(replies), 0) AS 'all', coalesce(sum(replies * (visitor = ?)), 0) AS mine, coalesce(sum(replies * (id = ?)), 0) AS here FROM chats WHERE day = ? OR id = ?", from, chat, day, chat).one();
+    if (here >= CHAT_REPLIES) return { why: "long" };
+    if (mine >= VISITOR_REPLIES || all >= ALL_REPLIES) return { why: "many" };
+    if (costs(sql, env, now).total + most > s.monthlyLimit * 1e6) return { why: "away" };
+    sql.exec("INSERT INTO chats (id, visitor, day, replies) VALUES (?, ?, ?, 1) ON CONFLICT DO UPDATE SET replies = replies + 1, day = excluded.day", chat, from, day);
+    sql.exec("INSERT INTO costs (call_id, month, day, assistant) VALUES (?, ?, ?, ?)", id, month, day, most);
+    return {};
   },
   webOver(sql, env, id, now = Date.now()) { sql.exec("UPDATE web SET until = min(until, ?) WHERE id = ?", now, id); },
   // Room for the assistant to take a call Matthew hands to it (handoff.js), on top of any time the call has had.
@@ -277,6 +303,7 @@ export function runLine(sql, env, method, args) {
     CREATE TABLE IF NOT EXISTS accepted (call_id TEXT PRIMARY KEY, month TEXT NOT NULL, day TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS google (day TEXT NOT NULL, kind TEXT NOT NULL, used INTEGER NOT NULL, over_at INTEGER, PRIMARY KEY (day, kind));
     CREATE TABLE IF NOT EXISTS web (id TEXT PRIMARY KEY, visitor TEXT NOT NULL, day TEXT NOT NULL, until INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS chats (id TEXT PRIMARY KEY, visitor TEXT NOT NULL, day TEXT NOT NULL, replies INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS blocked (number TEXT PRIMARY KEY, at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS costs (call_id TEXT PRIMARY KEY, month TEXT NOT NULL, day TEXT NOT NULL, started INTEGER NOT NULL DEFAULT 0, phone INTEGER NOT NULL DEFAULT 0, assistant INTEGER NOT NULL DEFAULT 0);
     CREATE INDEX IF NOT EXISTS costs_by_month ON costs (month);

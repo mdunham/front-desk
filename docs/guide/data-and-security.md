@@ -68,7 +68,7 @@ The database holds only scrambled copies (SHA-256 hashes) of codes and sessions.
 
 - Every address under `/api/` needs a session, except the two sign-in steps. The check comes before the list of addresses, so a new one is private without anyone remembering.
 - A change must come from the website's own address. Another site can't press buttons for him.
-- The addresses under `/web/` are open to anyone, because website visitors have no sign-in. They can only start a call or leave a message, within [their own limits](website-calls.md#limits).
+- The addresses under `/web/` are open to anyone, because website visitors have no sign-in. They can only chat with the assistant, start a call or leave a message, within [their own limits](website-calls.md#limits).
 - The page may run only its own scripts, even if someone managed to slip code into a caller's name.
 - Names and numbers typed into search go in the body of the request, not the address, so they stay out of logs.
 - Phone numbers are masked before anything goes to the text model. The live voice is told the caller's own number, so it can ask if that's the best one to call back.
@@ -95,7 +95,7 @@ There are three layers. Each works if the others fail.
 | Assistant calls a day | 60 | 5 to 100 |
 | Longest assistant call | 6 minutes | 3 to 10 |
 
-3. **Fixed limits in the code:** 20 written-helper uses, 5 talk tests, 30 sent texts and 10 website calls a day. A call back or take over ends at 30 minutes.
+3. **Fixed limits in the code:** 20 written-helper uses, 5 talk tests, 30 sent texts, 10 website calls and 200 replies in website chats a day. A call back or take over ends at 30 minutes.
 
 **How the money limit works.** Before the assistant starts, the server sets aside the most that call could cost. If there isn't room, the assistant doesn't start. When the call ends, the real estimate replaces what was set aside. So several calls at once can't slip past the limit together.
 
@@ -124,7 +124,7 @@ The Business line screen and the app show meters (`usage.js`). They only inform.
 | This month, estimated | The estimate above, against the monthly limit |
 | Twilio balance | Twilio's own balance and its total for the month. Asked when the screen opens. The bar is what's used this month out of that plus what's left, so adding money mid-month moves it |
 | Google voice, today | Front Desk's own count: one each time it connects to the live voice, for a call or a talk test. A second try with the built-in voice counts too |
-| Google text, today | The same count for Describe a rule, Fix this and typed tests |
+| Google text, today | The same count for replies in website chats, Describe a rule, Fix this and typed tests |
 
 **Why Google's is a count.** Google's rate limits page names no simple way to ask what's left, and sends people to AI Studio (checked December 22, 2026). So Matthew types in the daily limit AI Studio shows, under "Google's daily limits" on the website. With none entered there is a count and no bar. Google's day starts over at midnight Pacific.
 

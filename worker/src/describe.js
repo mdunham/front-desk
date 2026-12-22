@@ -95,10 +95,13 @@ const FIELDS = (voices) => ({
 
 // One question to the text model, answered as a form. It costs a little, so room is set aside under the monthly
 // limit first, and at most 20 are asked a day. Gives { out }, or { why: "day" | "month" | "failed" }.
-export async function askModel(env, text, shape, label) {
+// A website chat (chat.js) sends the whole conversation instead of `text`, and has limits of its own.
+export async function askModel(env, text, shape, label, chat) {
+  const asks = chat ? { systemInstruction: { parts: [{ text: chat.system }] }, contents: chat.contents } : { contents: [{ role: "user", parts: [{ text }] }] };
   // Set aside by size: a token is never less than a byte, and the answer is capped.
-  const bytes = new TextEncoder().encode(text + JSON.stringify(shape)).length;
-  const id = `rule:${crypto.randomUUID()}`, room = await line(env, "describe", id, textCost({ promptTokenCount: bytes, candidatesTokenCount: MOST_TOKENS }));
+  const bytes = new TextEncoder().encode(JSON.stringify([asks, shape])).length;
+  const id = `${chat ? "chat" : "rule"}:${crypto.randomUUID()}`, most = textCost({ promptTokenCount: bytes, candidatesTokenCount: MOST_TOKENS });
+  const room = await (chat ? line(env, "chatReply", id, most, chat.id, chat.from) : line(env, "describe", id, most));
   if (room.why) return { why: room.why };
   await countGoogle(env, "text");
   try {
@@ -107,7 +110,7 @@ export async function askModel(env, text, shape, label) {
       method: "POST", signal: AbortSignal.timeout(15000),
       headers: { "content-type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },
       body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text }] }],
+        ...asks,
         generationConfig: { maxOutputTokens: MOST_TOKENS, responseFormat: { text: { mimeType: "APPLICATION_JSON", schema: shape } } },
       }),
     });

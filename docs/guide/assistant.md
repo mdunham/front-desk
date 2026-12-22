@@ -87,7 +87,7 @@ Gemini calls `set_topic` with a name. The server checks it against the list and 
 
 ## The written helpers
 
-Three features use the cheaper text model. All of them only suggest. Matthew sees the result and saves it himself.
+Three features use the cheaper text model. All of them only suggest. Matthew sees the result and saves it himself. The [text chat on the website](website-calls.md#the-text-chat) uses the same model, but it answers visitors directly, from the published setup.
 
 | Feature | What goes to the model | What comes back |
 |---|---|---|

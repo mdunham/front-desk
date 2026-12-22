@@ -18,6 +18,7 @@ import { decide } from "./referee.js";
 import { usual } from "./route.js";
 import { incoming, saveText } from "./texts.js";
 import { textStatus } from "./send.js";
+import { answered, written, spoken, chatTurn, chatLeft, chatSoFar, chatGoing } from "./chat.js";
 
 const enc = new TextEncoder();
 const xml = (s) => String(s).replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -262,13 +263,6 @@ import { DurableObject } from "cloudflare:workers";
 
 const KEEP = 6 * 3600e3;
 
-// Kept under the question's own words, so a later change to the list doesn't move old answers. A number
-// that isn't on the list, or an empty answer, is dropped.
-const answered = (given, questions = []) => {
-  const said = new Map((Array.isArray(given) ? given : []).map((a) => [a?.number, String(a?.answer ?? "").trim().slice(0, 300)]));
-  return questions.flatMap((question, i) => (said.get(i + 1) ? [{ question, answer: said.get(i + 1) }] : []));
-};
-
 export class Call extends DurableObject {
   // One object of this class isn't a call: it keeps the business line's settings and costs. See line.js.
   line(method, ...args) { return runLine(this.ctx.storage.sql, this.env, method, args); }
@@ -360,6 +354,7 @@ export class Call extends DurableObject {
   }
   // Retries the database for three days if it was down. Otherwise forgets the call after six hours.
   async alarm() {
+    if (await chatGoing(this)) return;
     const { id, startedAt, updatedAt } = await this.record();
     if (id) {
       await this.copy();
@@ -489,6 +484,9 @@ export class Call extends DurableObject {
   closeScreens(session) { screens.close(this.ctx, session); }
   webSocketMessage() {} // screens only say hello, which is answered without waking this object
   webSocketClose(socket) { try { socket.close(); } catch {} }
+  chatTurn(words) { return chatTurn(this, words); }
+  chatLeft() { return chatLeft(this); }
+  chatSoFar() { return chatSoFar(this); }
   passWeb(by, round) { return passOn(this, by, round); }
   assistWeb() { return startAssistant(this); }
   email(subject, text) { return email(this.env, subject, text); }
@@ -775,11 +773,10 @@ export class Call extends DurableObject {
   async report(how) {
     const gaps = this.gaps.filter((g) => g < 10e3).sort((a, b) => a - b), sec = (ms) => (ms / 1000).toFixed(1) + "s";
     const secs = Math.round((Date.now() - this.answered) / 1000), urgent = this.messages.some((m) => m.urgent);
-    const label = { name: "Name", callback: "Call back", business: "Business", reason: "Needs", best_time: "Best time" };
     const body = [
-      ...this.messages.map((m) => (m.urgent ? "URGENT\n" : "") + Object.keys(label).filter((k) => m[k]).map((k) => `${label[k]}: ${m[k]}`).concat((m.answers || []).map((a) => `${a.question}\n  ${a.answer}`)).join("\n")),
+      ...written(this.messages),
       `Caller ID: ${this.web ? "none, called from your website" : this.from || "unknown"}\nLength: ${Math.floor(secs / 60)}m ${secs % 60}s\nEnded: ${this.taken ? "you took over the call" : { done: "normally", transfer: `asked for you, so it rang your ${this.web ? "open Front Desk screens" : "cell"}`, failed: `assistant had a problem${this.web ? "" : ", so it rang your cell"}`, collect: "collect call, not accepted", limit: "collect call, not accepted: your limit is used up, or couldn't be checked" }[how]}${gaps.length ? `\nReply delay: ${sec(gaps[gaps.length >> 1])} typical, ${sec(gaps.at(-1))} slowest (add about half a second for the phone network)` : ""}`,
-      "TRANSCRIPT\n" + (this.lines.map((l) => `${l.who}: ${l.text.trim()}`).join("\n") || "(nothing said)"),
+      "TRANSCRIPT\n" + (spoken(this.lines) || "(nothing said)"),
     ].join("\n\n");
     const who = this.messages[0]?.name || (this.web ? "a website visitor" : this.from) || "unknown caller";
     if (this.refused) return void (await email(this.env, `Collect call, not accepted, from ${who}`, body));

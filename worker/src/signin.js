@@ -10,6 +10,7 @@ import { usageApi } from "./usage.js";
 import { setupApi, voiceSample } from "./setup.js";
 import { topicsApi, allTopics } from "./topics.js";
 import { talkRequest } from "./talk.js";
+import { hello } from "./chat.js";
 import { setTextDone } from "./texts.js";
 import { liveCalls, ownerCalls } from "./live.js";
 import { noteApi, endedCalls } from "./notes.js";
@@ -249,7 +250,7 @@ export async function api(request, env, email) {
 }
 
 export const webPage = () => serve(page);
-export const visitorPage = () => serve(callPage); // the only page anyone can open (webcall.js)
+export const visitorPage = () => serve(callPage.replace("HELLO", hello)); // the only page anyone can open (webcall.js)
 function serve(html) {
   const nonce = secret();
   return new Response(html.replaceAll("NONCE", nonce), { headers: {
