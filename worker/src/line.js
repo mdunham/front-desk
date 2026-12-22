@@ -1,0 +1,145 @@
+// The business line's settings, blocked numbers and running costs. They live in one Durable Object, not in
+// wrangler.jsonc, so an upload never undoes them, and not in D1, so calls don't depend on the database.
+// It handles one request at a time, so calls arriving together can't slip past a limit.
+import { BUSINESS, personNumber, forgetOldTranscripts, oldTranscripts } from "./store.js";
+import { NUMBER, CHECKED, longestCall } from "./prices.js";
+import { inCentral } from "./reminders.js";
+
+export const line = (env, method, ...args) => env.CALL.get(env.CALL.idFromName(`line:${BUSINESS}`)).line(method, ...args);
+
+const CHOICES = {
+  monthlyLimit: [5, 10, 20, 30, 50, 100], // dollars
+  callsPerDay: [5, 10, 20, 40, 60, 100],
+  minutes: [3, 4, 5, 6, 8, 10],
+  transcriptDays: [30, 90, 182, 365, 730],
+  hidden: ["answer", "voicemail"], // callers who hide their number
+};
+const MOST_BLOCKED = 500;
+
+const days = (now) => { const { year, month, day } = inCentral(now), two = (n) => String(n).padStart(2, "0"); return { month: `${year}-${two(month)}`, day: `${year}-${two(month)}-${two(day)}` }; };
+
+function settings(sql, env) {
+  const or = (value, other) => (+value >= 1 ? +value : other);
+  const s = { monthlyLimit: or(env.MONTHLY_LIMIT, 20), callsPerDay: or(env.MAX_CALLS_PER_DAY, 60), minutes: or(env.MAX_MINUTES, 6), transcriptDays: or(env.TRANSCRIPT_DAYS, 365), hidden: "answer" };
+  for (const { name, value } of sql.exec("SELECT name, value FROM settings")) if (name in s) s[name] = JSON.parse(value);
+  return s;
+}
+const put = (sql, name, value) => sql.exec("INSERT INTO settings VALUES (?, ?) ON CONFLICT DO UPDATE SET value = excluded.value", name, JSON.stringify(value));
+
+function costs(sql, env, now) {
+  const s = settings(sql, env), { month, day } = days(now);
+  const { assistant, calls } = sql.exec("SELECT coalesce(sum(assistant), 0) AS assistant, coalesce(sum(phone), 0) AS calls FROM costs WHERE month = ?", month).one();
+  const { today } = sql.exec("SELECT count(*) AS today FROM costs WHERE day = ? AND started = 1", day).one();
+  const total = NUMBER + assistant + calls;
+  // There has to be room for one more call at its longest, so the estimate never passes the limit.
+  const paused = total + longestCall(s.minutes) > s.monthlyLimit * 1e6 ? "month" : today >= s.callsPerDay ? "day" : null;
+  return { total, assistant, calls, number: NUMBER, today, paused };
+}
+// Why the assistant is paused, and whether Matthew still has to be told.
+function refusal(sql, why, now) {
+  const when = days(now)[why], [told] = sql.exec("SELECT value FROM settings WHERE name = ?", `told ${why}`);
+  if (told?.value === JSON.stringify(when)) return { why };
+  put(sql, `told ${why}`, when);
+  return { why, tell: true };
+}
+
+// Runs inside the Durable Object. None of these wait for anything, so each one happens all at once.
+const methods = {
+  settings,
+  // A call came in: is the caller blocked, and could the assistant take it?
+  arrive(sql, env, from, to, now = Date.now()) {
+    const number = personNumber(from, to);
+    const blocked = number ? !!sql.exec("SELECT 1 FROM blocked WHERE number = ?", number).toArray().length : settings(sql, env).hidden === "voicemail";
+    const { paused } = costs(sql, env, now);
+    return { blocked, ...(!blocked && paused && refusal(sql, paused, now)) };
+  },
+  // Asks for assistant time. The longest it could cost is set aside until the call reports what it really cost.
+  claim(sql, env, id, now = Date.now()) {
+    const { minutes } = settings(sql, env), [known] = sql.exec("SELECT started FROM costs WHERE call_id = ?", id);
+    if (known?.started) return { minutes }; // Twilio may ask twice
+    const { paused } = costs(sql, env, now), { month, day } = days(now);
+    if (paused) return refusal(sql, paused, now);
+    sql.exec(`INSERT INTO costs (call_id, month, day, started, assistant) VALUES (?, ?, ?, 1, ?)
+      ON CONFLICT DO UPDATE SET month = excluded.month, day = excluded.day, started = 1, assistant = excluded.assistant`, id, month, day, longestCall(minutes));
+    return { minutes };
+  },
+  // What a call has cost so far. Safe to repeat. With no assistant cost yet, what was set aside stays.
+  spent(sql, env, id, startedAt, phone, assistant) {
+    const { month, day } = days(startedAt);
+    sql.exec(`INSERT INTO costs (call_id, month, day, phone, assistant) VALUES (?1, ?2, ?3, ?4, coalesce(?5, 0))
+      ON CONFLICT DO UPDATE SET phone = excluded.phone, assistant = coalesce(?5, assistant)`, id, month, day, phone, assistant ?? null);
+  },
+  show(sql, env, now = Date.now()) {
+    return { settings: settings(sql, env), costs: costs(sql, env, now), blocked: sql.exec("SELECT number, at FROM blocked ORDER BY at DESC, number").toArray() };
+  },
+  set(sql, env, name, value) {
+    put(sql, name, value);
+    sql.exec("DELETE FROM settings WHERE name LIKE 'told %'"); // a new limit gets its own notice
+  },
+  block(sql, env, number, now = Date.now()) {
+    if (sql.exec("SELECT count(*) AS n FROM blocked").one().n >= MOST_BLOCKED) return false;
+    sql.exec("INSERT INTO blocked VALUES (?, ?) ON CONFLICT DO NOTHING", number, now);
+    return true;
+  },
+  unblock(sql, env, number) { sql.exec("DELETE FROM blocked WHERE number = ?", number); },
+};
+export function runLine(sql, env, method, args) {
+  sql.exec(`CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS blocked (number TEXT PRIMARY KEY, at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS costs (call_id TEXT PRIMARY KEY, month TEXT NOT NULL, day TEXT NOT NULL, started INTEGER NOT NULL DEFAULT 0, phone INTEGER NOT NULL DEFAULT 0, assistant INTEGER NOT NULL DEFAULT 0);
+    CREATE INDEX IF NOT EXISTS costs_by_month ON costs (month);
+    CREATE INDEX IF NOT EXISTS costs_by_day ON costs (day)`);
+  return methods[method](sql, env, ...args);
+}
+
+export function pausedEmail(env, why) {
+  const what = why === "month" ? "This month's estimate has no room left for another assistant call. It starts again on the 1st, or when you raise the limit." : "Today's assistant calls are used up. It starts again at midnight Central, or when you raise the limit.";
+  return ["The assistant is paused", `${what}\n\nUntil then, calls ring your cell, then go to voicemail.${env.PUBLIC_URL ? `\n\n${env.PUBLIC_URL}/#line` : ""}`];
+}
+
+// A number as Matthew might type it, in the form Twilio sends.
+function typedNumber(s) {
+  const d = String(s ?? "").replace(/[\s().-]/g, "");
+  return /^\+[1-9]\d{6,14}$/.test(d) ? d : /^1?[2-9]\d{9}$/.test(d) ? `+1${d.slice(-10)}` : null;
+}
+
+// What the Business line screen asks for. Only reached with a signed-in session.
+export async function lineApi(request, env, path) {
+  const show = async () => {
+    const [now, last] = await Promise.all([line(env, "show"), env.DB.prepare("SELECT to_number FROM calls WHERE business_id = ?1 AND to_number <> '' ORDER BY started_at DESC LIMIT 1").bind(BUSINESS).first()]);
+    return [200, { ...now, choices: CHOICES, number: last?.to_number ?? null, pricesChecked: CHECKED }];
+  };
+  if (request.method === "GET") return path === "/api/line" ? show() : null;
+  if (+(request.headers.get("content-length") || 0) > 1000) return [413, { error: "Too long." }];
+  const body = (await request.json().catch(() => null)) || {};
+  if (path === "/api/line/blocked" && (request.method === "PUT" || request.method === "DELETE")) {
+    const number = typedNumber(body.number);
+    if (!number) return [400, { error: "That isn't a full phone number." }];
+    if (request.method === "DELETE") await line(env, "unblock", number);
+    else if (!(await line(env, "block", number))) return [409, { error: `You can block up to ${MOST_BLOCKED} numbers.` }];
+    return show();
+  }
+  if (path !== "/api/line" || request.method !== "PUT") return null;
+  const { name, value, confirm } = body;
+  if (!Object.hasOwn(CHOICES, name) || !CHOICES[name].includes(value)) return [400, { error: "That isn't one of the choices." }];
+  if (name !== "transcriptDays") { await line(env, "set", name, value); return show(); }
+  // Keeping transcripts for less time deletes some now. The page has to send back how many, so nothing goes that wasn't shown.
+  if (value < (await line(env, "settings")).transcriptDays) {
+    const deletes = await oldTranscripts(env, value);
+    if (confirm !== deletes) return [409, { deletes, error: "Confirm how many transcripts this deletes." }];
+  }
+  await line(env, "set", name, value);
+  await forgetOldTranscripts(env, value);
+  return show();
+}
+
+// Everything kept about callers, one table and 1,000 rows at a time. The page puts the file together, because
+// the free plan limits how much one request can do.
+const TABLES = ["people", "calls", "messages", "transcript_lines", "reminders", "usage"];
+export async function downloadPart(env, table, after) {
+  if (!TABLES.includes(table)) return null;
+  const { results } = await env.DB.prepare(`SELECT rowid AS part_row, * FROM ${table} WHERE business_id = ?1 AND rowid > ?2 ORDER BY rowid LIMIT 1000`).bind(BUSINESS, after).all();
+  const next = results.length === 1000 ? results.at(-1).part_row : null;
+  for (const r of results) delete r.part_row;
+  return { rows: results, next };
+}

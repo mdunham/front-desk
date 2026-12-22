@@ -7,8 +7,9 @@ import { signInTests } from "./signin.mjs";
 import { inboxTests } from "./inbox.mjs";
 import { searchTests } from "./search.mjs";
 import { reminderTests } from "./reminders.mjs";
+import { lineTests } from "./line.mjs";
 const TOKEN = "test-token", PORT = 8799, BASE = `http://127.0.0.1:${PORT}`, emails = [];
-let script = "ok", fails = 0, seen = {};
+let script = "ok", fails = 0, seen = {}, usage = null;
 const ok = (n, c, x = "") => { console.log(c ? "PASS" : "FAIL", n, c ? "" : x); if (!c) fails++; };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const mock = createServer((q, r) => { let b = ""; q.on("data", (d) => (b += d)); q.on("end", () => { if (script === "nomail") return r.writeHead(500).end(); emails.push(JSON.parse(b)); r.end("{}"); }); });
@@ -22,7 +23,7 @@ mock.on("upgrade", (q, s, h) => script === "down" ? s.end("HTTP/1.1 503 no\r\n\r
   w.on("message", async (d) => {
     const m = JSON.parse(d); seen.msgs.push(m);
     if (m.setup) { seen.setup = m.setup; if (script !== "mute") say({ setupComplete: {} }); }
-    if (m.realtimeInput?.text) { seen.first ??= m.realtimeInput.text; seen.texts.push(m.realtimeInput.text); if (!["stall", "cut"].includes(script) || seen.texts.length === 1) speak("Hi there."); }
+    if (m.realtimeInput?.text) { seen.first ??= m.realtimeInput.text; seen.texts.push(m.realtimeInput.text); if (!["stall", "cut"].includes(script) || seen.texts.length === 1) { speak("Hi there."); if (usage && seen.texts.length === 1) say({ usageMetadata: usage }); } }
     if (m.realtimeInput?.audio) {
       seen.audio++; seen.mime = m.realtimeInput.audio.mimeType;
       if (seen.audio === 5) {
@@ -124,7 +125,7 @@ try {
   q = { ...mk(), From: "+266696687" }; sids.voicemail = q.CallSid; await post("/dialed", { ...q, DialCallStatus: "no-answer" });
   await post("/recorded", { ...q, RecordingUrl: "https://api.twilio.com/x", RecordingDuration: "7" }); ok("voicemail emailed", /Voicemail from/.test(emails.at(-1).subject));
   let last; for (let i = 0; i < 5; i++) last = await post("/ai", mk());
-  ok("daily limit rings your cell instead", /<Dial/.test(last.text) && !/<Stream/.test(last.text), last.text);
+  ok("daily limit reached while your cell rang: voicemail, not a second round of ringing", /<Record/.test(last.text) && !/<Stream/.test(last.text), last.text);
   const { RESEND_API_KEY, ...noEmail } = V, bare = await serve(PORT + 1, { ...noEmail, SAVE_RETRY_MS: "3000" }, DIR2);
   log = ""; await post("/recorded", { ...mk(), RecordingUrl: "x" }, true, `http://127.0.0.1:${PORT + 1}`); await wait(500);
   ok("email not set up: caller's number stays out of the logs", /email not set up/.test(log) && !log.includes("6205550111"), log.slice(-600));
@@ -162,6 +163,7 @@ try {
   await inboxTests({ BASE, ok, emails, sql: (q) => rows(DIR, q) });
   await searchTests({ BASE, ok, emails, sql: (q) => rows(DIR, q) });
   await reminderTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), mail: (on) => (script = on ? "ok" : "nomail") });
+  await lineTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), post, mk, call, usage: (u) => (usage = u) });
 } catch (e) { fails++; console.log("FAIL crashed", e, log.slice(-2500)); }
 try { process.kill(-srv.pid); } catch {}
 console.log(fails ? `\n${fails} failed\n${log.slice(-1500)}` : "\nAll passed"); process.exit(fails ? 1 : 0);

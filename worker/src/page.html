@@ -82,7 +82,7 @@ article .tags { margin-top: 12px }
 #calls .line { margin-top: 22px }
 .line .label { display: block }
 .line p { margin: 0; font-size: 17px; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere }
-#up { display: inline-flex; min-height: 44px; align-items: center; font-weight: 600; color: inherit }
+#up, #toLine { display: inline-flex; min-height: 44px; align-items: center; font-weight: 600; color: inherit }
 @media (max-width: 760px) {
   header { padding: 0 12px; gap: 8px } header .name { display: none } header nav { margin-left: 0 }
   #threads { width: 100%; border: 0 } #thread > div { padding: 8px 14px 32px }
@@ -91,10 +91,34 @@ article .tags { margin-top: 12px }
   #inbox.first #back { display: none }
   #back { display: inline-flex; min-height: 44px; align-items: center; font-weight: 600; color: inherit }
 }
+@media (max-width: 480px) { .set.long { flex-direction: column; align-items: stretch; gap: 10px } .set.long select { max-width: none } #line .set.long button { justify-content: center } }
 @media (min-width: 761px) { #calls .line { display: grid; grid-template-columns: 88px 1fr; gap: 12px; align-items: baseline } }
 #error { color: var(--missed); font-weight: 600; margin: 20px 0 0 }
 main.wide #error { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); margin: 0; padding: 10px 16px; border: 1px solid var(--line); border-radius: 12px; background: #fff }
 main.search { max-width: 680px; padding-top: 28px }
+#line h1 { font-size: 24px; margin: 0 }
+#line h2 { margin-top: 32px }
+#line p { margin: 4px 0 0; font-size: 15px }
+#money { margin-top: 20px; padding: 18px; border: 1px solid var(--line); border-radius: 14px }
+#money .top { align-items: center }
+#money .total { font-size: 40px; font-weight: 700; letter-spacing: -.02em; line-height: 1.2 }
+#money progress { display: block; width: 100%; height: 10px; margin: 6px 0 12px; border: 0; border-radius: 5px; overflow: hidden; appearance: none; background: #D9D9D4 }
+#money progress::-webkit-progress-bar { background: #D9D9D4 } #money progress::-webkit-progress-value { background: var(--ink) } #money progress::-moz-progress-bar { background: var(--ink) }
+#money dl { margin: 14px 0 0 } #money dd { text-align: right }
+#line details { margin-top: 4px; font-size: 14px; color: var(--muted) } #line details p { font-size: 14px }
+summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; text-decoration: underline; text-underline-offset: 3px }
+#state { font-size: 17px; font-weight: 700; text-align: right } .green { color: #0E7A43 }
+.set { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--line) }
+.set label, .set b { margin: 0; font-weight: 600 }
+.set span { display: block; font-size: 14px; font-weight: 400; color: var(--muted) }
+select { flex: none; max-width: 55%; min-height: 44px; padding: 0 12px; border: 1px solid var(--edge); border-radius: 12px; background: #fff; font: 600 15px Figtree, system-ui, sans-serif; color: inherit }
+#confirm { margin-top: 12px; padding: 16px; border: 1px solid var(--missed); border-radius: 14px }
+#confirm b { display: block; font-size: 18px } #confirm strong { display: block; margin-top: 6px; color: var(--missed) }
+#line #confirmText { font-size: 14px } #confirmYes { background: var(--missed); border-color: var(--missed) }
+#block { display: flex; gap: 10px; margin-top: 12px }
+#block input { flex: 1; min-width: 0; height: 48px; margin: 0; font-size: 16px; letter-spacing: 0 }
+#line .set button, #line .set a { flex: none; display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; font-size: 15px }
+#line .set a { color: inherit; font-weight: 600; text-underline-offset: 3px }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
 #q { height: 52px; padding: 0 16px; margin: 6px 0 12px; font-size: 17px; letter-spacing: 0 }
 #q:focus-visible { outline-offset: -1px; border-color: var(--ai) }
@@ -109,7 +133,7 @@ mark { background: #FFE27A; color: inherit; border-radius: 3px }
 </style>
 </head>
 <body>
-<header><span class="logo"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M5 10v4M12 5v14M19 9v6"/></svg></span><span class="name">Front Desk</span><nav id="nav" aria-label="Main" hidden><a id="toInbox" href="#">Inbox</a><a id="toSearch" href="#search">Search</a><a id="toDevices" class="me" href="#devices" aria-label="Signed-in devices">M</a></nav></header>
+<header><span class="logo"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M5 10v4M12 5v14M19 9v6"/></svg></span><span class="name">Front Desk</span><nav id="nav" aria-label="Main" hidden><a id="toInbox" href="#">Inbox</a><a id="toSearch" href="#search">Search</a><a id="toDevices" class="me" href="#line" aria-label="Business line">M</a></nav></header>
 <main>
 <section id="start" hidden>
   <h1>Sign in</h1>
@@ -123,7 +147,40 @@ mark { background: #FFE27A; color: inherit; border-radius: 3px }
   <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="12">
   <div class="row"><button>Sign in</button><button type="button" class="plain" id="again">Send a new code</button></div>
 </form>
+<section id="line" hidden>
+  <h1>Business line</h1>
+  <p><span id="lineNumber"></span>Callers never see your cell number.</p>
+  <div id="money">
+    <div class="top"><span class="label">This month, estimated</span><span id="limit" class="label"></span></div>
+    <div class="top"><span id="total" class="total"></span><span id="state" aria-live="polite"></span></div>
+    <progress id="bar" aria-label="Share of the monthly limit used" max="100"></progress>
+    <p id="stateNote"></p>
+    <dl id="parts"></dl>
+  </div>
+  <details><summary>How this is estimated</summary><p id="basis"></p></details>
+  <h2>Limits</h2>
+  <div class="set"><label for="monthlyLimit">Monthly limit<span>The assistant pauses before the estimate passes this.</span></label><select id="monthlyLimit"></select></div>
+  <div class="set"><label for="callsPerDay">Assistant calls a day<span id="today"></span></label><select id="callsPerDay"></select></div>
+  <div class="set"><label for="minutes">Longest assistant call<span>Then it says goodbye and offers a call back.</span></label><select id="minutes"></select></div>
+  <h2>Blocked callers</h2>
+  <p>They go straight to voicemail. Your cell doesn't ring, the assistant doesn't answer, and you get no email.</p>
+  <form id="block"><label class="unseen" for="blockNumber">Number to block</label><input id="blockNumber" type="tel" autocomplete="off" maxlength="24" placeholder="Phone number"><button>Block</button></form>
+  <div id="blocked"></div>
+  <div class="set long"><label for="hidden">Callers who hide their number<span>They can't be told apart, so this covers all of them.</span></label><select id="hidden"></select></div>
+  <h2>Your data</h2>
+  <div class="set"><label for="transcriptDays">Keep transcripts<span>Messages and the list of calls stay.</span></label><select id="transcriptDays"></select></div>
+  <div id="confirm" role="alertdialog" aria-labelledby="confirmTitle" aria-describedby="confirmText" hidden>
+    <b id="confirmTitle"></b>
+    <strong>This can't be undone.</strong>
+    <p id="confirmChange"></p>
+    <p id="confirmText"></p>
+    <div class="actions"><button type="button" id="confirmYes"></button><button type="button" class="plain" id="confirmNo">Cancel</button></div>
+  </div>
+  <div class="set long"><b>Download my data<span>Calls, messages, transcripts and settings in one file. It holds callers' private details.</span></b><button type="button" class="plain" id="download">Download</button></div>
+  <div class="set"><b>Signed-in devices<span>See them, or sign out.</span></b><a href="#devices">Open</a></div>
+</section>
 <section id="devices" hidden>
+  <a id="toLine" href="#line">Back to business line</a>
   <h1>Signed-in devices</h1>
   <p>Sign out any you don't use or don't recognize.</p>
   <ul id="list"></ul>
@@ -157,11 +214,11 @@ mark { background: #FFE27A; color: inherit; border-radius: 3px }
 const $ = (id) => document.getElementById(id);
 const error = (text) => { $("error").textContent = text || ""; $("error").hidden = !text; };
 const show = (id) => {
-  for (const s of ["start", "enter", "devices", "search", "inbox"]) $(s).hidden = s !== id;
-  const signedIn = id === "devices" || id === "search" || id === "inbox";
+  for (const s of ["start", "enter", "line", "devices", "search", "inbox"]) $(s).hidden = s !== id;
+  const signedIn = id === "line" || id === "devices" || id === "search" || id === "inbox";
   $("nav").hidden = !signedIn;
-  document.querySelector("main").className = id === "inbox" ? "wide" : id === "search" ? "search" : "";
-  for (const [link, on] of [["toInbox", id === "inbox"], ["toSearch", id === "search"], ["toDevices", id === "devices"]]) on ? $(link).setAttribute("aria-current", "page") : $(link).removeAttribute("aria-current");
+  document.querySelector("main").className = id === "inbox" ? "wide" : id === "search" || id === "line" ? "search" : "";
+  for (const [link, on] of [["toInbox", id === "inbox"], ["toSearch", id === "search"], ["toDevices", id === "line" || id === "devices"]]) on ? $(link).setAttribute("aria-current", "page") : $(link).removeAttribute("aria-current");
   if (!signedIn) forget(); // nothing about callers stays on a signed-out page
   if (id === "enter") $("code").focus();
 };
@@ -176,13 +233,14 @@ async function ask(method, path, body) {
 }
 // One tap, one request: buttons are off until the server answers.
 async function busy(work) {
-  const buttons = [...document.querySelectorAll("button")];
+  const buttons = [...document.querySelectorAll("button, select")];
   buttons.forEach((b) => (b.disabled = true));
   error();
   try { await work(); } finally { buttons.forEach((b) => (b.disabled = false)); }
 }
 const make = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(Boolean)); return e; };
 let filter = "all", drawn = "", asked = 0;
+let asking = null; // a shorter time for transcripts, waiting for a yes
 // The call opened from a search result, so the way back leads to the results.
 let fromSearch = null, searched = 0, typing;
 // "#p3" is a conversation. "#p3/CA..." is one call's transcript inside it.
@@ -190,7 +248,8 @@ const route = () => location.hash.match(/^#(p\d+|CA[0-9a-f]{32})(?:\/(CA[0-9a-f]
 const openId = () => route()[1];
 function forget() {
   asked++; drawn = "";
-  for (const id of ["rows", "calls", "title", "sub", "hits", "count"]) $(id).replaceChildren();
+  for (const id of ["rows", "calls", "title", "sub", "hits", "count", "blocked", "lineNumber", "total", "parts"]) $(id).replaceChildren();
+  $("blockNumber").value = ""; asking = null; $("confirm").hidden = true;
   $("q").value = ""; fromSearch = null; searched++; clearTimeout(typing);
 }
 
@@ -205,6 +264,7 @@ const clock = (t) => new Date(t).toLocaleTimeString(undefined, { hour: "numeric"
 const long = (s) => (s ? `, ${s < 60 ? `${s} sec` : `${Math.round(s / 60)} min`}` : "");
 // Blue: the assistant did it. Black: Matthew did it. Red: missed. Always with words.
 function label(c, tookMessage, voicemailSeconds) {
+  if (c.blocked) return [`Blocked caller${voicemailSeconds ? `, voicemail${long(voicemailSeconds)}` : ""}`, ""];
   if (c.fresh) return ["Just called", ""];
   if (c.outcome === "owner") return [`You talked${long(c.ownerSeconds)}`, "black"];
   if (c.outcome === "assistant") return [`${tookMessage ? "Assistant took a message" : "Assistant answered"}${long(c.assistantSeconds)}`, "blue"];
@@ -294,6 +354,7 @@ function timeline({ calls, nextThree }, head, id) {
 async function load() {
   const mine = ++asked, [, id, sid] = route(), devices = location.hash === "#devices";
   if (location.hash === "#search") return showSearch(mine);
+  if (location.hash === "#line") return showLine(await ask("GET", "/api/line"), mine);
   const [list, one] = await Promise.all([
     ask("GET", devices ? "/api/devices" : `/api/inbox?filter=${filter}`),
     !devices && id ? ask("GET", sid ? `/api/calls/${sid}` : `/api/conversations/${id}`) : null,
@@ -368,6 +429,92 @@ async function showSearch(mine) {
   $("q").focus();
   await find(); // results may be older than a tap on "Done" or a new call
 }
+const money = (n) => `$${(n / 1e6).toFixed(2)}`;
+const NAMES = {
+  monthlyLimit: (v) => `$${v}`, callsPerDay: (v) => `${v} calls`, minutes: (v) => `${v} minutes`,
+  transcriptDays: (v) => ({ 30: "30 days", 90: "3 months", 182: "6 months", 365: "1 year", 730: "2 years" }[v] || `${v} days`),
+  hidden: (v) => ({ answer: "Answer as usual", voicemail: "Straight to voicemail" }[v]),
+};
+function showLine(r, mine) {
+  if (mine !== undefined && mine !== asked) return;
+  if (r.status === 401) return show(waiting.get() ? "enter" : "start");
+  if (!r.ok) return error(r.error);
+  error();
+  const { settings: s, costs: c } = r;
+  $("lineNumber").textContent = r.number ? `${phone(r.number)}. ` : "";
+  $("limit").textContent = `$${s.monthlyLimit} limit`;
+  $("total").textContent = money(c.total);
+  $("bar").value = Math.min(100, c.total / s.monthlyLimit / 1e4);
+  $("parts").replaceChildren(...[["Assistant", c.assistant], ["Phone calls", c.calls], ["Phone number", c.number]].flatMap(([k, v]) => [make("dt", { textContent: k }), make("dd", { textContent: money(v) })]));
+  $("state").textContent = { month: "Paused: monthly limit", day: "Paused: daily limit" }[c.paused] || "Assistant ready";
+  $("state").className = c.paused ? "" : "green";
+  $("stateNote").textContent = { month: "There's no room left this month for another call at its longest. Calls ring your cell, then go to voicemail, until the 1st or a higher limit.",
+    day: "Today's assistant calls are used up. Calls ring your cell, then go to voicemail, until midnight Central or a higher limit." }[c.paused] || "At a limit, calls ring your cell, then go to voicemail.";
+  $("basis").textContent = `Worked out from Twilio's and Google's list prices on ${r.pricesChecked}, before taxes. The assistant counts at Google's paid price even while Google's billing is off. A call in progress counts at its longest. Your real bills are in Twilio and Google.`;
+  $("today").textContent = `${c.today} so far today. Starts over at midnight Central.`;
+  for (const [name, called] of Object.entries(NAMES)) {
+    const now = s[name], all = r.choices[name].includes(now) ? r.choices[name] : [...r.choices[name], now].sort((a, b) => a - b);
+    if ($(name).options.length !== all.length) $(name).replaceChildren(...all.map((v) => make("option", { value: v, textContent: called(v) })));
+    if (document.activeElement !== $(name)) $(name).value = now; // a list that's open stays as it is
+    $(name).dataset.saved = now;
+  }
+  const list = JSON.stringify(r.blocked);
+  if ($("blocked").dataset.list !== list || !$("blocked").children.length) {
+    $("blocked").dataset.list = list;
+    $("blocked").replaceChildren(...r.blocked.map((b) => make("div", { className: "set" }, make("b", {}, phone(b.number), make("span", { textContent: `Blocked ${day(b.at).replace(/^[TY]/, (c) => c.toLowerCase())}` })),
+      make("button", { type: "button", className: "plain", textContent: "Unblock", ariaLabel: `Unblock ${phone(b.number)}`, onclick: () => busy(async () => changed(await ask("DELETE", "/api/line/blocked", { number: b.number }))) }))));
+  }
+  show("line");
+}
+// Shows what the server now has, whether it took the change or not.
+async function changed(r) {
+  asked++;
+  if (r.ok) return showLine(r);
+  await load();
+  if (r.status !== 401) error(r.error);
+}
+const save = (name, value, confirm) => busy(async () => {
+  const r = await ask("PUT", "/api/line", { name, value, ...(confirm !== undefined && { confirm }) });
+  $(name).blur();
+  if (r.status === 409 && r.deletes !== undefined) {
+    asking = { name, value, deletes: r.deletes };
+    $(name).value = $(name).dataset.saved; // still the saved time until there's a yes
+    const what = `${r.deletes} transcript${r.deletes === 1 ? "" : "s"}`, time = NAMES[name](value);
+    $("confirmTitle").textContent = r.deletes ? `Delete ${what} permanently?` : `Keep transcripts for only ${time}?`;
+    $("confirm").querySelector("strong").hidden = !r.deletes;
+    $("confirmChange").textContent = `${r.deletes ? `${r.deletes === 1 ? "It's" : "They're"} more than ${time} old. ` : "Nothing is that old yet. "}From now on, every transcript is deleted after ${time}.`;
+    $("confirmText").textContent = "They go from search too. Messages stay, and so do the copies already in your email.";
+    $("confirmYes").textContent = r.deletes ? `Delete ${what}` : `Keep for ${time}`;
+    $("confirm").hidden = false;
+    $("confirm").scrollIntoView({ block: "nearest" });
+    return;
+  }
+  closeConfirm();
+  await changed(r);
+});
+function closeConfirm() { asking = null; $("confirm").hidden = true; }
+// Asks for each table in pieces and puts one file together. If any piece fails, there's no file.
+const download = () => busy(async () => {
+  const button = $("download"), file = { madeAt: new Date().toISOString(), timesAre: "milliseconds since 1970, UTC" };
+  button.textContent = "Preparing…";
+  try {
+    const line = await ask("GET", "/api/line");
+    if (!line.ok) return line.status === 401 ? load() : error(line.error);
+    Object.assign(file, { settings: line.settings, blocked: line.blocked });
+    for (const table of ["people", "calls", "messages", "transcript_lines", "reminders", "usage"]) {
+      file[table] = [];
+      for (let after = 0; after !== null;) {
+        const part = await ask("GET", `/api/download/${table}?after=${after}`);
+        if (!part.ok) return part.status === 401 ? load() : error("The download didn't finish. Try again in a minute.");
+        for (const row of part.rows) file[table].push(row);
+        after = part.next;
+      }
+    }
+    const url = URL.createObjectURL(new Blob([JSON.stringify(file, null, 1)], { type: "application/json" }));
+    make("a", { href: url, download: `front-desk-${new Date().toLocaleDateString("en-CA")}.json` }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 60e3);
+  } finally { button.textContent = "Download"; }
+});
 function showDevices(devices) {
   const when = (t) => new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" });
   $("list").replaceChildren(...devices.map((d) => {
@@ -403,9 +550,21 @@ $("enter").onsubmit = (e) => {
     await load();
   });
 };
+for (const name of Object.keys(NAMES)) $(name).onchange = () => save(name, name === "hidden" ? $(name).value : +$(name).value);
+$("confirmYes").onclick = () => save(asking.name, asking.value, asking.deletes);
+$("confirmNo").onclick = () => { closeConfirm(); load(); };
+$("download").onclick = download;
+$("block").onsubmit = (e) => {
+  e.preventDefault();
+  busy(async () => {
+    const r = await ask("PUT", "/api/line/blocked", { number: $("blockNumber").value });
+    if (r.ok) $("blockNumber").value = "";
+    await changed(r);
+  });
+};
 $("q").oninput = () => { clearTimeout(typing); typing = setTimeout(find, 300); };
 for (const b of document.querySelectorAll("[data-filter]")) b.onclick = () => { filter = b.dataset.filter; load(); };
-onhashchange = () => { error(); load(); };
+onhashchange = () => { closeConfirm(); error(); load(); };
 // New calls show up by themselves while the tab is in view.
 const refresh = () => { if (!document.hidden && !$("nav").hidden) load(); };
 setInterval(refresh, 30e3);

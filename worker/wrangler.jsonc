@@ -12,6 +12,8 @@
     "VOICE": "en-us-varo",
     "RING_ME_SECONDS": "18",
     "PAUSE_MS": "500",
+    // Where these four start. Once changed on the Business line screen, the screen wins.
+    "MONTHLY_LIMIT": "20",
     "MAX_MINUTES": "6",
     "MAX_CALLS_PER_DAY": "60",
     "TRANSCRIPT_DAYS": "365"

@@ -3,6 +3,8 @@ import { decodeMulaw, Up2, Down3, fromB64, toB64, pcmBytes, bytesPcm } from "./a
 import { writeCall, forgetOldTranscripts } from "./store.js";
 import { api, webPage, forgetOldSignIns } from "./signin.js";
 import { sendReminders } from "./reminders.js";
+import { line, runLine, pausedEmail } from "./line.js";
+import { phoneCost, reportedCost, guessedCost } from "./prices.js";
 
 const enc = new TextEncoder();
 const xml = (s) => String(s).replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -34,17 +36,21 @@ const within = (ms, p) => {
   return Promise.race([p, new Promise((_, no) => (t = setTimeout(() => no(new Error("too slow")), ms)))]).finally(() => clearTimeout(t));
 };
 
-const voicemail = () =>
-  `<Say>Sorry, no one can pick up right now. Please leave your name, number and what you need after the tone.</Say><Record maxLength="120" playBeep="true" action="/recorded" /><Hangup/>`;
+const voicemail = (blocked) =>
+  `<Say>Sorry, no one can pick up right now. Please leave your name, number and what you need after the tone.</Say><Record maxLength="120" playBeep="true" action="/recorded${blocked ? "?blocked=1" : ""}" /><Hangup/>`;
 // Your cell must press 1 to take the call, so your own carrier voicemail can never swallow a customer.
 // Twilio always waits about 5 seconds longer than the timeout it is given, so ask for 5 less.
 const dialOwner = (env, to, sid, next, secs) =>
-  `<Dial timeout="${Math.max(5, secs - 5)}" callerId="${xml(to)}" action="${next}"><Number url="/screen?c=${xml(sid)}">${xml(env.OWNER_CELL)}</Number></Dial>`;
+  `<Dial timeout="${Math.max(5, secs - 5)}" callerId="${xml(to)}" action="${next}"><Number url="${xml(`/screen?c=${sid}${next === "/dialed" ? "&next=voicemail" : ""}`)}">${xml(env.OWNER_CELL)}</Number></Dial>`;
 const ringOwner = (env, to, sid, say) =>
   env.OWNER_CELL ? `<Say>${xml(say)}</Say>${dialOwner(env, to, sid, "/dialed", 20)}` : voicemail();
 
 export default {
-  async scheduled(event, env) { await Promise.all([sendReminders(env, email), forgetOldTranscripts(env), forgetOldSignIns(env)]); },
+  async scheduled(event, env) {
+    // If the setting can't be read, nothing is deleted this time.
+    const jobs = [sendReminders(env, email), line(env, "settings").then((s) => forgetOldTranscripts(env, s.transcriptDays)), forgetOldSignIns(env)];
+    for (const j of await Promise.allSettled(jobs)) if (j.status === "rejected") console.error("every minute", j.reason?.message);
+  },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const media = url.pathname.match(/^\/media\/(CA[0-9a-f]{32})\/([0-9a-f]{40})$/);
@@ -65,12 +71,22 @@ export default {
       ctx.waitUntil(saved);
       return saved;
     };
+    // Trouble with the settings never holds up a caller either. It just means no paid assistant time.
+    const ask = async (method, ...args) => {
+      const r = await within(2000, line(env, method, ...args)).catch((e) => console.error("settings", e.message)) || {};
+      if (r.tell) ctx.waitUntil(email(env, ...pausedEmail(env, r.why)).catch((e) => console.error("email", e.message)));
+      return r;
+    };
     const dialed = () => ({ endedAt: Date.now(), ownerSeconds: +p.get("DialCallDuration") || 0 });
 
     if (url.pathname === "/voice") {
-      await save(); // before anything else can fail
+      const [, caller] = await Promise.all([save(), ask("arrive", from, to)]); // saved before anything else can fail
       // A transferred call that your cell forwards straight back would loop forever. Send it to voicemail.
       if (from === to) return twiml(voicemail());
+      // Blocked callers never ring Matthew or cost assistant time, but someone blocked by mistake can still leave word.
+      if (caller.blocked) { save({ blocked: true }); return twiml(voicemail(true)); }
+      // At a limit there is no assistant to follow, so ring Matthew once, then voicemail.
+      if (caller.why) return twiml(ringOwner(env, to, sid, "One moment while I connect you."));
       const secs = +env.RING_ME_SECONDS || 0;
       if (secs && env.OWNER_CELL) return twiml(dialOwner(env, to, sid, "/ai", secs));
     }
@@ -78,21 +94,23 @@ export default {
       const parent = url.searchParams.get("c") || "";
       if (!/^CA[0-9a-f]{32}$/.test(parent)) return twiml("<Hangup/>");
       if (url.pathname === "/screen")
-        return twiml(`<Gather numDigits="1" timeout="8" action="/screened?c=${parent}"><Say>${xml(profile.business)} call. Press 1 to take it, or 2 to send it to your assistant.</Say></Gather><Hangup/>`);
+        return twiml(`<Gather numDigits="1" timeout="8" action="/screened?c=${parent}"><Say>${xml(profile.business)} call. Press 1 to take it, or 2 to send it to ${url.searchParams.get("next") === "voicemail" ? "voicemail" : "your assistant"}.</Say></Gather><Hangup/>`);
       if (p.get("Digits") !== "1") return twiml("<Hangup/>");
       await env.CALL.get(env.CALL.idFromName(parent)).accept(parent);
       return twiml("<Say>Connected.</Say>");
     }
     if (url.pathname === "/voice" || url.pathname === "/ai") {
       if (url.pathname === "/ai" && (await env.CALL.get(env.CALL.idFromName(sid)).accepted())) {
-        save(dialed());
+        save({ cellFirst: +p.get("DialCallDuration") || 0, ...dialed() });
         return twiml("<Hangup/>");
       }
-      save();
-      const meter = env.CALL.get(env.CALL.idFromName("meter:" + new Date().toISOString().slice(0, 10)));
-      if (!(await meter.countCall(+env.MAX_CALLS_PER_DAY || 60))) return twiml(ringOwner(env, to, sid, "One moment while I connect you."));
+      save(url.pathname === "/ai" ? { cellFirst: +p.get("DialCallDuration") || 0 } : {});
+      const { minutes } = await ask("claim", sid);
+      // No assistant time: the limit was reached while this call rang, or the settings can't be read.
+      // Matthew's cell has already rung if this is /ai, so don't make the caller sit through it twice.
+      if (!minutes) return twiml(url.pathname === "/ai" ? voicemail() : ringOwner(env, to, sid, "One moment while I connect you."));
       // Start waking the voice now, while Twilio is still opening the audio line.
-      ctx.waitUntil(env.CALL.get(env.CALL.idFromName(sid)).warm(from));
+      ctx.waitUntil(env.CALL.get(env.CALL.idFromName(sid)).warm(from, minutes));
       const wss = (env.PUBLIC_URL || url.origin).replace(/^http/, "ws") + `/media/${sid}/${await ticket(env, sid)}`;
       return twiml(`<Connect><Stream url="${xml(wss)}"><Parameter name="from" value="${xml(from)}"/></Stream></Connect><Redirect>/after</Redirect>`);
     }
@@ -103,13 +121,13 @@ export default {
     }
     if (url.pathname === "/dialed") {
       const took = await env.CALL.get(env.CALL.idFromName(sid)).accepted();
-      save(took ? dialed() : { outcome: "missed" }); // they wanted a person and didn't get one
+      save({ cellLast: +p.get("DialCallDuration") || 0, ...(took ? dialed() : { outcome: "missed" }) }); // they wanted a person and didn't get one
       return twiml(took ? "<Hangup/>" : voicemail());
     }
     if (url.pathname === "/recorded") {
       const at = Date.now(), link = p.get("RecordingUrl");
       await save({ endedAt: at, ...(link && { outcome: "voicemail", voicemail: { url: link, seconds: +p.get("RecordingDuration") || 0, at } }) });
-      await email(env, `Voicemail from ${from}`, `New voicemail from ${from}.\n\nListen in the Twilio console, or here:\n${p.get("RecordingUrl") || "(no recording)"}`);
+      if (!url.searchParams.has("blocked")) await email(env, `Voicemail from ${from}`, `New voicemail from ${from}.\n\nListen in the Twilio console, or here:\n${p.get("RecordingUrl") || "(no recording)"}`);
       return twiml("<Say>Thanks. Goodbye.</Say><Hangup/>");
     }
     return new Response("not found", { status: 404 });
@@ -139,12 +157,8 @@ import { DurableObject } from "cloudflare:workers";
 const KEEP = 6 * 3600e3;
 
 export class Call extends DurableObject {
-  async countCall(max) {
-    const n = ((await this.ctx.storage.get("n")) || 0) + 1;
-    await this.ctx.storage.put("n", n);
-    await this.ctx.storage.setAlarm(Date.now() + 48 * 3600e3);
-    return n <= max;
-  }
+  // One object of this class isn't a call: it keeps the business line's settings and costs. See line.js.
+  line(method, ...args) { return runLine(this.ctx.storage.sql, this.env, method, args); }
   async accept(id) {
     await this.ctx.storage.put("accepted", true);
     await this.ctx.storage.setAlarm(Date.now() + KEEP);
@@ -169,7 +183,9 @@ export class Call extends DurableObject {
     const rec = await this.record(), version = rec.updatedAt;
     if (!rec.id || (await this.ctx.storage.get("copied")) === version) return;
     try {
-      await within(10e3, writeCall(this.env, rec));
+      // Both are tried, so a database that's down doesn't lose the cost.
+      const cost = within(10e3, line(this.env, "spent", rec.id, rec.startedAt, phoneCost(rec), rec.voiceCost));
+      for (const r of await Promise.allSettled([within(10e3, writeCall(this.env, rec)), cost])) if (r.status === "rejected") throw r.reason;
       await this.ctx.storage.put("copied", version);
     } catch (e) {
       console.error("database", e.message);
@@ -197,7 +213,7 @@ export class Call extends DurableObject {
     this.playingUntil = 0; // when the caller will have heard everything sent so far
     this.connect().catch((e) => { console.error("voice service", e.message); this.finish("failed"); });
   }
-  async warm(from) { this.begin(from); }
+  async warm(from, minutes) { this.minutes = minutes; this.begin(from); }
 
   async fetch() {
     if (this.twilio) return new Response("busy", { status: 409 });
@@ -212,6 +228,7 @@ export class Call extends DurableObject {
 
   fromTwilio(m) {
     if (m.event === "start") {
+      const limit = (this.minutes || +this.env.MAX_MINUTES || 6) * 60e3;
       this.stream = m.start.streamSid || m.streamSid;
       this.begin(m.start.customParameters?.from || "");
       this.answered = Date.now();
@@ -221,8 +238,8 @@ export class Call extends DurableObject {
       this.timers.push(
         setTimeout(() => this.spoke || this.finish("failed"), 8000),
         setInterval(() => this.watch(), 1000), // clearTimeout stops this too
-        setTimeout(() => this.tell("The call has reached its time limit. Say so kindly, offer that Matthew will call back, say goodbye, then call end_call."), (+this.env.MAX_MINUTES || 6) * 60e3),
-        setTimeout(() => this.finish("done"), (+this.env.MAX_MINUTES || 6) * 60e3 + 30e3),
+        setTimeout(() => this.tell("The call has reached its time limit. Say so kindly, offer that Matthew will call back, say goodbye, then call end_call."), limit),
+        setTimeout(() => this.finish("done"), limit + 30e3),
       );
     } else if (m.event === "media" && m.media.track !== "outbound") {
       if (this.over || !this.queue) return;
@@ -295,6 +312,7 @@ export class Call extends DurableObject {
   keep(more) { this.ctx.waitUntil(this.save({ lines: this.lines, messages: this.messages, ...more }).catch((e) => console.error("call not saved", e.message))); }
 
   fromGemini(m) {
+    if (m.usageMetadata) this.voiceCost = (this.voiceCost || 0) + reportedCost(m.usageMetadata);
     if (this.over) return;
     if (m.setupComplete) {
       this.ready = true;
@@ -364,7 +382,8 @@ export class Call extends DurableObject {
       try { this.twilio?.close(1000, "done"); } catch {}
       try { this.gemini?.close(1000, "done"); } catch {}
       const now = Date.now(), since = (t) => Math.round((now - t) / 1000);
-      this.keep({ endedAt: now, paidSeconds: Math.ceil((now - this.began) / 1000), ...(this.answered && { assistantEnded: how, assistantSeconds: since(this.answered) }) });
+      const paidSeconds = Math.ceil((now - this.began) / 1000);
+      this.keep({ endedAt: now, paidSeconds, voiceCost: this.ready ? Math.round(this.voiceCost || guessedCost(paidSeconds)) : 0, ...(this.answered && { assistantEnded: how, assistantSeconds: since(this.answered) }) });
       if (this.answered) await this.report(how);
     })());
   }
