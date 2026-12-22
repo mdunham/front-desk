@@ -15,6 +15,7 @@ const CHOICES = {
   minutes: [3, 4, 5, 6, 8, 10],
   transcriptDays: [30, 90, 182, 365, 730],
   hidden: ["answer", "voicemail"], // callers who hide their number
+  web: [false, true], // calls from the website's button
   off: [false, true], // the whole line: a message and voicemail only
   answer: ["ring", "assistant", "only"], // who answers (route.js)
   ringSeconds: [12, 15, 18, 21, 24, 27, 30],
@@ -25,13 +26,18 @@ const MOST_FAVORITES = 50;
 const DESCRIPTIONS_A_DAY = 20; // rules filled in from a description
 const TEXTS_A_DAY = 30; // ones Matthew sends
 const TALKS_A_DAY = 5; // each uses one of the voice connections that calls need too
+// Calls from the website (webcall.js). Anyone can start one, so these come on top of the limits for every call.
+const WEB_STARTS = 5, WEB_STARTS_ALL = 40; // a day: for one visitor, and for everyone
+const WEB_CALLS = 10; // a day with the assistant, so strangers can't use up what phone callers need
+const WEB_AT_ONCE = 2;
+const WEB_MINUTES = 5;
 const RINGING = 90e3; // long enough to ring the cell and press 1
 
 const days = (now) => { const { year, month, day } = inCentral(now), two = (n) => String(n).padStart(2, "0"); return { month: `${year}-${two(month)}`, day: `${year}-${two(month)}-${two(day)}` }; };
 
 function settings(sql, env) {
   const or = (value, other) => (+value >= 1 ? +value : other);
-  const s = { monthlyLimit: or(env.MONTHLY_LIMIT, 20), callsPerDay: or(env.MAX_CALLS_PER_DAY, 60), minutes: or(env.MAX_MINUTES, 6), transcriptDays: or(env.TRANSCRIPT_DAYS, 365), hidden: "answer", off: false, ...usual(env), work: HOURS, favoritesRing: true, favorites: [] };
+  const s = { monthlyLimit: or(env.MONTHLY_LIMIT, 20), callsPerDay: or(env.MAX_CALLS_PER_DAY, 60), minutes: or(env.MAX_MINUTES, 6), transcriptDays: or(env.TRANSCRIPT_DAYS, 365), hidden: "answer", web: false, off: false, ...usual(env), work: HOURS, favoritesRing: true, favorites: [] };
   for (const { name, value } of sql.exec("SELECT name, value FROM settings")) if (name in s) s[name] = JSON.parse(value);
   return s;
 }
@@ -89,6 +95,31 @@ const methods = {
       ON CONFLICT DO UPDATE SET month = excluded.month, day = excluded.day, started = 1, assistant = excluded.assistant`, id, month, day, longestCall(minutes));
     return { minutes };
   },
+  // Someone pressed the button on the website. Counted first, whatever happens next.
+  webArrive(sql, env, id, from, now = Date.now()) {
+    const { day } = days(now), s = settings(sql, env);
+    sql.exec("DELETE FROM web WHERE day <> ? AND until < ?", day, now);
+    const { all, mine } = sql.exec("SELECT count(*) AS 'all', coalesce(sum(visitor = ?), 0) AS mine FROM web WHERE day = ?", from, day).one();
+    if (mine >= WEB_STARTS || all >= WEB_STARTS_ALL) return { why: "many" };
+    sql.exec("INSERT INTO web (id, visitor, day) VALUES (?, ?, ?)", id, from, day);
+    if (isBlocked(sql, from)) return { why: "blocked" };
+    if (s.off || !s.web) return { why: "off" };
+    return { route: route(s, null, now) };
+  },
+  // Assistant time for a website call: its own limits, then the ones every call has.
+  webClaim(sql, env, id, from, now = Date.now()) {
+    const { day } = days(now);
+    if (!settings(sql, env).web) return { why: "off" };
+    const { busy, today } = sql.exec("SELECT coalesce(sum(until > ?), 0) AS busy, coalesce(sum(day = ? AND until > 0), 0) AS today FROM web WHERE id <> ?", now, day, id).one();
+    if (busy >= WEB_AT_ONCE) return { why: "busy" };
+    if (today >= WEB_CALLS) return { why: "web" };
+    const room = methods.claim(sql, env, id, now);
+    if (!room.minutes) return room;
+    const minutes = Math.min(room.minutes, WEB_MINUTES);
+    sql.exec("UPDATE web SET until = ? WHERE id = ?", now + (minutes + 1) * 60e3, id); // in case its end is never reported
+    return { minutes };
+  },
+  webOver(sql, env, id, now = Date.now()) { sql.exec("UPDATE web SET until = min(until, ?) WHERE id = ?", now, id); },
   // Room for the assistant to take a call Matthew hands to it (handoff.js), on top of any time the call has had.
   handoff(sql, env, id, most, now = Date.now()) {
     const { off, callsPerDay, monthlyLimit } = settings(sql, env), [known] = sql.exec("SELECT started FROM costs WHERE call_id = ?", id);
@@ -245,6 +276,7 @@ export function runLine(sql, env, method, args) {
     CREATE TABLE IF NOT EXISTS takeover (id TEXT PRIMARY KEY, call TEXT NOT NULL, at INTEGER NOT NULL, until INTEGER NOT NULL, moved INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS accepted (call_id TEXT PRIMARY KEY, month TEXT NOT NULL, day TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS google (day TEXT NOT NULL, kind TEXT NOT NULL, used INTEGER NOT NULL, over_at INTEGER, PRIMARY KEY (day, kind));
+    CREATE TABLE IF NOT EXISTS web (id TEXT PRIMARY KEY, visitor TEXT NOT NULL, day TEXT NOT NULL, until INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS blocked (number TEXT PRIMARY KEY, at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS costs (call_id TEXT PRIMARY KEY, month TEXT NOT NULL, day TEXT NOT NULL, started INTEGER NOT NULL DEFAULT 0, phone INTEGER NOT NULL DEFAULT 0, assistant INTEGER NOT NULL DEFAULT 0);
     CREATE INDEX IF NOT EXISTS costs_by_month ON costs (month);
@@ -273,7 +305,7 @@ export async function lineApi(request, env, path) {
   if (+(request.headers.get("content-length") || 0) > 1000) return [413, { error: "Too long." }];
   const body = (await request.json().catch(() => null)) || {};
   if (path === "/api/line/blocked" && (request.method === "PUT" || request.method === "DELETE")) {
-    const number = typedNumber(body.number);
+    const number = /^web:[0-9a-f]{12}$/.test(body.number) ? body.number : typedNumber(body.number); // or a website visitor
     if (!number) return [400, { error: "That isn't a full phone number." }];
     if (request.method === "DELETE") await line(env, "unblock", number);
     else if (!(await line(env, "block", number))) return [409, { error: `You can block up to ${MOST_BLOCKED} numbers.` }];

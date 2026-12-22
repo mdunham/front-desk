@@ -1,6 +1,8 @@
 // List prices, checked December 22, 2026. The estimate on the Business line screen comes from these.
 //   twilio.com/en-us/voice/pricing/us (US, before taxes. Twilio rounds each part of a call up to a full minute.)
 //   ai.google.dev/gemini-api/docs/pricing#gemini-live-1 (paid tier)
+import { isWeb } from "./store.js";
+
 // Money is kept in millionths of a dollar, so "$3 per million tokens" is 3 per token.
 export const CHECKED = "December 22, 2026";
 export const NUMBER = 1_150_000; // the phone number, each month
@@ -24,7 +26,7 @@ const minutes = (seconds) => Math.ceil((seconds || 0) / 60);
 
 // What Twilio charges for one call, from what the call's own record knows. A caller who hangs up while
 // it rings leaves no end time, so that counts as one minute.
-export const phoneCost = (rec) => Math.round(
+export const phoneCost = (rec) => isWeb(rec.from) ? 0 : Math.round(
   Math.max(1, minutes((rec.updatedAt - rec.startedAt) / 1000)) * CALL_IN +
   (minutes(rec.cellFirst) + minutes(rec.cellLast)) * CALL_CELL + // answered by Matthew, or by his cell's own voicemail
   minutes(rec.assistantSeconds) * LIVE_AUDIO + minutes(rec.voicemail?.seconds) * RECORDING);

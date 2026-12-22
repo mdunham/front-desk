@@ -8,6 +8,9 @@ import { digitsSaid } from "./search.js";
 const WITHHELD = /^\+?1?(7378742833|2562533|8656696|266696687|86282452253|464)$/;
 export const personNumber = (from, to) => (/^\+[1-9]\d{6,14}$/.test(from) && from !== to && !WITHHELD.test(from) ? from : null);
 
+// Someone who called from the button on the website. They have no number (webcall.js).
+export const isWeb = (from) => typeof from === "string" && from.startsWith("web:");
+
 const text = (v) => (v == null || v === "" ? null : (typeof v === "string" ? v : JSON.stringify(v)).trim().slice(0, 4000));
 
 export async function writeCall(env, rec) {
@@ -16,7 +19,7 @@ export async function writeCall(env, rec) {
   const messages = (rec.messages || []).map((m, i) => ({
     id: `${rec.id}:${i}`, kind: "message", name: text(m.name), callback: text(m.callback), company: text(m.business),
     reason: text(m.reason), best_time: text(m.best_time), urgent: m.urgent ? 1 : 0, at: m.at,
-    ...(m.answers?.length && { answers: m.answers }),
+    ...(m.answers?.length && { answers: m.answers }), ...(rec.blocked && { done_at: m.at }),
   }));
   if (rec.voicemail) messages.push({ id: `${rec.id}:voicemail`, kind: "voicemail", urgent: 0, ...rec.voicemail, ...(rec.blocked && { done_at: rec.voicemail.at }) }); // blocked: nothing for Matthew to do
   const lines = (rec.lines || []).map((l, n) => ({ n, who: l.who, text: l.text.trim(), at: l.at }));

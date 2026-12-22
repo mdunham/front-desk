@@ -39,7 +39,7 @@ function reply(status, body, cookies = []) {
 }
 
 // One home connection owns a whole IPv6 /64, so count that as one visitor.
-function visitor(request) {
+export function visitor(request) {
   const ip = request.headers.get("cf-connecting-ip") || "unknown";
   if (!ip.includes(":")) return ip;
   const [head, tail] = ip.toLowerCase().split("::"), left = head ? head.split(":") : [];

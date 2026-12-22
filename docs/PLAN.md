@@ -2,7 +2,7 @@
 
 Goal: when someone calls Consult Matt, Matthew can answer from his phone or browser, or let the assistant take it, and every call leaves an accurate message he can act on.
 
-**Order: 1, 2, 5, 3, 4, 6, 7.** Phase 5 moved ahead of the Android app on Dec 21, 2026, because Matthew called it the big trick. To undo that, change this line back to 1 through 7. Nothing in phases 3 and 4 depends on it.
+**Order: 1, 2, 5, 3, 4, 6, 7.** Phase 8 (calls from the website) is being built now, because Matthew asked for it on Dec 22, 2026. Phase 5 moved ahead of the Android app on Dec 21, 2026, because Matthew called it the big trick. To undo that, change this line back to 1 through 7. Nothing in phases 3 and 4 depends on it.
 
 If the next item waits on Matthew, skip to the next one marked **[free]**, which needs nothing from him. Items marked **[hard]** need the most care and the most tests. Matthew chooses the model (Sonnet since Dec 21, 2026, to save usage).
 
@@ -130,6 +130,18 @@ Each one ships only if it recovers cleanly when it fails. Drop any that doesn't.
 - 7.1 Live words while the assistant talks.
 - 7.2 **[hard]** Take over a call from the assistant.
 - 7.3 **[hard]** Hand a call to the assistant. One job at first: take a message.
+
+## Phase 8: calls from the website
+
+Matthew asked for this on Dec 22, 2026: a button on consult-matt.com that lets a visitor talk to him from their browser, without Twilio. How it works: `docs/guide/website-calls.md`.
+
+Done when a visitor on a computer and one on a phone can each press the button and talk to Matthew, or to the assistant when he doesn't answer, and the call is in the inbox.
+
+- 8.1 **[free]** The server side: start a call from a browser, the assistant answers, limits, a written message when nobody can talk. Off until Matthew turns it on.
+- 8.2 **[free]** The call page visitors see, served from fd.consult-matt.com, and the on/off switch on the Business line screen. Says before the call that an assistant may answer and that it's written down.
+- 8.3 **[hard] [free]** Matthew answers on the Front Desk website. His open screens ring first, the referee picks one winner, and the assistant takes it if nobody does. Asking for Matthew rings them too. He can block a visitor.
+- 8.4 The button on consult-matt.com, in that site's own source so a later deploy keeps it. Only after 8.1 to 8.3 are uploaded and tried.
+- 8.5 **[free]** Answer in the Android app while it's open. Ringing it while closed needs 3.2.
 
 ## Before selling this to anyone
 

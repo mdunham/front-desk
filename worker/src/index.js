@@ -1,7 +1,8 @@
 import { profile } from "./profile.js";
 import { livePlan } from "./setup.js";
 import { decodeMulaw, Up2, Down3, fromB64, toB64, pcmBytes, bytesPcm } from "./audio.js";
-import { writeCall, forgetOldTranscripts } from "./store.js";
+import { writeCall, forgetOldTranscripts, isWeb } from "./store.js";
+import { webCallApi } from "./webcall.js";
 import { api, webPage, forgetOldSignIns } from "./signin.js";
 import { sendReminders } from "./reminders.js";
 import { callBackTwiml } from "./callback.js";
@@ -80,6 +81,7 @@ export default {
       return env.CALL.get(env.CALL.idFromName(media[1])).fetch(request);
     }
     if (url.pathname.startsWith("/api/")) return api(request, env, email);
+    if (url.pathname.startsWith("/web/")) return webCallApi(request, env, ctx, { ticket, same, hmac, within, email });
     if (request.method === "GET" && url.pathname === "/") return webPage();
     if (request.method !== "POST") return new Response("Front desk is running.");
     const p = new URLSearchParams(await request.text());
@@ -376,7 +378,7 @@ export class Call extends DurableObject {
 
   // For taking over (takeover.js). Null unless the assistant is on the line talking with a person.
   async takeable() {
-    if (this.over || !this.answered || this.listening || this.leaving) return null;
+    if (this.web || this.over || !this.answered || this.listening || this.leaving) return null;
     return { from: this.from, to: (await this.record()).to, name: this.messages.at(-1)?.name || null };
   }
   takeRinging(until) { this.ringingUntil = until; } // your cell is ringing for this call, or 0
@@ -384,6 +386,7 @@ export class Call extends DurableObject {
 
   begin(from) {
     if (this.queue) return;
+    this.web = isWeb(from);
     Object.assign(this, { from, up: new Up2(), down: new Down3(), pending: [], outbox: [], lines: [], messages: [], topics: [], gaps: [], began: Date.now(), queue: Promise.resolve() });
     this.timers = [setTimeout(() => this.twilio || this.finish("done"), 20e3)]; // the audio line never opened
     this.playingUntil = 0; // when the caller will have heard everything sent so far
@@ -429,17 +432,67 @@ export class Call extends DurableObject {
   async fetch(request) {
     // One object of this class holds the talk test, if any. Only a signed-in session is sent here.
     if (new URL(request.url).pathname === "/api/setup/talk") return talk(this, this.env);
-    const minutes = await this.ctx.storage.get("minutes");
+    const minutes = await this.ctx.storage.get("minutes"), { from } = await this.record();
     if (this.twilio) return new Response("busy", { status: 409 });
     this.minutes ??= minutes;
     const [client, server] = Object.values(new WebSocketPair());
     server.accept();
     this.twilio = server;
     // A socket from before a hand off has no say any more.
-    server.addEventListener("message", (e) => this.twilio === server && this.fromTwilio(JSON.parse(e.data)));
+    if (isWeb(from)) this.openWeb(server, from);
+    else server.addEventListener("message", (e) => this.twilio === server && this.fromTwilio(JSON.parse(e.data)));
     server.addEventListener("close", () => this.twilio === server && this.finish("done"));
     server.addEventListener("error", () => this.twilio === server && this.finish("done"));
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  // A visitor's browser instead of Twilio (webcall.js). It sends sound as it is, 16 kHz, and gets the voice
+  // back at 24 kHz. Everything else uses Twilio's own messages, so the rest of the call runs the same.
+  openWeb(server, from) {
+    server.binaryType = "arraybuffer";
+    let bytes = 0;
+    const began = (this.frameAt = Date.now());
+    server.addEventListener("message", (e) => {
+      if (typeof e.data === "string") {
+        let m;
+        try { m = JSON.parse(e.data); } catch {}
+        if (m?.event === "mark" && m.mark) this.fromTwilio({ event: "mark", mark: m.mark });
+        return;
+      }
+      const audio = new Uint8Array(e.data);
+      this.frameAt = Date.now();
+      // Nobody talks faster than time passes. More than that would cost more than was set aside.
+      if (audio.length > 16000 || (bytes += audio.length) > ((this.frameAt - began) / 1000 + 5) * 32000) return this.finish("done");
+      if (audio.length > 1) this.hear(bytesPcm(audio));
+    });
+    // The voice failed before the page got here, so the page has to be told now.
+    if (this.over) this.twilio.send(JSON.stringify({ event: "ended", how: "failed", wrote: false }));
+    this.fromTwilio({ event: "start", start: { streamSid: "web", customParameters: { from } } });
+  }
+  // Sound from the caller. `up` turns a phone's 8 kHz into the 16 kHz Google hears.
+  hear(heard, up) {
+    if (this.over || !this.queue) return;
+    if (heard.reduce((a, x) => a + Math.abs(x), 0) / heard.length > 400) {
+      this.lastVoice = this.callerAt = Date.now();
+      if (Date.now() > this.playingUntil && !this.listening) this.owe();
+    }
+    this.pending.push(...pcmBytes(up ? up.run(heard) : heard));
+    if (this.pending.length >= 1280) { // 40 ms, the most Google suggests for low delay
+      const audio = { data: toB64(Uint8Array.from(this.pending)), mimeType: "audio/pcm;rate=16000" };
+      this.pending = [];
+      if (this.ready) this.send({ realtimeInput: { audio } });
+    }
+  }
+  // A written message from the call page, once nobody is talking. One for each call.
+  async leaveWord(message) {
+    const rec = await this.record();
+    if (!isWeb(rec.from)) return { why: "That call is over. Please start again." };
+    if (this.queue && !this.over) return { why: "The call is still going. Hang up first." };
+    if (rec.wrote) return { why: "Your message was already sent." };
+    const messages = [...(this.messages || rec.messages || []), { ...message, at: Date.now() }];
+    if (this.messages) this.messages = messages;
+    await this.save({ messages, wrote: true, endedAt: rec.endedAt || Date.now() });
+    return { ok: true, send: !rec.blocked };
   }
 
   fromTwilio(m) {
@@ -458,18 +511,7 @@ export class Call extends DurableObject {
       );
       this.limit();
     } else if (m.event === "media" && m.media.track !== "outbound") {
-      if (this.over || !this.queue) return;
-      const heard = decodeMulaw(fromB64(m.media.payload));
-      if (heard.reduce((a, x) => a + Math.abs(x), 0) / heard.length > 400) {
-        this.lastVoice = this.callerAt = Date.now();
-        if (Date.now() > this.playingUntil && !this.listening) this.owe();
-      }
-      this.pending.push(...pcmBytes(this.up.run(heard)));
-      if (this.pending.length >= 1280) { // 40 ms, the most Google suggests for low delay
-        const audio = { data: toB64(Uint8Array.from(this.pending)), mimeType: "audio/pcm;rate=16000" };
-        this.pending = [];
-        if (this.ready) this.send({ realtimeInput: { audio } });
-      }
+      this.hear(decodeMulaw(fromB64(m.media.payload)), this.up);
     } else if (m.event === "dtmf" && m.dtmf?.digit === "0") this.finish("transfer"); // no waiting, even if a goodbye is playing
     else if (m.event === "mark" && m.mark.name === "leave") this.finish(this.leaving);
     else if (m.event === "mark" && m.mark.name === "pressed") this.greet();
@@ -524,6 +566,8 @@ export class Call extends DurableObject {
   // The voice can stall without closing its connection. Nudge it once, then ring the owner.
   watch() {
     const now = Date.now();
+    // The page sends silence too, so nothing at all means it froze or lost the microphone.
+    if (this.web && now - this.frameAt > 15e3) return this.finish("done");
     // A recording that goes quiet, or never says the words, is treated as an ordinary caller.
     if (this.collect === "listening") {
       const quiet = now - Math.max(this.answered, this.readyAt, this.callerAt || 0) >= QUIET_MS;
@@ -579,10 +623,11 @@ export class Call extends DurableObject {
   }
   play(o) {
     if (!this.stream) return void this.outbox.push(o);
-    try { this.twilio.send(JSON.stringify({ streamSid: this.stream, ...o })); } catch {}
+    try { this.twilio.send(o.sound ?? JSON.stringify({ streamSid: this.stream, ...o })); } catch {}
   }
   note(who, text) {
     const last = this.lines.at(-1);
+    if (this.web) this.play({ event: "words", who, text });
     if (last?.who === who) last.text += text; else this.lines.push({ who, text, at: Date.now() });
   }
   keep(more) { this.ctx.waitUntil(this.save({ lines: this.lines, messages: this.messages, ...(this.plan && { version: this.plan.version, rule: this.plan.rule, ...(this.plan.topic && { ruleTopic: this.plan.topic }) }), ...(this.topics?.length && { topics: this.topics }), ...(this.refused && { collect: this.refused }), ...more }).catch((e) => console.error("call not saved", e.message))); }
@@ -622,7 +667,7 @@ export class Call extends DurableObject {
         // Text can trail the audio. Words that arrive while we're still talking aren't a new question.
         if (Date.now() >= this.playingUntil) this.owe();
         // Only calls from numbers nobody listed for accepting. Listed ones had their chance before the greeting.
-        if (!this.plan.accept && !this.prior) this.hearRecording(c.inputTranscription.text);
+        if (!this.plan.accept && !this.prior && !this.web) this.hearRecording(c.inputTranscription.text);
         if (this.over) return;
       }
       if (c.outputTranscription?.text) this.note("Assistant", c.outputTranscription.text);
@@ -633,9 +678,9 @@ export class Call extends DurableObject {
         this.spoke = this.talking = true;
         this.owed = this.nudged = undefined;
         this.heardAt = Date.now();
-        const out = this.down.run(bytesPcm(fromB64(part.inlineData.data)));
-        if (out.length) this.play({ event: "media", media: { payload: toB64(out) } });
-        this.playingUntil = Math.max(this.playingUntil, Date.now()) + out.length / 8; // 8 bytes a millisecond
+        const sound = fromB64(part.inlineData.data), out = this.web ? sound : this.down.run(bytesPcm(sound));
+        if (out.length) this.play(this.web ? { sound } : { event: "media", media: { payload: toB64(out) } });
+        this.playingUntil = Math.max(this.playingUntil, Date.now()) + out.length / (this.web ? 48 : 8); // bytes a millisecond
       }
     }
     if (m.toolCall) {
@@ -645,6 +690,7 @@ export class Call extends DurableObject {
         if (this.collect === "listening" && f.name === "transfer_to_owner") { this.wantsPerson = true; result = "Noted. Stay quiet."; }
         else if (this.listening || this.muted) result = "Not yet. Stay quiet until you're told to greet.";
         else if (f.name === "save_message") { this.messages.push({ ...f.args, answers: answered(f.args?.answers, this.plan?.questions), ...(this.plan?.urgent && { urgent: true }), at: Date.now() }); this.keep(); result = "Saved. Tell the caller Matthew will get it."; }
+        else if (f.name === "transfer_to_owner" && this.web) result = "Matthew can't be connected from the website right now. Say so kindly, and offer to take a message.";
         else if (f.name === "transfer_to_owner") this.leave("transfer");
         else if (f.name === "end_call") this.leave("done");
         else if (f.name === "set_topic") result = this.setTopic(f.args?.topic);
@@ -680,6 +726,10 @@ export class Call extends DurableObject {
     this.ctx.waitUntil((async () => {
       await this.ctx.storage.put("outcome", how); // saved before the line closes, because /after reads it
       await this.ctx.storage.setAlarm(Date.now() + KEEP); // then forgotten
+      if (this.web) {
+        this.play({ event: "ended", how, wrote: this.messages.length > 0 });
+        await within(2000, line(this.env, "webOver", (await this.record()).id)).catch((e) => console.error("settings", e.message));
+      }
       try { this.twilio?.close(1000, "done"); } catch {}
       try { this.gemini?.close(1000, "done"); } catch {}
       const now = Date.now(), since = (t) => Math.round((now - t) / 1000);
@@ -695,10 +745,10 @@ export class Call extends DurableObject {
     const label = { name: "Name", callback: "Call back", business: "Business", reason: "Needs", best_time: "Best time" };
     const body = [
       ...this.messages.map((m) => (m.urgent ? "URGENT\n" : "") + Object.keys(label).filter((k) => m[k]).map((k) => `${label[k]}: ${m[k]}`).concat((m.answers || []).map((a) => `${a.question}\n  ${a.answer}`)).join("\n")),
-      `Caller ID: ${this.from || "unknown"}\nLength: ${Math.floor(secs / 60)}m ${secs % 60}s\nEnded: ${this.taken ? "you took over the call" : { done: "normally", transfer: "asked for you, so it rang your cell", failed: "assistant had a problem, so it rang your cell", collect: "collect call, not accepted", limit: "collect call, not accepted: your limit is used up, or couldn't be checked" }[how]}${gaps.length ? `\nReply delay: ${sec(gaps[gaps.length >> 1])} typical, ${sec(gaps.at(-1))} slowest (add about half a second for the phone network)` : ""}`,
+      `Caller ID: ${this.web ? "none, called from your website" : this.from || "unknown"}\nLength: ${Math.floor(secs / 60)}m ${secs % 60}s\nEnded: ${this.taken ? "you took over the call" : { done: "normally", transfer: "asked for you, so it rang your cell", failed: "assistant had a problem, so it rang your cell", collect: "collect call, not accepted", limit: "collect call, not accepted: your limit is used up, or couldn't be checked" }[how]}${gaps.length ? `\nReply delay: ${sec(gaps[gaps.length >> 1])} typical, ${sec(gaps.at(-1))} slowest (add about half a second for the phone network)` : ""}`,
       "TRANSCRIPT\n" + (this.lines.map((l) => `${l.who}: ${l.text.trim()}`).join("\n") || "(nothing said)"),
     ].join("\n\n");
-    const who = this.messages[0]?.name || this.from || "unknown caller";
+    const who = this.messages[0]?.name || (this.web ? "a website visitor" : this.from) || "unknown caller";
     if (this.refused) return void (await email(this.env, `Collect call, not accepted, from ${who}`, body));
     await email(this.env, `${urgent ? "URGENT: " : ""}${this.messages.length ? "Message" : how === "failed" ? "Problem on a call" : "Call"} from ${who}`, body);
   }
