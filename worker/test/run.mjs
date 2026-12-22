@@ -10,6 +10,7 @@ import { reminderTests } from "./reminders.mjs";
 import { lineTests } from "./line.mjs";
 import { callbackTests } from "./callback.mjs";
 import { setupTests, builtInCall } from "./setup.mjs";
+import { matchingTests, rulesTests } from "./rules.mjs";
 const TOKEN = "test-token", PORT = 8799, BASE = `http://127.0.0.1:${PORT}`, emails = [];
 let script = "ok", fails = 0, seen = {}, usage = null, refused = 0;
 const ok = (n, c, x = "") => { console.log(c ? "PASS" : "FAIL", n, c ? "" : x); if (!c) fails++; };
@@ -87,6 +88,7 @@ async function call(kind, { hangup, key, keyOnMark } = {}) {
   return { got, after: after.text, url, p };
 }
 try {
+  matchingTests(ok);
   ok("unsigned request refused", (await post("/voice", mk(), false)).status === 403);
   ok("made-up audio link refused", await new Promise((r) => { const w = new WebSocket(`ws://127.0.0.1:${PORT}/media/CA${"a".repeat(32)}/${"b".repeat(40)}`); w.on("open", () => r(false)); w.on("error", () => r(true)); }));
   let q = mk(), v = await post("/voice", q); sids.ring = q.CallSid;
@@ -176,6 +178,7 @@ try {
   await lineTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), post, mk, call, usage: (u) => (usage = u) });
   await callbackTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), post, mk, placed, twilio: (s) => (twilio = s) });
   await setupTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), post, mk, seen: () => seen, refused: () => refused });
+  await rulesTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), post, mk, seen: () => seen });
 } catch (e) { fails++; console.log("FAIL crashed", e, log.slice(-2500)); }
 try { process.kill(-srv.pid); } catch {}
 console.log(fails ? `\n${fails} failed\n${log.slice(-1500)}` : "\nAll passed"); process.exit(fails ? 1 : 0);

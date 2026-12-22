@@ -27,7 +27,7 @@ export async function builtInCall({ ok, post, mk, seen }) {
 
 export async function setupTests({ BASE, ok, emails, sql, post, mk, seen, refused }) {
   const slow = { DB: { prepare: () => ({ bind: () => ({ first: () => new Promise(() => {}) }) }) }, VOICE: "v" };
-  const t0 = Date.now(), plan = await livePlan(slow, "+16205550111", 100);
+  const t0 = Date.now(), plan = await livePlan(slow, { from: "+16205550111" }, 100);
   ok("setup: a database that hangs isn't waited for", plan.version === null && plan.voice === "v" && Date.now() - t0 < 1000);
 
   const jar = {}, x = JSON.stringify;

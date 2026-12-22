@@ -42,6 +42,9 @@ const voicemail = (blocked) =>
   `<Say>Sorry, no one can pick up right now. Please leave your name, number and what you need after the tone.</Say><Record maxLength="120" playBeep="true" action="/recorded${blocked ? "?blocked=1" : ""}" /><Hangup/>`;
 // Your cell must press 1 to take the call, so your own carrier voicemail can never swallow a customer.
 // Twilio always waits about 5 seconds longer than the timeout it is given, so ask for 5 less.
+// When a rule sends a caller straight to voicemail, nobody has tried Matthew yet, so 0 still has to.
+const ruleVoicemail = () =>
+  `<Gather numDigits="1" timeout="1" action="/zero"><Say>Sorry, no one can pick up right now. Press 0 to try ${xml(profile.owner)}, or leave your name, number and what you need after the tone.</Say></Gather><Record maxLength="120" playBeep="true" action="/recorded?rule=1" /><Hangup/>`;
 const dialOwner = (env, to, sid, next, secs) =>
   `<Dial timeout="${Math.max(5, secs - 5)}" callerId="${xml(to)}" action="${next}"><Number url="${xml(`/screen?c=${sid}${next === "/dialed" ? "&next=voicemail" : ""}`)}">${xml(env.OWNER_CELL)}</Number></Dial>`;
 const ringOwner = (env, to, sid, say) =>
@@ -86,16 +89,21 @@ export default {
     const dialed = () => ({ endedAt: Date.now(), ownerSeconds: +p.get("DialCallDuration") || 0 });
 
     if (url.pathname === "/voice") {
-      const [, caller] = await Promise.all([save(), ask("arrive", from, to)]); // saved before anything else can fail
+      // The rule is picked once, here, and kept for the rest of the call.
+      const picked = within(2000, livePlan(env, { from, to, id: sid }).then((plan) => env.CALL.get(env.CALL.idFromName(sid)).keepPlan(plan)))
+        .catch((e) => void console.error("setup", e.message));
+      const [, caller, plan] = await Promise.all([save(), ask("arrive", from, to), picked]); // saved before anything else can fail
       // A transferred call that your cell forwards straight back would loop forever. Send it to voicemail.
       if (from === to) return twiml(voicemail());
       // Blocked callers never ring Matthew or cost assistant time, but someone blocked by mistake can still leave word.
       if (caller.blocked) { save({ blocked: true }); return twiml(voicemail(true)); }
       // Matthew switched the line off: a message and voicemail. Nothing rings and no assistant time starts.
       if (caller.off) return twiml(voicemail());
+      if (plan?.version) save({ version: plan.version, rule: plan.rule });
+      if (plan?.answer === "voicemail") return twiml(ruleVoicemail());
       // At a limit there is no assistant to follow, so ring Matthew once, then voicemail.
       if (caller.why) return twiml(ringOwner(env, to, sid, "One moment while I connect you."));
-      const secs = +env.RING_ME_SECONDS || 0;
+      const secs = plan?.answer === "assistant" ? 0 : +env.RING_ME_SECONDS || (plan?.answer === "ring" ? 18 : 0);
       if (secs && env.OWNER_CELL) return twiml(dialOwner(env, to, sid, "/ai", secs));
     }
     if (url.pathname === "/screen" || url.pathname === "/screened") {
@@ -132,10 +140,14 @@ export default {
       save({ cellLast: +p.get("DialCallDuration") || 0, ...(took ? dialed() : { outcome: "missed" }) }); // they wanted a person and didn't get one
       return twiml(took ? "<Hangup/>" : voicemail());
     }
+    if (url.pathname === "/zero")
+      return twiml(p.get("Digits") === "0" ? ringOwner(env, to, sid, "One moment while I connect you.") : voicemail());
     if (url.pathname === "/recorded") {
-      const at = Date.now(), link = p.get("RecordingUrl");
-      await save({ endedAt: at, ...(link && { outcome: "voicemail", voicemail: { url: link, seconds: +p.get("RecordingDuration") || 0, at } }) });
-      if (!url.searchParams.has("blocked")) await email(env, `Voicemail from ${from}`, `New voicemail from ${from}.\n\nListen in the Twilio console, or here:\n${p.get("RecordingUrl") || "(no recording)"}`);
+      const at = Date.now(), link = p.get("RecordingUrl"), rule = url.searchParams.has("rule");
+      const urgent = rule && (await within(2000, env.CALL.get(env.CALL.idFromName(sid)).keptPlan()).catch((e) => void console.error("setup", e.message)))?.urgent;
+      await save({ endedAt: at, ...(link && { outcome: "voicemail", voicemail: { url: link, seconds: +p.get("RecordingDuration") || 0, at, ...(urgent && { urgent: 1 }) } }) });
+      if (!url.searchParams.has("blocked")) await email(env, `${urgent ? "URGENT: " : ""}Voicemail from ${from}`, `New voicemail from ${from}.\n\nListen in the Twilio console, or here:\n${p.get("RecordingUrl") || "(no recording)"}`);
+      if (rule && p.get("Digits") === "0") return twiml(ringOwner(env, to, sid, "One moment while I connect you."));
       return twiml("<Say>Thanks. Goodbye.</Say><Hangup/>");
     }
     return new Response("not found", { status: 404 });
@@ -181,6 +193,16 @@ export class Call extends DurableObject {
   }
   async accepted() { return !!(await this.ctx.storage.get("accepted")); }
   async outcome() { return (await this.ctx.storage.get("outcome")) || "failed"; }
+
+  // The first plan made for a call is the one it keeps.
+  async keptPlan() { return this.ctx.storage.get("plan"); }
+  async keepPlan(plan) {
+    const kept = await this.keptPlan();
+    if (kept) return kept;
+    await this.ctx.storage.put("plan", plan);
+    if (!(await this.ctx.storage.getAlarm())) await this.ctx.storage.setAlarm(Date.now() + KEEP);
+    return plan;
+  }
 
   record() { return (this.rec ??= this.ctx.storage.get("rec").then((r) => r || {})); }
   // Kept here first, then copied to the database in the background.
@@ -228,7 +250,12 @@ export class Call extends DurableObject {
     this.playingUntil = 0; // when the caller will have heard everything sent so far
     this.connect().catch((e) => { console.error("voice service", e.message); this.finish("failed"); });
   }
-  async warm(from, minutes) { this.minutes = minutes; this.begin(from); }
+  // A rule can shorten a call, never lengthen it.
+  async warm(from, minutes) {
+    const cap = (await this.keptPlan().catch(() => null))?.minutes;
+    this.minutes = Math.min(minutes, cap || minutes);
+    this.begin(from);
+  }
 
   async fetch() {
     if (this.twilio) return new Response("busy", { status: 409 });
@@ -274,10 +301,16 @@ export class Call extends DurableObject {
     else if (m.event === "stop") this.finish("done");
   }
 
+  // Normally picked when the call arrived. If that was lost, it's picked now.
+  async setup() {
+    const kept = await this.keptPlan().catch(() => null);
+    return kept || livePlan(this.env, { from: this.from, id: (await this.record()).id });
+  }
+
   // `plain` is the second try, with the built-in voice, after Google turned down the chosen one.
   async connect(plain) {
     // The setup is read once, here, so a call keeps its version even if another is published meanwhile.
-    const setup = plain ? { ...this.plan, voice: this.env.VOICE } : livePlan(this.env, this.from);
+    const setup = plain ? { ...this.plan, voice: this.env.VOICE } : this.setup();
     const base = this.env.GEMINI_URL || "https://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
     const r = await fetch(`${base}?key=${encodeURIComponent(this.env.GEMINI_API_KEY)}`, { headers: { upgrade: "websocket" } });
     if (!r.webSocket) throw new Error("no connection, status " + r.status);
@@ -336,7 +369,7 @@ export class Call extends DurableObject {
     const last = this.lines.at(-1);
     if (last?.who === who) last.text += text; else this.lines.push({ who, text, at: Date.now() });
   }
-  keep(more) { this.ctx.waitUntil(this.save({ lines: this.lines, messages: this.messages, version: this.plan?.version, ...more }).catch((e) => console.error("call not saved", e.message))); }
+  keep(more) { this.ctx.waitUntil(this.save({ lines: this.lines, messages: this.messages, ...(this.plan && { version: this.plan.version, rule: this.plan.rule }), ...more }).catch((e) => console.error("call not saved", e.message))); }
 
   fromGemini(m) {
     if (m.usageMetadata) this.voiceCost = (this.voiceCost || 0) + reportedCost(m.usageMetadata);
@@ -379,7 +412,7 @@ export class Call extends DurableObject {
     if (m.toolCall) {
       const functionResponses = m.toolCall.functionCalls.map((f) => {
         let result = "ok";
-        if (f.name === "save_message") { this.messages.push({ ...f.args, answers: answered(f.args?.answers, this.plan?.questions), at: Date.now() }); this.keep(); result = "Saved. Tell the caller Matthew will get it."; }
+        if (f.name === "save_message") { this.messages.push({ ...f.args, answers: answered(f.args?.answers, this.plan?.questions), ...(this.plan?.urgent && { urgent: true }), at: Date.now() }); this.keep(); result = "Saved. Tell the caller Matthew will get it."; }
         else if (f.name === "transfer_to_owner") this.leave("transfer");
         else if (f.name === "end_call") this.leave("done");
         else result = "unknown tool";
