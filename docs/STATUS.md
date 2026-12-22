@@ -9,7 +9,7 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 
 - [ ] Upgrade Twilio (auto-recharge off) and buy one 620 number. Set "A call comes in" to POST `https://fd.consult-matt.com/voice`.
 - [ ] Then run the five calls in `docs/phase-1-test.md`.
-- [ ] Clear the billing issue on your GitHub account (github.com, Settings, Billing), so tests can run on pull requests.
+- [ ] Before phase 3: in Project settings, Environment, pick your `Default` environment (open internet), so Android can be built. Nothing else waits on this.
 
 ## Needs a real phone
 
@@ -35,7 +35,7 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 
 ## Open problem
 
-- GitHub Actions: no `test` run can start. GitHub says "account is locked due to a billing issue". Run `npm test` yourself before merging.
+- GitHub Actions is dropped (account locked over billing). Run `npm test` yourself before merging. Android builds are unproven (`docs/PLAN.md`, phase 3).
 
 ## Learned the hard way
 

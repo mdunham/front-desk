@@ -11,7 +11,8 @@ Claude builds. Astra (through Codex) reviews. Matthew decides. He is a seasoned 
 ## Commands
 
 - Worker tests: `cd worker && npm ci && npm test` (pretend calls, no accounts needed)
-- Android: GitHub Actions builds it. Don't build it on Matthew's laptop, which has two cores.
+- GitHub Actions is not used. Run the tests yourself before merging, and put the result in the pull request.
+- Android: Claude builds it in its cloud workspace (see `docs/PLAN.md`, 3.3). Don't build it on Matthew's laptop, which has two cores.
 
 ## How work moves
 

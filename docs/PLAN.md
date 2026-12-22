@@ -11,7 +11,7 @@ Do the phases in order. If the next item waits on Matthew, skip to the next one 
 | Where it runs | Cloudflare's free plan: one Worker, a Durable Object per call, a D1 database. |
 | What Hostinger does | Hosts consult-matt.com, and `fd.consult-matt.com` points at the Worker. His plan has no server that can carry live calls. |
 | What the laptop does | Signs in to things and gives commands. It never has to stay on. |
-| Android app | Native Kotlin and Compose, built by GitHub Actions. Installed straight on his phone, not through Google Play. |
+| Android app | Native Kotlin and Compose, built by Claude in its cloud workspace. Installed straight on his phone, not through Google Play. |
 | Web app | Small TypeScript app served by the same Worker, so sign-in stays simple. |
 | Sign-in | Matthew only. A code by email, then a session per device he can cancel. |
 | Calls he takes himself | Not transcribed. Time, length, and his own note. |
@@ -25,7 +25,7 @@ Do the phases in order. If the next item waits on Matthew, skip to the next one 
 
 Done when Matthew has called his own number five times and each call left one correct message.
 
-- 1.1 **[free]** Put the starter in the repository and get tests running on pull requests.
+- 1.1 **[free]** Put the starter in the repository and get tests running.
 - 1.2 **[free]** Pressing 0 during the assistant's part tries Matthew, same as asking for a person. Twilio sends keypad presses on the live audio connection.
 - 1.3 **[free]** Write `docs/phase-1-test.md`: a one-page script Matthew can follow on his phone.
 - 1.4 Matthew's part, then the five calls. Fix whatever they turn up before moving on.
@@ -50,7 +50,7 @@ Done when a call shows up in the browser with the right summary, and Matthew can
 - 2.4 **[free]** Transcript screen, message card, done, and "Remind me at 3".
 - 2.5 **[free]** Search across names, numbers, transcripts, notes and texts.
 - 2.6 **[free]** Business line screen: this month's estimate, limits, transcripts kept, blocked numbers, data download. At the limit, stop starting paid AI time and ring Matthew.
-- 2.7 A practice copy built from `main`, with sample people only and no phone number, so Matthew can look before anything goes live. Real releases go out from `live`. Both use Cloudflare's GitHub connection, which Matthew connects once.
+- 2.7 A practice copy built from `main`, with sample people only and no phone number, so Matthew can look before anything goes live. Real releases go out from `live`. Both use Cloudflare's GitHub connection, which Matthew connects once. It is not GitHub Actions, but check that it works with the account's billing lock before relying on it.
 - 2.8 Call back from the business number: ring Matthew's cell, then connect the caller.
 
 ## Phase 3: prove the phone rings
@@ -61,10 +61,19 @@ Done when the locked phone rings on Wi-Fi and on mobile data, 20 calls out of 20
 
 - 3.1 **[hard] [free]** The referee: one place on the server that decides Answer, Let assistant answer, timeout and hang-up. First valid one wins, late taps are told what happened, and a caller who hangs up ends everything. Test every pair of these arriving together.
 - 3.2 **[hard]** Bare Android app: signs in, registers with Twilio, wakes from a push message, shows a full-screen call with Answer and Let assistant answer.
-- 3.3 GitHub Actions builds an installable file on every merge that changes `android/`. Matthew downloads it to his phone.
+- 3.3 A thread that merges a change to `android/` builds the installable file in its workspace and attaches it to the thread. Matthew opens it on his phone. No GitHub Actions. See "Building the Android app" below.
 - 3.4 If no app can ring, the cell rings with "press 1". Never both at once until that's been tested.
 
-**Matthew's part:** a free Firebase project for push messages, a Twilio key for the app, and an Android signing key saved as a GitHub secret. Write him exact steps when you get here.
+**Matthew's part:** a free Firebase project for push messages, a Twilio key for the app, and an Android signing key saved in the cloud environment (below). Write him exact steps when you get here.
+
+### Building the Android app
+
+Nothing here is proven yet. Start phase 3 by building a minimal Kotlin and Compose app to an installable file.
+
+- **Network:** the build downloads the Android SDK and libraries from `dl.google.com`. The project's built-in cloud environment blocks it. Matthew selects an environment that allows it (Project settings, Environment).
+- **Signing:** one key, made once by Matthew, so each update installs over the last. He runs `keytool -genkeypair -keystore frontdesk.jks -alias frontdesk -keyalg RSA -keysize 2048 -validity 10000` (needs a free Java install), keeps the file and password somewhere safe, and types them into that cloud environment as `ANDROID_KEYSTORE_B64` (the file as base64) and `ANDROID_KEYSTORE_PASSWORD`. Never in the repository, a chat or project memory. The build reads them, writes the key outside the repository, and never prints either. If the key is lost, the app has to be uninstalled and installed again.
+- **Version:** `versionCode` is the number of commits on `main`, so it always goes up.
+- **Delivery:** the file is attached to the thread. If the phone can't open it from there, add a download on fd.consult-matt.com behind the sign-in.
 
 ## Phase 4: the real app, and the browser rings too
 
