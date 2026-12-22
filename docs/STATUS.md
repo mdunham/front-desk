@@ -3,7 +3,7 @@
 Keep this under 60 lines. Replace old lines instead of adding to them.
 
 **Phase:** 2, the inbox on the web (phase 1 waits on 1.4, which needs Matthew)
-**Next item:** 5.11, test by typing. Then 5.12; 5.13 waits for 4.1. 2.7 waits on Matthew
+**Next item:** 5.12, test the draft by talking; 5.13 waits for 4.1. 2.7 waits on Matthew
 
 ## Waiting on Matthew
 
@@ -22,11 +22,13 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 - [ ] Pressing 0 while the assistant talks rings Matthew.
 - [ ] A reminder email arriving at 3 PM from the uploaded Worker.
 - [ ] The cost estimate: after the first real calls, compare the Business line screen with the Twilio and Google bills. How often Google reports usage during a call is a guess until then (`reportedCost` in `worker/src/prices.js`).
+- [ ] Test by typing: with the real Google key, check the three answers read like the assistant.
 - [ ] Fix this answer: with the real Google key, check it picks the right fact and spots one that disagrees.
 - [ ] The stall watchdog's timing (nudge after 6 quiet seconds, ring Matthew 5 seconds later).
 
 ## Finished
 
+- 5.11: a Test tab on the Assistant screen. A typed question is answered by the draft as any number at any day and time, with two other ways of asking it (`worker/src/typed.js`). One text model request per test, from the same 20 a day. No phone numbers are sent. No migration. Tested with a pretend model and a browser (Dec 22, 2026)
 - 5.10: "Fix this" under an assistant line on a transcript. A text model picks the one fact and names others that disagree; only his Save puts it in the draft (`worker/src/fix.js`). It gets his correction and his facts, not the caller's words, and shares the 20 a day with "Describe a rule"; a long setup sets aside more money first. Tested with a pretend model and a browser (Dec 22, 2026)
 - 5.9: a caller rule for exact numbers can press a key to accept a collect call, within daily and monthly limits that count every accepted call (`worker/src/collect.js`, `migrations/0010_collect.sql`). Unlisted collect calls get voicemail. Pretend Twilio receives the key; you read the recording aloud. Tested with pretend calls in `npm test` (Dec 22, 2026)
 - 5.8: a topic picker above the inbox (tab counts follow it), and search finds calls by topic name (`worker/src/inbox.js`, `search.js`). No migration. Tested with pretend calls in `npm test` and a browser with made-up data (Dec 22, 2026)
@@ -45,7 +47,7 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 - Address: https://fd.consult-matt.com (Twilio webhook: POST `/voice`). It answers from outside; live audio through it is unproven. Fallback: https://frontdesk.md-inventory.workers.dev.
 - DNS stays at Hostinger. `fd` points at the Pages project `frontdesk-door`, whose only code is `worker/door/_worker.js`.
 - The Worker there runs `main` at 05a3b04 (5.1 and the off switch, migration 0005 applied; checked by hash, Dec 22). 5.2 is not uploaded yet. Uploads are manual until plan 2.7. Not yet proven there: a call saving to the live database, or a real call back.
-- The next upload needs: first apply `worker/migrations/0006_answers.sql`, then `0007_rules.sql`, then `0008_verified.sql`, then `0009_topics.sql`, then `0010_collect.sql`, to the database (the new code can't save calls or messages without them), then every file in `worker/src` (`rules.js`, `describe.js`, `topics.js`, `collect.js` and `fix.js` are new) with the `TEXT_MODEL` setting. No new secrets or Durable Object class. Voice samples aren't uploaded: the Worker reads them from `main` on GitHub, so they stop playing if the repository is made private.
+- The next upload needs: first apply `worker/migrations/0006_answers.sql`, then `0007_rules.sql`, then `0008_verified.sql`, then `0009_topics.sql`, then `0010_collect.sql`, to the database (the new code can't save calls or messages without them), then every file in `worker/src` (`rules.js`, `describe.js`, `topics.js`, `collect.js`, `fix.js` and `typed.js` are new) with the `TEXT_MODEL` setting. No new secrets or Durable Object class. Voice samples aren't uploaded: the Worker reads them from `main` on GitHub, so they stop playing if the repository is made private.
 
 ## Learned the hard way
 

@@ -47,7 +47,9 @@ function covers(t, today, at) {
   if (from < to) return on(today) && at >= from && at < to;
   return (on(today) && at >= from) || (on((today + 6) % 7) && at < to);
 }
+// `now` is a time, or already a weekday and minute in Central, as "Test by typing" picks them.
 function wall(now) {
+  if (typeof now === "object") return now;
   const c = inCentral(now);
   return { today: new Date(Date.UTC(c.year, c.month - 1, c.day)).getUTCDay(), at: c.hour * 60 + c.minute };
 }

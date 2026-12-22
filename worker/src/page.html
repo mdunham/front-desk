@@ -181,7 +181,10 @@ textarea { display: block; width: 100%; box-sizing: border-box; margin-bottom: 1
 .rule .row button, .rule > div button, .group button { min-height: 44px; padding: 0 14px; font-size: 15px }
 .rule .item { border: 0; padding: 0 }
 .faked { padding: 10px 12px; border-radius: 10px; background: var(--panel); color: var(--ink); font-weight: 600 }
-#try .row { align-items: center; flex-wrap: nowrap } #try input { margin-bottom: 10px } #try .row input { margin: 0 } #try .row input { width: 140px; flex: none } #try select { flex: 1; min-width: 0 }
+:is(#try, #typed) .row { align-items: center; flex-wrap: nowrap } :is(#try, #typed) input { margin-bottom: 10px; font-size: 16px; letter-spacing: 0 } :is(#try, #typed) .row input { width: 140px; flex: none; margin: 0 } :is(#try, #typed) select { flex: 1; min-width: 0; max-width: none }
+#typed { margin-top: 16px } #testWords { font-size: 16px; margin-bottom: 12px } #tested { margin-top: 12px }
+.said { width: fit-content; max-width: 86%; margin: 16px 0 8px auto; padding: 10px 14px; border-radius: 16px 16px 4px 16px; background: var(--ink); color: #fff; overflow-wrap: anywhere }
+#assistant .said { color: #fff; font-size: 16px } #assistant #tested article p { color: var(--ink); font-size: 16px; white-space: pre-wrap } #assistant #tested article .label { color: var(--muted); font-size: 14px }
 #rules { margin-top: 14px } #describe { margin-top: 20px } #describe label { display: block; margin-bottom: 6px; font-weight: 600 } #filled ul { margin: 8px 0 0 } #tried ul { margin: 8px 0 0 }
 #tried li { display: block; padding: 8px 0; font-size: 14px }
 [hidden] { display: none !important }
@@ -255,7 +258,7 @@ textarea { display: block; width: 100%; box-sizing: border-box; margin-bottom: 1
 <section id="assistant" hidden>
   <h1>Assistant</h1>
   <p>Callers hear the published version. A draft is only for you.</p>
-  <div class="filters" id="panels" role="group" aria-label="What to set up"><button type="button" data-panel="answers">How it answers</button><button type="button" data-panel="callers">Caller rules</button><button type="button" data-panel="topics">Topics</button></div>
+  <div class="filters" id="panels" role="group" aria-label="What to set up"><button type="button" data-panel="answers">How it answers</button><button type="button" data-panel="callers">Caller rules</button><button type="button" data-panel="topics">Topics</button><button type="button" data-panel="test">Test</button></div>
   <div id="answers">
   <article class="blue" id="heard"><div class="head"><div class="label blue"><span class="mark" aria-hidden="true"></span>Callers will hear</div></div><p id="heardText" aria-live="polite"></p></article>
   <h2>Voice</h2>
@@ -309,6 +312,16 @@ textarea { display: block; width: 100%; box-sizing: border-box; margin-bottom: 1
   <p>Your products and services. The assistant tags each call with the ones it hears about. Changes to a name or how to recognize it apply right away. A topic's facts and questions are part of the draft, and any caller can be told them.</p>
   <div id="topicList"></div>
   <button type="button" class="plain add" id="addTopic">Add a topic</button>
+  </div>
+  <div id="test" hidden>
+  <p>Type what a caller would say. Your draft answers it, and two other ways of asking it. Nothing calls or texts anyone.</p>
+  <p>This is a typed stand-in. The live voice may word things differently.</p>
+  <form id="typed">
+    <label for="testWords">What the caller says</label><textarea id="testWords" rows="2" maxlength="300" placeholder="For example: is there a setup fee?"></textarea>
+    <label for="testNumber">Calling from</label><input id="testNumber" type="tel" autocomplete="off" maxlength="24" placeholder="Phone number, or empty for withheld">
+    <div class="row"><select id="testDay" aria-label="Day"></select><input id="testTime" type="time" aria-label="Time, Central" value="12:00" hidden><button>Test</button></div>
+  </form>
+  <div id="tested" aria-live="polite"></div>
   </div>
   <div id="publishBar">
     <p id="draftState" role="status"></p>
@@ -377,8 +390,8 @@ const openId = () => route()[1];
 function forget() {
   offFlag(false);
   asked++; drawn = ""; about = ""; $("about").hidden = true;
-  ruleFor = null; $("tryNumber").value = "";
-  for (const id of ["fix", "rules", "groups", "tried", "filled", "makeRule", "about", "rows", "callBack", "calls", "title", "sub", "hits", "count", "blocked", "lineNumber", "total", "parts"]) $(id).replaceChildren();
+  ruleFor = null; $("tryNumber").value = ""; $("testNumber").value = ""; $("testWords").value = "";
+  for (const id of ["fix", "rules", "groups", "tried", "tested", "filled", "makeRule", "about", "rows", "callBack", "calls", "title", "sub", "hits", "count", "blocked", "lineNumber", "total", "parts"]) $(id).replaceChildren();
   setup = null; dirty = false; audio.pause();
   for (const id of ["voices", "past", "heardText", "draftState", "facts", "questions", "topicList"]) $(id).replaceChildren();
   for (const id of ["greetingOpen", "greetingClose", "manner", "own", "words"]) $(id).value = "";
@@ -689,14 +702,14 @@ function fill(r) {
   // A topic still being typed in stays put.
   const fresh = [...$("topicList").children].filter((c) => !c.dataset.id);
   $("topicList").replaceChildren(...r.topics.map((t) => topicCard(t, form.topicNotes?.[t.id])), ...fresh);
-  $("tried").replaceChildren();
+  $("tried").replaceChildren(); $("tested").replaceChildren();
   draw();
   const when = (v) => v.publishedAt ? `Published ${day(v.publishedAt).replace(/^[TY]/, (c) => c.toLowerCase())}, ${clock(v.publishedAt)}` : "Built-in setup";
   $("past").replaceChildren(...r.past.map((v) => make("li", {}, make("div", {}, make("b", { textContent: when(v) })),
     make("button", { type: "button", className: "plain", textContent: "Use again", ariaLabel: `Use again: ${when(v)}`, onclick: () => goBack(v.id) }))));
   $("pastTitle").hidden = !r.past.length;
 }
-const edited = () => { dirty = true; words(); };
+const edited = () => { dirty = true; $("tested").replaceChildren(); words(); };
 // One fact or question being edited. What's typed stays in the boxes until it's saved.
 const small = (textContent, ariaLabel, onclick) => make("button", { type: "button", className: "plain", textContent, ariaLabel, onclick });
 function factRow(f) {
@@ -718,7 +731,7 @@ const addRow = (id, row) => { $(id).append(row); row.querySelector("input, texta
 // Rows left completely empty are dropped.
 const typedFacts = () => [...$("facts").children].map((i) => ({ title: i.querySelector("input").value.trim(), text: i.querySelector("textarea").value.trim() })).filter((f) => f.title || f.text);
 const typedQuestions = () => [...$("questions").children].map((i) => i.querySelector("textarea").value.trim()).filter(Boolean);
-const pick = (key, value) => { form[key] = value; dirty = true; draw(); };
+const pick = (key, value) => { form[key] = value; dirty = true; $("tested").replaceChildren(); draw(); };
 // The parts that follow what's picked and typed. The text boxes are left alone.
 function draw() {
   const { screen } = setup, voice = form.voice || screen.voice, held = document.activeElement?.dataset.key;
@@ -1059,6 +1072,26 @@ async function tryNumber() {
     make("p", { className: "reason", textContent: r.first || (r.rule ? `Uses the rule "${r.rule}"` : "No rule matches, so the usual setup is used") }),
     r.checks.length && make("ul", {}, ...r.checks.map((c) => make("li", {}, make("b", { textContent: c.name }), c.why)))));
 }
+// What the draft would say. It saves what's on the screen first, so that's what gets tested.
+const DOES = { transfer: "Then it would try to connect them to you.", message: "Then it would save a message.", end: "Then it would end the call." };
+async function testDraft() {
+  if (!$("testWords").value.trim()) return error("Type what the caller would say.");
+  $("tested").replaceChildren();
+  if (dirty && !(await saveDraft())) return;
+  $("tested").replaceChildren(make("p", { textContent: "Asking the draft\u2026" }));
+  const day = $("testDay").value;
+  const r = await ask("POST", "/api/setup/test", { question: $("testWords").value, number: $("testNumber").value, draft: setup.draft?.id ?? null, ...(day && { when: { day: +day, time: $("testTime").value } }) });
+  $("tested").replaceChildren();
+  if (r.status === 401) return load();
+  if (!r.ok) return error(r.error);
+  if ($("nav").hidden) return; // signed out while it was working
+  $("tested").replaceChildren(
+    make("p", { textContent: [r.rule ? `Uses the rule "${r.rule}".` : "No rule applies.", ...r.notes].join(" ") }),
+    r.greeting && make("p", { textContent: `It greets them: ${r.greeting}` }),
+    ...r.runs.flatMap((run) => [make("p", { className: "said", textContent: run.question }),
+      make("article", { className: "blue" }, make("div", { className: "label", textContent: "Assistant" }), make("p", { textContent: run.answer }),
+        DOES[run.action] && make("p", { className: "label", textContent: DOES[run.action] }))]));
+}
 const money = (n) => `$${(n / 1e6).toFixed(2)}`;
 const NAMES = {
   monthlyLimit: (v) => `$${v}`, callsPerDay: (v) => `${v} calls`, minutes: (v) => `${v} minutes`,
@@ -1211,6 +1244,9 @@ $("addRule").onclick = () => addRule({ name: "", who: { numbers: [] }, then: {} 
 $("addGroup").onclick = () => addRow("groups", groupRow({ name: "", numbers: [] }));
 $("tryDay").replaceChildren(make("option", { value: "", textContent: "Right now" }), ...DAYS.map((d, i) => make("option", { value: i, textContent: d })));
 $("tryDay").onchange = () => ($("tryTime").hidden = !$("tryDay").value);
+$("testDay").replaceChildren(...[...$("tryDay").options].map((o) => o.cloneNode(true)));
+$("testDay").onchange = () => ($("testTime").hidden = !$("testDay").value);
+$("typed").onsubmit = (e) => { e.preventDefault(); busy(testDraft); };
 $("describe").onsubmit = (e) => { e.preventDefault(); busy(describeRule); };
 $("try").onsubmit = (e) => { e.preventDefault(); busy(tryNumber); };
 $("addTopic").onclick = () => { const card = topicCard({}); $("topicList").append(card); card.querySelector("input").focus(); };

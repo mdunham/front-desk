@@ -5,6 +5,7 @@ import { validRules, validGroups, matchRule, needsHistory, explain } from "./rul
 import { line, typedNumber } from "./line.js";
 import { describeRule } from "./describe.js";
 import { findFact, changeFact } from "./fix.js";
+import { typedTest, typedQuestion } from "./typed.js";
 import { allTopics } from "./topics.js";
 import { profile, greeting, automated, instructions, TONES, TALK } from "./profile.js";
 
@@ -57,26 +58,54 @@ function tidyNumbers(data) {
   return bad;
 }
 
+// The number and time picked on a screen for trying the rules out.
+function typedCaller(body) {
+  const typed = String(body?.number ?? "").trim(), number = typed ? typedNumber(typed) : null;
+  if (typed && !number) return { error: "That isn't a full phone number. Leave it empty to try a withheld one." };
+  const when = body?.when;
+  if (when && !(Number.isInteger(when.day) && when.day >= 0 && when.day <= 6 && /^([01]\d|2[0-3]):[0-5]\d$/.test(when.time))) return { error: "Pick both a day and a time." };
+  return { number, when };
+}
+// What is settled for this number before any rule is looked at, on the Business line screen.
+async function settledFirst(env, number) {
+  const now = await line(env, "show").catch(() => null);
+  if (!now) return {};
+  if (number && now.blocked.some((b) => b.number === number)) return { stops: true, note: "This number is blocked, so it goes to voicemail and no rule applies." };
+  if (!number && now.settings.hidden === "voicemail") return { stops: true, note: "Withheld numbers go straight to voicemail on the Business line screen, so no rule applies." };
+  return now.settings.off ? { note: "Your line is off right now, so every call goes to voicemail." } : {};
+}
+
 // "Try a number": which rule on the screen would take this call, and why. Nothing is saved.
 async function tryNumber(env, body) {
-  const typed = String(body?.number ?? "").trim(), number = typed ? typedNumber(typed) : null;
-  if (typed && !number) return [400, { error: "That isn't a full phone number. Leave it empty to try a withheld one." }];
-  const when = body.when;
-  if (when && !(Number.isInteger(when.day) && when.day >= 0 && when.day <= 6 && /^([01]\d|2[0-3]):[0-5]\d$/.test(when.time))) return [400, { error: "Pick both a day and a time." }];
+  const { number, when, error } = typedCaller(body);
+  if (error) return [400, { error }];
   const data = { rules: body.rules, groups: body.groups };
   const problem = tidyNumbers(data);
   if (problem) return [400, { error: problem }];
   const { rules = [], groups = [] } = clean(data);
   if (body.rules?.length && !rules.length) return [400, { error: "Check the rules and try again." }];
-  const [before, settings] = await Promise.all([
-    number ? calledBefore(env, { from: number }) : undefined,
-    line(env, "show").catch(() => null),
-  ]);
-  // These are settled before any rule is looked at.
-  const first = !settings ? null : number && settings.blocked.some((b) => b.number === number) ? "This number is blocked, so it goes to voicemail and no rule applies."
-    : !number && settings.settings.hidden === "voicemail" ? "Withheld numbers go straight to voicemail on the Business line screen, so no rule applies."
-    : settings.settings.off ? "Your line is off right now, so every call goes to voicemail." : null;
-  return [200, { number, first, ...explain({ rules, groups }, number, when, before) }];
+  const [before, first] = await Promise.all([number ? calledBefore(env, { from: number }) : undefined, settledFirst(env, number)]);
+  return [200, { number, first: first.note ?? null, ...explain({ rules, groups }, number, when, before) }];
+}
+
+// "Test by typing": the draft, or what's live when there's no draft, answers as it would for this caller.
+async function testDraft(env, body) {
+  const { question, error: noQuestion } = typedQuestion(body), { number, when, error } = typedCaller(body);
+  if (error || noQuestion) return [400, { error: error || noQuestion }];
+  const draft = await one(env, "draft");
+  if ((draft?.id ?? null) !== (body.draft ?? null)) return stale;
+  const version = draft || (await one(env, "live"));
+  const [before, topics, first] = await Promise.all([number ? calledBefore(env, { from: number }) : undefined, allTopics(env), settledFirst(env, number)]);
+  const time = when ? { today: when.day, at: +when.time.slice(0, 2) * 60 + +when.time.slice(3) } : Date.now();
+  const plan = planFor(env, version, { from: number ?? "", to: "" }, time, before, topics);
+  const notes = [first.note].filter(Boolean), seen = { rule: plan.rule, greeting: plan.greeting, notes, runs: [] };
+  // The assistant never answers these callers, so there's nothing to ask it.
+  if (first.stops) return [200, { ...seen, rule: null, greeting: null }];
+  if (plan.answer === "voicemail") return [200, { ...seen, greeting: null, notes: [...notes, "This rule sends the caller straight to voicemail, so the assistant doesn't answer."] }];
+  if (plan.accept) notes.push("On a real call it first listens to the recording and presses the key. The test skips that.");
+  if (plan.answer !== "assistant" && env.OWNER_CELL) notes.push("Your cell rings first. This is what happens if you don't take it.");
+  const [status, out] = await typedTest(env, question, plan);
+  return status === 200 ? [200, { ...seen, runs: out.runs }] : [status, out];
 }
 
 // The finished plan for one call: the version, with the first matching caller rule laid over it.
@@ -181,6 +210,11 @@ export async function setupApi(request, env, path) {
   if (path === "/api/setup/try" && method === "POST") {
     if (+(request.headers.get("content-length") || 0) > 60000) return [413, { error: "Too long." }];
     return tryNumber(env, await request.json().catch(() => null));
+  }
+
+  if (path === "/api/setup/test" && method === "POST") {
+    if (+(request.headers.get("content-length") || 0) > 3000) return [413, { error: "Too long." }];
+    return testDraft(env, await request.json().catch(() => null));
   }
 
   if (path === "/api/setup/describe" && method === "POST") {
