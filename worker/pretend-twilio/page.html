@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Pretend Twilio</title>
+<style>
+  :root { color-scheme: light dark; --line: #8885; --soft: #8881; --go: #1a7f4b; --stop: #b3372f; }
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 860px; margin: 24px auto; padding: 0 16px; }
+  h1 { font-size: 1.35rem; margin: 0; } h2 { font-size: 1rem; margin: 0 0 4px; }
+  p { margin: 4px 0 12px; } #warn { color: var(--stop); font-weight: 600; }
+  .phones { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 16px; }
+  section { border: 1px solid var(--line); border-radius: 12px; padding: 16px; } #cell.off { opacity: .5; }
+  #cell.ringing { border-color: var(--go); box-shadow: 0 0 0 2px var(--go); }
+  button, input { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--line); }
+  button { cursor: pointer; background: var(--soft); } button:disabled { opacity: .4; cursor: default; }
+  .go { background: var(--go); color: #fff; } .stop { background: var(--stop); color: #fff; }
+  .keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 12px; }
+  pre { white-space: pre-wrap; font: inherit; margin: 0; } #log div { border-top: 1px solid var(--line); padding: 4px 0; } #log .bad { color: var(--stop); font-weight: 600; }
+  main > * { margin-top: 16px; } time { opacity: .6; margin-right: 8px; font-variant-numeric: tabular-nums; }
+</style>
+<main>
+  <header><h1>Pretend Twilio</h1><p id="where">Connecting…</p><p id="warn"></p></header>
+  <div class="phones">
+    <section><h2>The caller (you)</h2><p id="state">Wear headphones, or the assistant hears itself.</p>
+      <p><label>Calling from <input id="from" value="+16205550111" size="13" pattern="\+\d{8,15}"></label></p>
+      <button id="call" class="go" disabled>Call</button> <button id="hangup" class="stop" disabled>Hang up</button><div class="keys" data-side="caller"></div></section>
+    <section id="cell" class="off"><h2>Matthew's cell</h2><p id="cellstate">Not ringing.</p>
+      <button data-cell="answer" class="go">Answer</button> <button data-cell="decline">Decline</button> <button data-cell="hangup" class="stop">Hang up</button><div class="keys" data-side="cell"></div></section>
+  </div>
+  <section><h2>Email after the call</h2><pre id="email">None yet.</pre></section>
+  <section><h2>What Twilio did</h2><div id="log"></div></section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id), ws = new WebSocket(`ws://${location.host}/`);
+ws.binaryType = "arraybuffer";
+const tell = (m) => ws.readyState === 1 && ws.send(JSON.stringify(m));
+let ctx, speaker, ringing, saying;
+function log(text) {
+  const row = document.createElement("div"), at = document.createElement("time");
+  at.textContent = new Date().toLocaleTimeString();
+  row.className = text.startsWith("PROBLEM") ? "bad" : "";
+  row.append(at, text); $("log").prepend(row);
+}
+// The sound card side: 20 ms pieces of microphone out, and a small buffer in, so uneven arrival doesn't crackle.
+const worklet = `
+registerProcessor("mic", class extends AudioWorkletProcessor {
+  buf = new Int16Array(160); n = 0;
+  process([[x]]) {
+    for (let i = 0; i < 128; i++) {
+      this.buf[this.n++] = Math.max(-1, Math.min(1, x ? x[i] : 0)) * 32767;
+      if (this.n === 160) { this.port.postMessage(this.buf.slice().buffer); this.n = 0; }
+    }
+    return true;
+  }
+});
+registerProcessor("speaker", class extends AudioWorkletProcessor {
+  q = []; on = false; idle = 0;
+  constructor() { super(); this.port.onmessage = (e) => { if (e.data) { for (const v of new Int16Array(e.data)) this.q.push(v / 32768); this.idle = 0; } else { this.q = []; this.on = false; } }; }
+  process(_, [[out]]) {
+    if (!this.on && (this.q.length > 640 || (this.q.length && ++this.idle > 6))) this.on = true;
+    if (this.on) { const got = this.q.splice(0, out.length); out.set(got); if (got.length < out.length) this.on = false; }
+    return true;
+  }
+});`;
+async function openSound() {
+  if (ctx) return ctx.resume();
+  const mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  const c = new AudioContext({ sampleRate: 8000 }); // telephone quality, on purpose
+  await c.audioWorklet.addModule(URL.createObjectURL(new Blob([worklet], { type: "text/javascript" })));
+  const ear = new AudioWorkletNode(c, "mic", { numberOfOutputs: 0, channelCount: 1, channelCountMode: "explicit" });
+  ear.port.onmessage = (e) => ws.readyState === 1 && ws.send(e.data);
+  c.createMediaStreamSource(mic).connect(ear);
+  speaker = new AudioWorkletNode(c, "speaker", { numberOfInputs: 0, outputChannelCount: [1] });
+  speaker.connect(c.destination);
+  ctx = c;
+}
+function tone(freqs, secs) {
+  const g = ctx.createGain(); g.gain.value = 0.08; g.connect(ctx.destination);
+  for (const f of freqs) { const o = ctx.createOscillator(); o.frequency.value = f; o.connect(g); o.start(); o.stop(ctx.currentTime + secs); }
+}
+function ring(on) {
+  clearInterval(ringing); ringing = 0;
+  if (on) { const go = () => tone([440, 480], 2); go(); ringing = setInterval(go, 6000); }
+}
+function cell(text, state = "") { $("cellstate").textContent = text; $("cell").className = state; }
+const does = {
+  hello: (m) => { $("where").textContent = m.live ? `Calls the uploaded Worker at ${m.live}. It sends real email and uses your real Gemini key.` : "Calls the Worker running on this laptop. The voice is the real Gemini; email shows up below instead of being sent."; $("call").disabled = false; },
+  log: (m) => log(m.text),
+  say: (m) => {
+    const done = () => tell({ do: "said", n: m.n });
+    if (m.side === "cell") cell(`You hear: “${m.text}”`);
+    if (!window.speechSynthesis) return;
+    saying = new SpeechSynthesisUtterance(m.text); // kept in a variable, or Chrome can drop it before it ends
+    saying.onend = saying.onerror = done;
+    speechSynthesis.speak(saying);
+  },
+  hush: () => window.speechSynthesis?.cancel(),
+  ring: (m) => { cell(`Ringing, for up to ${m.secs} seconds. Answer it, or leave it alone.`, "ringing"); ring(true); },
+  answered: () => { cell("Answered. The caller still hears ringing."); ring(false); },
+  bridged: () => cell("Connected to the caller. Hang up when you're done."),
+  "cell-over": () => { cell("Not ringing.", "off"); ring(false); },
+  beep: () => tone([1000], 0.5),
+  clear: () => speaker?.port.postMessage(null),
+  email: (m) => ($("email").textContent = `${m.subject}\n\n${m.text}`),
+  over: () => { ring(false); log("Call over."); $("state").textContent = "Call over."; $("call").disabled = false; $("hangup").disabled = true; },
+};
+ws.onmessage = (e) => { if (typeof e.data === "string") { const m = JSON.parse(e.data); does[m.do]?.(m); } else speaker?.port.postMessage(e.data, [e.data]); };
+ws.onclose = () => { ring(false); $("warn").textContent = "Pretend Twilio stopped, or this page is open in another tab. Reload to try again."; $("call").disabled = $("hangup").disabled = true; };
+$("call").onclick = async () => {
+  if (!$("from").checkValidity()) return $("from").reportValidity();
+  $("call").disabled = true;
+  try { await openSound(); } catch (e) { $("warn").textContent = `Couldn't open the microphone (${e.message}). Allow it for this page, and use Chrome or Edge.`; $("call").disabled = false; return; }
+  $("warn").textContent = ""; $("email").textContent = "None yet."; $("state").textContent = "On a call."; $("hangup").disabled = false;
+  tell({ do: "call", from: $("from").value });
+};
+$("hangup").onclick = () => tell({ do: "hangup" });
+document.querySelectorAll("[data-cell]").forEach((b) => (b.onclick = () => tell({ do: "cell", what: b.dataset.cell })));
+document.querySelectorAll(".keys").forEach((pad) => [..."123456789*0#"].forEach((digit) => {
+  const b = document.createElement("button"); b.textContent = digit; b.onclick = () => tell({ do: "key", side: pad.dataset.side, digit }); pad.append(b);
+}));
+</script></html>
