@@ -38,7 +38,7 @@ mock.on("upgrade", (q, s, h) => script === "down" ? s.end("HTTP/1.1 503 no\r\n\r
   });
 }), script === "late" ? 1500 : 0));
 await new Promise((r) => mock.listen(9133, r));
-const V = { TWILIO_AUTH_TOKEN: TOKEN, GEMINI_API_KEY: "k", OWNER_CELL: "+16205550123", OWNER_EMAIL: "me@example.com", RESEND_API_KEY: "r", RESEND_URL: "http://127.0.0.1:9133/emails", GEMINI_URL: "http://127.0.0.1:9133/live", MAX_CALLS_PER_DAY: "16", RING_ME_SECONDS: "18" };
+const V = { TWILIO_AUTH_TOKEN: TOKEN, GEMINI_API_KEY: "k", OWNER_CELL: "+16205550123", OWNER_EMAIL: "me@example.com", RESEND_API_KEY: "r", RESEND_URL: "http://127.0.0.1:9133/emails", GEMINI_URL: "http://127.0.0.1:9133/live", MAX_CALLS_PER_DAY: "19", RING_ME_SECONDS: "18" };
 let log = "";
 async function serve(port, vars) {
   const srv = spawn("npx", ["wrangler", "dev", "--port", port, "--ip", "127.0.0.1", "--inspector-port", port + 1000, "--persist-to", `/tmp/fd-${port}-${Date.now()}`, ...Object.entries(vars).flatMap(([k, v]) => ["--var", `${k}:${v}`])], { env: { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" }, detached: true });
@@ -53,7 +53,8 @@ const post = async (path, p, sign = true, base = BASE) => {
   return { status: r.status, text: await r.text() };
 };
 const mk = () => ({ CallSid: "CA" + randomBytes(16).toString("hex"), From: "+16205550111", To: "+16205550999" });
-async function call(kind, { hangup } = {}) {
+const dtmf = (digit) => JSON.stringify({ event: "dtmf", streamSid: "MZ1", dtmf: { track: "inbound_track", digit } });
+async function call(kind, { hangup, key, keyOnMark } = {}) {
   script = kind; const p = mk(), v = await post("/ai", { ...p, DialCallStatus: "no-answer" }), url = v.text.match(/url="([^"]+)"/)[1];
   if (kind === "warm" || kind === "down") await wait(600);
   const w = new WebSocket(url), got = { media: 0, bytes: 0, clear: 0 }, t0 = Date.now();
@@ -61,7 +62,8 @@ async function call(kind, { hangup } = {}) {
   w.send(JSON.stringify({ event: "connected" }));
   w.send(JSON.stringify({ event: "start", streamSid: "MZ1", start: { streamSid: "MZ1", callSid: p.CallSid, customParameters: { from: p.From } } }));
   let n = 0; const tick = setInterval(() => w.readyState === 1 && w.send(JSON.stringify({ event: "media", media: { track: "inbound", payload: Buffer.alloc(160, kind === "slow" && n++ < 9 ? 0x20 : 0xff).toString("base64") } })), 20);
-  w.on("message", (d) => { const m = JSON.parse(d); if (m.event === "media") { got.first ??= Date.now() - t0; got.media++; got.bytes += Buffer.from(m.media.payload, "base64").length; got.sid = m.streamSid; } if (m.event === "clear") got.clear++; if (m.event === "mark") w.send(JSON.stringify({ event: "mark", mark: m.mark })); });
+  w.on("message", (d) => { const m = JSON.parse(d); if (m.event === "media") { got.first ??= Date.now() - t0; got.media++; got.bytes += Buffer.from(m.media.payload, "base64").length; got.sid = m.streamSid; } if (m.event === "clear") got.clear++; if (m.event === "mark") w.send(keyOnMark ? dtmf(keyOnMark) : JSON.stringify({ event: "mark", mark: m.mark })); });
+  if (key) setTimeout(() => w.send(dtmf(key)), 900);
   if (hangup) setTimeout(() => w.close(), hangup === true ? 900 : hangup);
   const guard = setTimeout(() => w.terminate(), 15000);
   await new Promise((r) => w.on("close", r)); clearTimeout(guard); clearInterval(tick); got.ms = Date.now() - t0;
@@ -90,6 +92,10 @@ try {
   c = await call("warm"); ok("greeting is waiting when the line opens", c.got.first < 120 && Math.abs(c.got.bytes - 16000) < 40, `${c.got.first}ms ${c.got.bytes}`);
   c = await call("slow"); const g = emails.at(-1).text.match(/Reply delay: ([\d.]+)s typical/); ok("measures reply delay", g && +g[1] >= 0.6 && +g[1] <= 1.3, emails.at(-1).text);
   c = await call("transfer"); ok("asks for a person: rings your cell", /Connecting you now.*<Dial[^>]*><Number[^>]*>\+16205550123/.test(c.after), c.after);
+  c = await call("ok", { keyOnMark: "0" }); ok("presses 0 during the goodbye: rings your cell", /Connecting you now.*<Dial/.test(c.after), c.after);
+  c = await call("lag", { key: "0", hangup: 3000 }); ok("presses 0: rings your cell at once", /Connecting you now.*<Dial[^>]*><Number[^>]*>\+16205550123/.test(c.after) && c.got.ms < 2500, c.got.ms + c.after);
+  ok("presses 0: the email says why", /asked for you, so it rang your cell/.test(emails.at(-1).text), emails.at(-1).text);
+  c = await call("lag", { key: "5", hangup: 1800 }); ok("other keys are ignored", /<Hangup\/>/.test(c.after) && !/Dial/.test(c.after) && c.got.ms > 1600, c.got.ms + c.after);
   c = await call("down"); ok("voice service down: rings your cell", /<Dial/.test(c.after) && c.got.ms < 3000, c.got.ms + c.after);
   c = await call("drop"); ok("voice drops mid-call: rings your cell", /<Dial/.test(c.after), c.after);
   c = await call("mute"); ok("voice silent 8 seconds: rings your cell", /<Dial/.test(c.after) && c.got.ms > 7000 && c.got.ms < 10000, c.got.ms);

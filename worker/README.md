@@ -28,6 +28,8 @@ Your cell rings first, showing your business number. Save that number as a conta
 - Press **1** to take the call.
 - Press **2**, hang up or ignore it, and the assistant takes over.
 
+While the assistant is talking, a caller can press **0** to ring your cell.
+
 Set `RING_ME_SECONDS` in `wrangler.jsonc` to 0 when you want the assistant to answer right away.
 
 ## Try to break it
@@ -37,7 +39,7 @@ Call at least 10 times before you give anyone the number. Check that it:
 - says it's automated
 - reads your name and number back correctly
 - stops when you talk over it
-- rings your cell when you say "talk to a person"
+- rings your cell when you say "talk to a person" or press 0
 - plays the Cottonwood demo when you ask for one
 - refuses a card number
 - tells you to get out and call 911 if you say you smell gas (tell it that you're testing afterward)
