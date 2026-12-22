@@ -46,7 +46,7 @@ export function googleMeter(kind, { used, limit, overAt }) {
     id: kind, name: kind === "voice" ? "Google voice, today" : "Google text, today",
     figure: !limit ? `${used} used` : used < limit ? `${used} of ${limit} used` : `All ${limit} used`,
     share: limit ? share(used, limit) : null,
-    note: `${at ? `Google turned one down at ${at} Central for being over a limit. ` : ""}${what}${limit ? "" : " No daily limit entered."}`,
+    note: `${at ? `Google turned one down at ${at} Central for being over a limit. ` : ""}${what} An estimate: it's Front Desk's own count.${limit ? "" : " No daily limit entered."}`,
   };
 }
 

@@ -17,7 +17,8 @@ The website and the app show the same calls and settings, with the same sign-in.
 | Call back | Yes | No |
 | Read texts that come in | Yes | Yes |
 | Send texts (off for now) | Yes | No |
-| Limits, blocked numbers, costs, download | Yes | No |
+| Used and left: the month's estimate, Twilio balance, Google requests | Yes | Yes |
+| Limits, Google's daily limits, blocked numbers, cost breakdown, download | Yes | No |
 | Make a rule from a conversation | Yes | No |
 | Change the topic on a call, or show one topic only | Yes | No |
 | Alerts about new messages | No | Yes, every 15 minutes or so |
@@ -35,6 +36,7 @@ Both use the same ones, all in `signin.js`.
 | `/api/live` | Calls going on now |
 | `/api/calls/.../takeover`, `/handoff`, `/ring`, `/reminder` | Acting on a call |
 | `/api/line`, `/api/line/blocked`, `/api/line/favorites` | The Business line screen |
+| `/api/usage` | The Used and left meters, and Google's daily limits. The server writes the words, so both screens say the same |
 | `/api/setup/...`, `/api/topics` | The Assistant screen |
 | `/api/setup/talk` | A WebSocket for Talk to the draft |
 | `/api/voices/...`, `/api/download/...` | Voice samples, and your data |
@@ -65,6 +67,7 @@ Kotlin, with screens made in Jetpack Compose. It is in `android/app/src/main/jav
 | `Rules.kt`, `RulesScreen.kt`, `Topics.kt`, `TopicsScreen.kt` | Caller rules and topics |
 | `FixScreen.kt`, `Talk.kt`, `TalkScreen.kt`, `PhoneSound.kt` | Fix this, and talking to the draft |
 | `Alerts.kt` | Notices about new messages |
+| `Usage.kt` | Reads the Used and left meters. `Screens.kt` draws them |
 
 Most features come in pairs. One file reads what the server sent and has no screen in it, so it can be tested on a computer. The other draws it.
 
