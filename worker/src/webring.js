@@ -1,5 +1,5 @@
 // Ringing Matthew's open Front Desk screens for a call from the website, and joining his browser to the
-// visitor's (PLAN 8.3). Every signed-in page keeps a connection to the line's own Durable Object, which passes
+// visitor's (PLAN 8.3). It only happens when the visitor asks the assistant for him. Every signed-in page keeps a connection to the line's own Durable Object, which passes
 // a ring on. The call's object then does the rest: the referee picks one winner, and what happens next is
 // decided here, not on a screen. A visitor always ends up with Matthew, the assistant or the message form.
 import { BUSINESS } from "./store.js";
@@ -43,22 +43,19 @@ export const screenRequest = (env, request, session) => lineObject(env).fetch(ne
 
 // Everything below runs inside the call's own object. `call.ringing` is the ring under way, if any.
 
-// True if at least one screen is ringing. `next` is who gets the visitor if he doesn't: "assistant", or
-// "voicemail", which here means the message form. Each kind rings once in a call.
-export async function ringScreens(call, next, secs) {
+// The assistant always answers first (Matthew's choice, Dec 22, 2026). This is for a visitor who asked it for
+// him. True if at least one screen is ringing. If he doesn't take it, they get the message form.
+async function ringScreens(call) {
+  const secs = (await soon(line(call.env, "settings"), {})).ringSeconds || 18;
   if (call.gone) return false;
-  const { id } = await call.record(), r = await call.referee({ type: "ring", key: `web ${next}`, next, secs });
+  const { id } = await call.record(), r = await call.referee({ type: "ring", key: "web", next: "voicemail", secs });
   if (!r.ok || r.ring.state !== "ringing") return false;
   const round = r.ring.round;
-  call.web = true;
-  call.calling = { id, round, next, timer: setTimeout(() => call.ctx.waitUntil(giveUpRinging(call, round)), secs * 1000) };
-  const n = await soon(lineObject(call.env).tellScreens({ event: "ring", id, round, next, secs }), 0);
-  if (call.calling?.round !== round) return (call.rang = true); // already answered, passed on or over
-  if (!n) { stopRinging(call); await call.referee({ type: "timeout", next }); return false; }
-  call.rang = true;
-  call.toVisitor({ event: "ringing", next });
-  // The visitor's page never came, so there is nobody to answer.
-  setTimeout(() => call.twilio || leave(call, "done"), 10e3);
+  call.calling = { id, round, timer: setTimeout(() => call.ctx.waitUntil(giveUpRinging(call, round)), secs * 1000) };
+  const n = await soon(lineObject(call.env).tellScreens({ event: "ring", id, round, secs }), 0);
+  if (call.calling?.round !== round) return true; // already answered, passed on or over
+  if (!n) { stopRinging(call); return false; }
+  call.toVisitor({ event: "ringing" });
   return true;
 }
 function stopRinging(call, why) {
@@ -70,29 +67,15 @@ function stopRinging(call, why) {
 }
 async function giveUpRinging(call, round) {
   if (call.calling?.round !== round) return;
-  const { next } = call.calling;
-  await call.referee({ type: "timeout", next });
-  await onward(call, round);
+  await call.referee({ type: "timeout", next: "voicemail" });
+  if (call.calling?.round === round) await leave(call, "missed");
 }
-// He sent it on from a screen. Undefined if this isn't a website call.
+// He can't talk now. Undefined if this isn't a website call.
 export async function passOn(call, by, round) {
   if (!call.web) return;
   const r = await call.referee({ type: "pass", by, round });
-  if (r.ok) call.ctx.waitUntil(onward(call, round));
+  if (r.ok && call.calling?.round === round) await leave(call, "missed");
   return r;
-}
-// Nobody took it: the assistant's turn, or the message form.
-async function onward(call, round) {
-  if (call.calling?.round !== round) return;
-  const { next } = call.calling;
-  stopRinging(call, next === "assistant" ? "The assistant has it." : "They can leave a message.");
-  if (next !== "assistant") return leave(call, "missed");
-  const up = await startAssistant(call);
-  if (up !== "ready") return leave(call, up);
-  if (call.gone) return call.finish("done"); // left while it was starting
-  if (!call.twilio) return; // not here yet: openWeb starts it, or begin() gives up
-  call.toVisitor({ event: "assistant" });
-  call.startWeb();
 }
 // "ready", or why not: "busy", "away" or "trouble".
 export async function startAssistant(call) {
@@ -104,10 +87,9 @@ export async function startAssistant(call) {
   catch (e) { console.error("assistant not started", e.message); await call.giveUp(); return "trouble"; }
 }
 
-// The assistant is done. If the visitor asked for Matthew, or it broke before he was ever tried, his screens
-// ring. Otherwise the page is told it's over.
+// The assistant is done. If the visitor asked for Matthew, his screens ring. Otherwise the page is told it's over.
 export async function afterAssistant(call, how) {
-  if ((how === "transfer" || (how === "failed" && !call.rang)) && !call.gone && call.twilio && (await ringScreens(call, "voicemail", call.ringSecs || 18))) return;
+  if (how === "transfer" && !call.gone && (await ringScreens(call))) return;
   await leave(call, how === "transfer" ? "missed" : how);
 }
 
@@ -115,8 +97,8 @@ export async function afterAssistant(call, how) {
 export async function leave(call, how) {
   if (call.gone) return;
   call.gone = how;
-  const asked = call.calling?.next === "voicemail" || how === "missed";
-  stopRinging(call, "The caller hung up.");
+  const asked = !!call.calling || how === "missed";
+  stopRinging(call, how === "missed" ? "They can leave a message." : "The caller hung up.");
   clearInterval(call.joined);
   const say = (socket, o) => { try { socket?.send(JSON.stringify(o)); } catch {} try { socket?.close(1000, "done"); } catch {} };
   say(call.twilio, { event: "ended", how, wrote: !!call.messages?.length });

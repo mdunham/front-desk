@@ -440,7 +440,7 @@ textarea { display: block; width: 100%; box-sizing: border-box; margin-bottom: 1
   <div class="head"><span class="label" id="webState" role="status"></span><span class="label" id="webTime"></span></div>
   <h2>Website visitor</h2>
   <p id="webSays" role="status"></p>
-  <div class="row"><button type="button" id="webAnswer">Answer</button><button type="button" class="plain" id="webPass"></button><button type="button" class="plain" id="webMute" aria-pressed="false">Mute</button><button type="button" class="off" id="webHang">Hang up</button><button type="button" class="plain" id="webClose">Close</button></div>
+  <div class="row"><button type="button" id="webAnswer">Answer</button><button type="button" class="plain" id="webPass">Can't talk now</button><button type="button" class="plain" id="webMute" aria-pressed="false">Mute</button><button type="button" class="off" id="webHang">Hang up</button><button type="button" class="plain" id="webClose">Close</button></div>
 </aside>
 <aside id="ended" aria-label="After your call" hidden></aside>
 <button type="button" id="liveShow" hidden>Live call · Show</button>
@@ -1430,8 +1430,7 @@ function drawWeb() {
   if (ring && !bell) { ding(); bell = setInterval(() => { ding(); document.title = document.title === plainTitle ? "Website visitor calling" : plainTitle; }, 3e3); }
   if (!ring && bell) { clearInterval(bell); bell = null; document.title = plainTitle; }
   $("webState").textContent = ring ? "Calling now" : on ? "You're on a call" : busy ? "Connecting\u2026" : "Website call";
-  $("webSays").textContent = ring ? (ring.why || (ring.next === "assistant" ? "Your assistant answers if you don't." : "If you don't answer, they can leave a message.")) : busy ? "This part isn't written down." : onWeb?.over || "";
-  $("webPass").textContent = ring?.next === "assistant" ? "Let assistant answer" : "Can't talk now";
+  $("webSays").textContent = ring ? ring.why || "They asked your assistant for you. If you don't answer, they can leave a message." : busy ? "This part isn't written down." : onWeb?.over || "";
   for (const [id, yes] of [["webAnswer", ring], ["webPass", ring], ["webMute", on], ["webHang", busy], ["webClose", onWeb?.over && !ring]]) $(id).hidden = !yes;
   webClock();
 }
@@ -1491,7 +1490,7 @@ addEventListener("pagehide", () => onWeb?.sound && leaveWeb());
 // The microphone and alerts are asked for ahead of time, so the first call isn't spent on questions.
 async function answerReady() {
   const mic = await navigator.permissions?.query({ name: "microphone" }).then((p) => p.state, () => "") || "";
-  $("answerNote").textContent = mic === "denied" ? "The microphone is blocked for this site. Allow it in your browser's settings." : mic === "granted" ? `Ready. Website calls ring here while Front Desk is open${window.Notification?.permission === "granted" ? "." : ", but with no alert when it's in the background."}` : "Website calls ring here while Front Desk is open. Set up allows the microphone and alerts, and plays the ring.";
+  $("answerNote").textContent = mic === "denied" ? "The microphone is blocked for this site. Allow it in your browser's settings." : mic === "granted" ? `Ready. If a website visitor asks for you, it rings here while Front Desk is open${window.Notification?.permission === "granted" ? "." : ", but with no alert when it's in the background."}` : "If a website visitor asks for you, it rings here while Front Desk is open. Set up allows the microphone and alerts, and plays the ring.";
   $("answerSet").textContent = mic === "granted" ? "Test the ring" : "Set up";
 }
 $("answerSet").onclick = async () => {
@@ -1642,7 +1641,7 @@ function showLine(r, mine) {
   $("powerButton").className = s.off ? "" : "plain";
   $("powerButton").onclick = () => save("off", !s.off); // says which way, so a tap on an old page can't flip it back
   $("webTitle").textContent = s.web ? "Website calls are on" : "Website calls are off";
-  $("webNote").textContent = s.off && s.web ? "Your line is off, so visitors can only leave a message." : s.web ? "Visitors can talk from consult-matt.com. Open Front Desk screens ring first, if Who answers says so. The assistant takes up to 10 of these a day." : "Visitors can only leave a written message.";
+  $("webNote").textContent = s.off && s.web ? "Your line is off, so visitors can only leave a message." : s.web ? "Visitors can talk with your assistant from consult-matt.com, up to 10 calls a day. If they ask for you, your open Front Desk screens ring." : "Visitors can only leave a written message.";
   $("webButton").textContent = s.web ? "Turn off" : "Turn on";
   $("webButton").className = "plain";
   answerReady();

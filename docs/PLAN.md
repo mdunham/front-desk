@@ -139,7 +139,9 @@ Done when a visitor on a computer and one on a phone can each press the button a
 
 - 8.1 **[free]** (Done.) The server side: start a call from a browser, the assistant answers, limits, a written message when nobody can talk. Off until Matthew turns it on.
 - 8.2 **[free]** (Done.) The call page visitors see, served from fd.consult-matt.com, and the on/off switch on the Business line screen. Says before the call that an assistant may answer and that it's written down.
-- 8.3 **[hard] [free]** (Done.) Matthew answers on the Front Desk website. His open screens ring first, the referee picks one winner, and the assistant takes it if nobody does. Asking for Matthew rings them too. He can block a visitor.
+- 8.3 **[hard] [free]** (Done.) Matthew answers on the Front Desk website. The assistant always goes first (changed Dec 22, 2026). Asking it for Matthew rings his open screens, and the referee picks one winner. He can block a visitor.
+- 8.6 **[hard] [free]** Take over a website call: it shows as a live call with its words, and one tap connects him from the screen he's on, a phone's browser too.
+- 8.7 **[free]** A text chat with the same assistant on the call page, with an option to switch to a call. In the inbox like a call.
 - 8.4 The button on consult-matt.com, in that site's own source so a later deploy keeps it. Only after 8.1 to 8.3 are uploaded and tried.
 - 8.5 **[free]** Answer in the Android app while it's open. Ringing it while closed needs 3.2.
 

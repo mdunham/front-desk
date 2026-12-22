@@ -8,7 +8,6 @@
 import { livePlan } from "./setup.js";
 import { line } from "./line.js";
 import { visitor } from "./signin.js";
-import { usual } from "./route.js";
 
 const reply = (status, body) => Response.json(body, { status, headers: { "cache-control": "no-store", "x-content-type-options": "nosniff" } });
 const hex = (bytes) => [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -46,21 +45,13 @@ async function start(request, env, ctx, { ticket, hmac, within }) {
   const plan = await livePlan(env, { from, to: "", id });
   await within(2000, call.keepPlan(plan));
   await call.save({ ...(plan.version && { version: plan.version }), rule: plan.rule });
-  const how = plan.answer ?? arrived.route ?? usual(env).answer, secs = arrived.ringSeconds ?? usual(env).ringSeconds;
-  if (how === "voicemail") return reply(200, { ...way, why: "away" });
-  // His open screens first, if any. What follows is up to the call's own object (webring.js).
-  const ring = (next) => within(5000, call.ringWeb(next, secs)).catch((e) => void console.error("screens", e.message));
-  if (how !== "assistant" && (await ring(how === "only" ? "voicemail" : "assistant"))) return reply(200, way);
-  if (how === "only") return reply(200, { ...way, why: "away" });
+  // Always the assistant, whatever "Who answers" says for phone calls. Asking it for Matthew rings his screens.
   const up = await within(5000, call.assistWeb()).catch((e) => {
     console.error("assistant not started", e.message);
     ctx.waitUntil(call.giveUp().catch((e) => console.error("give up", e.message)));
     return "trouble";
   });
-  if (up === "ready") return reply(200, way);
-  // No assistant to be had, and nobody has tried Matthew yet.
-  if (how === "assistant" && up !== "busy" && (await ring("voicemail"))) return reply(200, way);
-  return reply(200, { ...way, why: up });
+  return reply(200, up === "ready" ? way : { ...way, why: up });
 }
 
 // A written message, from someone who couldn't or didn't want to talk. One for each call.

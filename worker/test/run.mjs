@@ -70,7 +70,7 @@ mock.on("upgrade", (q, s, h) => script === "down" ? s.end("HTTP/1.1 503 no\r\n\r
   });
 }), script === "late" ? 1500 : 0));
 await new Promise((r) => mock.listen(9133, r));
-const V = { TWILIO_AUTH_TOKEN: TOKEN, GEMINI_API_KEY: "k", OWNER_CELL: "+16205550123", OWNER_EMAIL: "me@example.com", RESEND_API_KEY: "r", RESEND_URL: "http://127.0.0.1:9133/emails", GEMINI_URL: "http://127.0.0.1:9133/live", MAX_CALLS_PER_DAY: "19", RING_ME_SECONDS: "18", TWILIO_ACCOUNT_SID: "ACtest", TWILIO_API_KEY_SID: "SKtest", TWILIO_API_KEY_SECRET: "made-up", TWILIO_URL: "http://127.0.0.1:9133", TEXTING: "on", VOICES_URL: "http://127.0.0.1:9133/voices", GEMINI_TEXT_URL: "http://127.0.0.1:9133/text" };
+const V = { TWILIO_AUTH_TOKEN: TOKEN, GEMINI_API_KEY: "k", OWNER_CELL: "+16205550123", OWNER_EMAIL: "me@example.com", RESEND_API_KEY: "r", RESEND_URL: "http://127.0.0.1:9133/emails", GEMINI_URL: "http://127.0.0.1:9133/live", MAX_CALLS_PER_DAY: "19", WEB_CALLS_PER_DAY: "18", RING_ME_SECONDS: "18", TWILIO_ACCOUNT_SID: "ACtest", TWILIO_API_KEY_SID: "SKtest", TWILIO_API_KEY_SECRET: "made-up", TWILIO_URL: "http://127.0.0.1:9133", TEXTING: "on", VOICES_URL: "http://127.0.0.1:9133/voices", GEMINI_TEXT_URL: "http://127.0.0.1:9133/text" };
 let log = "";
 const quiet = { env: { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" }, encoding: "utf8" };
 const d1 = (dir, ...a) => spawnSync("npx", ["wrangler", "d1", ...a, "--local", "--persist-to", dir], quiet).stdout;
