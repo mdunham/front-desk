@@ -78,6 +78,19 @@ export async function lineTests({ BASE, ok, emails, sql, post, mk, call, usage }
   await go("DELETE", "/api/line/blocked", { number: "+16205550111" });
   ok("unblocked: rings you again", /<Dial/.test((await post("/voice", mk())).text));
 
+  // The off switch.
+  ok("off switch: only yes or no, and only from this site", (await set("off", "true")).status === 400 && (await go("PUT", "/api/line", { name: "off", value: true }, "https://evil.example")).status === 403);
+  r = await set("off", true);
+  ok("off: saved, and the inbox says so", r.settings?.off === true && (await go("GET", "/api/inbox")).lineOff === true, x(r.settings));
+  before = emails.length; q = mk(); v = await post("/voice", q);
+  ok("off: a message and voicemail, no ringing, no assistant", /<Say>.*<Record/.test(v.text) && !/<Dial|<Stream/.test(v.text), v.text);
+  await post("/recorded", { ...q, RecordingUrl: "https://api.twilio.com/z", RecordingDuration: "4" }); await wait(300);
+  ok("off: you still hear about a voicemail, and no limit notice", emails.length === before + 1 && /^Voicemail/.test(emails.at(-1).subject), x(emails.slice(before)));
+  v = await post("/ai", mk());
+  ok("off: a call that was still ringing your cell gets voicemail, not the assistant", /<Record/.test(v.text) && !/<Dial|<Stream/.test(v.text), v.text);
+  ok("off: a call already with the assistant can still reach you", /<Dial/.test((await post("/after", mk())).text));
+  ok("on again: rings you as before", (await set("off", false)).settings?.off === false && /<Dial/.test((await post("/voice", { ...mk(), From: "+16205550112" })).text) && (await go("GET", "/api/inbox")).lineOff === false);
+
   // Transcripts and the download.
   const old = Date.now() - 100 * 86400e3, id = "CA" + "9".repeat(32), theirs = "CA" + "8".repeat(32);
   sql(`INSERT INTO calls (id, business_id, from_number, to_number, started_at, outcome, updated_at) VALUES ('${id}', 'consult-matt', '+16205550163', '+16205550999', ${old}, 'assistant', 1), ('${theirs}', 'other', '+16205550177', '+16205550999', ${old}, 'assistant', 1);

@@ -100,6 +100,13 @@ main.search { max-width: 680px; padding-top: 28px }
 #line h1 { font-size: 24px; margin: 0 }
 #line h2 { margin-top: 32px }
 #line p { margin: 4px 0 0; font-size: 15px }
+#power { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 20px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 14px }
+#power b { display: block; font-size: 18px } #line #power p { font-size: 14px }
+#line #power button { flex: none; min-height: 44px; padding: 0 16px; font-size: 15px }
+#power.off { border: 2px solid var(--missed); background: #FDF0EF } #power.off b { color: var(--missed) }
+#offFlag { margin-left: auto; display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 10px; background: var(--missed); color: #fff; font-size: 14px; white-space: nowrap; text-decoration: none }
+#offFlag[hidden] { display: none }
+@media (max-width: 480px) { #power { flex-direction: column; align-items: stretch } header:has(#offFlag:not([hidden])) :is(.name, .logo) { display: none } header:has(#offFlag:not([hidden])) nav a:not(.me) { padding: 0 6px } header #offFlag { margin-left: 0; padding: 0 8px } }
 #money { margin-top: 20px; padding: 18px; border: 1px solid var(--line); border-radius: 14px }
 #money .top { align-items: center }
 #money .total { font-size: 40px; font-weight: 700; letter-spacing: -.02em; line-height: 1.2 }
@@ -148,7 +155,7 @@ textarea { display: block; width: 100%; box-sizing: border-box; margin-bottom: 1
 </style>
 </head>
 <body>
-<header><span class="logo"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M5 10v4M12 5v14M19 9v6"/></svg></span><span class="name">Front Desk</span><nav id="nav" aria-label="Main" hidden><a id="toInbox" href="#">Inbox</a><a id="toSearch" href="#search">Search</a><a id="toAssistant" href="#assistant">Assistant</a><a id="toDevices" class="me" href="#line" aria-label="Business line">M</a></nav></header>
+<header><span class="logo"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M5 10v4M12 5v14M19 9v6"/></svg></span><span class="name">Front Desk</span><a id="offFlag" href="#line" hidden>Line is off</a><nav id="nav" aria-label="Main" hidden><a id="toInbox" href="#">Inbox</a><a id="toSearch" href="#search">Search</a><a id="toAssistant" href="#assistant">Assistant</a><a id="toDevices" class="me" href="#line" aria-label="Business line">M</a></nav></header>
 <main>
 <section id="start" hidden>
   <h1>Sign in</h1>
@@ -165,6 +172,10 @@ textarea { display: block; width: 100%; box-sizing: border-box; margin-bottom: 1
 <section id="line" hidden>
   <h1>Business line</h1>
   <p><span id="lineNumber"></span>Callers never see your cell number.</p>
+  <div id="power">
+    <div><b id="powerTitle" aria-live="polite"></b><p id="powerNote"></p></div>
+    <button type="button" id="powerButton"></button>
+  </div>
   <div id="money">
     <div class="top"><span class="label">This month, estimated</span><span id="limit" class="label"></span></div>
     <div class="top"><span id="total" class="total"></span><span id="state" aria-live="polite"></span></div>
@@ -286,6 +297,7 @@ let fromSearch = null, searched = 0, typing;
 const route = () => location.hash.match(/^#(p\d+|CA[0-9a-f]{32})(?:\/(CA[0-9a-f]{32}))?$/) || [];
 const openId = () => route()[1];
 function forget() {
+  offFlag(false);
   asked++; drawn = "";
   for (const id of ["rows", "callBack", "calls", "title", "sub", "hits", "count", "blocked", "lineNumber", "total", "parts"]) $(id).replaceChildren();
   setup = null; dirty = false; audio.pause();
@@ -406,6 +418,7 @@ async function load() {
   if (list.status === 401 || one?.status === 401) return show(waiting.get() ? "enter" : "start");
   if (!list.ok) return error(list.error);
   if (devices) return showDevices(list.devices);
+  if (list.lineOff !== undefined) offFlag(list.lineOff);
   if (one && !one.ok && one.status !== 404) return error(one.error);
   error();
   show("inbox");
@@ -574,6 +587,7 @@ const NAMES = {
   transcriptDays: (v) => ({ 30: "30 days", 90: "3 months", 182: "6 months", 365: "1 year", 730: "2 years" }[v] || `${v} days`),
   hidden: (v) => ({ answer: "Answer as usual", voicemail: "Straight to voicemail" }[v]),
 };
+const offFlag = (off) => { $("offFlag").hidden = !off; };
 function showLine(r, mine) {
   if (mine !== undefined && mine !== asked) return;
   if (r.status === 401) return show(waiting.get() ? "enter" : "start");
@@ -585,9 +599,17 @@ function showLine(r, mine) {
   $("total").textContent = money(c.total);
   $("bar").value = Math.min(100, c.total / s.monthlyLimit / 1e4);
   $("parts").replaceChildren(...[["Assistant", c.assistant], ["Phone calls", c.calls], ["Phone number", c.number]].flatMap(([k, v]) => [make("dt", { textContent: k }), make("dd", { textContent: money(v) })]));
-  $("state").textContent = { month: "Paused: monthly limit", day: "Paused: daily limit" }[c.paused] || "Assistant ready";
-  $("state").className = c.paused ? "" : "green";
-  $("stateNote").textContent = { month: "There's no room left this month for another call at its longest. Calls ring your cell, then go to voicemail, until the 1st or a higher limit.",
+  offFlag(s.off);
+  $("power").className = s.off ? "off" : "";
+  $("powerTitle").textContent = s.off ? "Your line is off" : "Your line is on";
+  $("powerNote").textContent = s.off ? "Callers hear a short message and can leave voicemail. Your cell doesn't ring and the assistant doesn't answer. Twilio still charges a little for these calls. Call back still works."
+    : "Turn it off to stop calls from using assistant time or ringing your cell. Callers can still leave voicemail.";
+  $("powerButton").textContent = s.off ? "Turn line on" : "Turn line off";
+  $("powerButton").className = s.off ? "" : "plain";
+  $("powerButton").onclick = () => save("off", !s.off); // says which way, so a tap on an old page can't flip it back
+  $("state").textContent = s.off ? "Off" : { month: "Paused: monthly limit", day: "Paused: daily limit" }[c.paused] || "Assistant ready";
+  $("state").className = c.paused || s.off ? "" : "green";
+  $("stateNote").textContent = s.off ? "The line is off, so no assistant time is being used." : { month: "There's no room left this month for another call at its longest. Calls ring your cell, then go to voicemail, until the 1st or a higher limit.",
     day: "Today's assistant calls are used up. Calls ring your cell, then go to voicemail, until midnight Central or a higher limit." }[c.paused] || "At a limit, calls ring your cell, then go to voicemail.";
   $("basis").textContent = `Worked out from Twilio's and Google's list prices on ${r.pricesChecked}, before taxes. The assistant counts at Google's paid price even while Google's billing is off. A call in progress counts at its longest. Your real bills are in Twilio and Google.`;
   $("today").textContent = `${c.today} so far today. Starts over at midnight Central.`;
@@ -614,7 +636,7 @@ async function changed(r) {
 }
 const save = (name, value, confirm) => busy(async () => {
   const r = await ask("PUT", "/api/line", { name, value, ...(confirm !== undefined && { confirm }) });
-  $(name).blur();
+  $(name)?.blur(); // the line switch is a button, with no list to close
   if (r.status === 409 && r.deletes !== undefined) {
     asking = { name, value, deletes: r.deletes };
     $(name).value = $(name).dataset.saved; // still the saved time until there's a yes

@@ -3,7 +3,7 @@ import page from "./page.html";
 import { BUSINESS } from "./store.js";
 import { inbox, conversation, transcript, CONVERSATION, CALL_BACK } from "./inbox.js";
 import { search } from "./search.js";
-import { lineApi, downloadPart } from "./line.js";
+import { lineApi, downloadPart, line } from "./line.js";
 import { setupApi, voiceSample } from "./setup.js";
 import { callBackState, startCallBack } from "./callback.js";
 import { nextThree, setReminder, cancelReminder, setDone } from "./reminders.js";
@@ -98,7 +98,11 @@ async function session(request, env) {
 }
 
 async function signedInApi(request, env, path, me) {
-  if (path === "/api/inbox" && request.method === "GET") return reply(200, await inbox(env, new URL(request.url).searchParams.get("filter")));
+  if (path === "/api/inbox" && request.method === "GET") {
+    // The inbox says when the line is off, so it isn't forgotten. If that can't be read, the page keeps what it showed.
+    const [list, settings] = await Promise.all([inbox(env, new URL(request.url).searchParams.get("filter")), line(env, "settings").catch(() => null)]);
+    return reply(200, { ...list, ...(settings && { lineOff: settings.off }) });
+  }
   // Sent in the body, not the address, so names and numbers typed here stay out of request logs.
   if (path === "/api/search" && request.method === "POST") {
     if (+(request.headers.get("content-length") || 0) > 1000) return reply(413, { error: "Too long." });
