@@ -1,5 +1,6 @@
 // Sign-in for the web app. Only Matthew: a code goes to OWNER_EMAIL, and each device gets its own session.
 import page from "./page.html";
+import callPage from "./call.html";
 import { BUSINESS } from "./store.js";
 import { inbox, conversation, transcript, CONVERSATION, CALL_BACK, SEND_TEXT } from "./inbox.js";
 import { search } from "./search.js";
@@ -236,9 +237,11 @@ export async function api(request, env, email) {
   }
 }
 
-export function webPage() {
+export const webPage = () => serve(page);
+export const visitorPage = () => serve(callPage); // the only page anyone can open (webcall.js)
+function serve(html) {
   const nonce = secret();
-  return new Response(page.replaceAll("NONCE", nonce), { headers: {
+  return new Response(html.replaceAll("NONCE", nonce), { headers: {
     "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer",
     "content-security-policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self'; media-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'`,
   } });

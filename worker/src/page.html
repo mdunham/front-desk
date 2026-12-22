@@ -115,6 +115,7 @@ main.search { max-width: 680px; padding-top: 28px }
 #power { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 20px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 14px }
 #power b { display: block; font-size: 18px } #line #power p { font-size: 14px }
 #line #power button { flex: none; min-height: 44px; padding: 0 16px; font-size: 15px }
+#line #webTitle { font-size: 16px; font-weight: 600; color: var(--ink) } #line #webButton { flex: none; min-height: 44px }
 #power.off { border: 2px solid var(--missed); background: #FDF0EF } #power.off b { color: var(--missed) }
 #offFlag { margin-left: auto; display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 10px; background: var(--missed); color: #fff; font-size: 14px; white-space: nowrap; text-decoration: none }
 #offFlag[hidden] { display: none }
@@ -244,6 +245,7 @@ textarea { display: block; width: 100%; box-sizing: border-box; margin-bottom: 1
     <button type="button" id="powerButton"></button>
   </div>
   <div class="set"><b>Who answers<span id="answersNow"></span></b><a href="#answers">Change</a></div>
+  <div class="set"><b><span id="webTitle"></span><span id="webNote"></span></b><button type="button" id="webButton"></button></div>
   <div id="money">
     <div class="top"><span class="label">This month, estimated</span><span id="limit" class="label"></span></div>
     <div class="top"><span id="total" class="total"></span><span id="state" aria-live="polite"></span></div>
@@ -521,6 +523,7 @@ function label(c, tookMessage, voicemailSeconds) {
   if (c.outcome === "owner") return [`You talked${long(c.ownerSeconds)}`, "black"];
   if (c.outcome === "assistant") return [`${tookMessage ? "Assistant took a message" : "Assistant answered"}${long(c.assistantSeconds)}`, "blue"];
   if (c.outcome === "voicemail") return [`Voicemail${long(voicemailSeconds)}`, "red"];
+  if (c.web && tookMessage) return ["Website message", ""];
   return ["Missed call", "red"];
 }
 
@@ -1493,6 +1496,11 @@ function showLine(r, mine) {
   $("powerButton").textContent = s.off ? "Turn line on" : "Turn line off";
   $("powerButton").className = s.off ? "" : "plain";
   $("powerButton").onclick = () => save("off", !s.off); // says which way, so a tap on an old page can't flip it back
+  $("webTitle").textContent = s.web ? "Website calls are on" : "Website calls are off";
+  $("webNote").textContent = s.off && s.web ? "Your line is off, so visitors can only leave a message." : s.web ? "Visitors can talk from consult-matt.com. The assistant takes up to 10 of these a day." : "Visitors can only leave a written message.";
+  $("webButton").textContent = s.web ? "Turn off" : "Turn on";
+  $("webButton").className = "plain";
+  $("webButton").onclick = () => save("web", !s.web);
   $("state").textContent = s.off ? "Off" : { month: "Paused: monthly limit", day: "Paused: daily limit" }[c.paused] || "Assistant ready";
   $("state").className = c.paused || s.off ? "" : "green";
   $("stateNote").textContent = s.off ? "The line is off, so no assistant time is being used." : { month: "There's no room left this month for another call at its longest. Calls ring your cell, then go to voicemail, until the 1st or a higher limit.",

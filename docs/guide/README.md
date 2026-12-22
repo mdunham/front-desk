@@ -49,7 +49,7 @@ flowchart LR
 
 | Folder | What is in it |
 |---|---|
-| `worker/src/` | The server. 30 small JavaScript files, plus `page.html`, which is the whole website |
+| `worker/src/` | The server. 30 small JavaScript files, plus `page.html`, which is the whole website, and `call.html`, the page website visitors call from |
 | `worker/migrations/` | The database's structure, as numbered steps |
 | `worker/test/` | Pretend Twilio, Gemini and email, and the tests that use them |
 | `worker/pretend-twilio/` | A page for calling the assistant from a laptop with no phone account |

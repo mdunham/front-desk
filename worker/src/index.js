@@ -3,7 +3,7 @@ import { livePlan } from "./setup.js";
 import { decodeMulaw, Up2, Down3, fromB64, toB64, pcmBytes, bytesPcm } from "./audio.js";
 import { writeCall, forgetOldTranscripts, isWeb } from "./store.js";
 import { webCallApi } from "./webcall.js";
-import { api, webPage, forgetOldSignIns } from "./signin.js";
+import { api, webPage, visitorPage, forgetOldSignIns } from "./signin.js";
 import { sendReminders } from "./reminders.js";
 import { callBackTwiml } from "./callback.js";
 import { takeOverTwiml } from "./takeover.js";
@@ -83,6 +83,7 @@ export default {
     if (url.pathname.startsWith("/api/")) return api(request, env, email);
     if (url.pathname.startsWith("/web/")) return webCallApi(request, env, ctx, { ticket, same, hmac, within, email });
     if (request.method === "GET" && url.pathname === "/") return webPage();
+    if (request.method === "GET" && url.pathname === "/call") return visitorPage();
     if (request.method !== "POST") return new Response("Front desk is running.");
     const p = new URLSearchParams(await request.text());
     if (!(await fromTwilio(request, env, p))) return new Response("no", { status: 403 });

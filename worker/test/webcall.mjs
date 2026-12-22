@@ -41,12 +41,18 @@ export async function webCallTests({ BASE, ok, emails, sql, seen, script }) {
   await set("callsPerDay", 100); await set("off", false); await set("answer", "ring");
   script("ok");
 
+  const row = async (id) => (await go("GET", "/api/inbox?filter=needs")).conversations.find((c) => c.id === id);
   ok("web call: another site can't start one", (await press("/web/call", someone(), {}, "https://example.com")).status === 403);
   let was = seen(), r = await press("/web/call", someone());
   ok("web call: off until Matthew turns it on, and no voice starts", r.why === "away" && r.key && seen() === was, x(r));
   const sneaked = await talk(r, { hold: true }); sneaked.w.close(); await wait(300);
   ok("web call: a way in for a written message never starts the voice", sneaked.status === 409 && seen() === was, x([sneaked.status, sneaked.said]));
+  const shown = await fetch(BASE + "/call"), html = await shown.text();
+  ok("call page: open to anyone, says it's AI and written down, and can't be framed", shown.status === 200 && /automated AI assistant/.test(html) && /written down/.test(html) && !html.includes("NONCE") && /frame-ancestors 'none'/.test(shown.headers.get("content-security-policy")));
   await set("web", true);
+  r = await press("/web/call", someone(), { write: true });
+  ok("web call: someone who only wants to write starts no voice", r.key && !r.why && !r.minutes && seen() === was && (await talk(r)).status === 409, x(r));
+  ok("web call: and their message goes through", (await press("/web/message", from(visitors), { id: r.id, key: r.key, name: "Pat", contact: "620-555-0100", message: "Hello" })).sent);
 
   // A whole call: it greets, takes a message and says goodbye.
   let before = await costs(), mail = emails.length;
@@ -86,6 +92,7 @@ export async function webCallTests({ BASE, ok, emails, sql, seen, script }) {
   ok("web message: sent", (await press("/web/message", ip, note)).sent);
   ok("web message: once", (await press("/web/message", ip, note)).status === 409);
   c = await until(`SELECT * FROM messages WHERE call_id = '${r.id}' AND reason = 'Please call me.'`, (m) => m);
+  ok("web message: waits in the inbox, marked as from the website", (await row(r.id))?.web === true, x(await row(r.id)));
   ok("web message: saved and emailed", c?.name === "Pat Example" && c.callback === "pat@example.com" && c.done_at === null && emails.length === mail + 1 && /Website message from Pat Example/.test(emails.at(-1).subject), x([c, emails.at(-1)]));
   script("down");
   r = await press("/web/call", someone()); t = r.key && !r.why ? await talk(r) : t;
