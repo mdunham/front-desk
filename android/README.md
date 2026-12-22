@@ -1,6 +1,6 @@
 # The Android app
 
-So far: sign-in, the inbox and the line's on/off switch (plan 4.1a). It can't ring yet (plan 3.2).
+So far: sign-in, the inbox, the line's on/off switch, and one caller's history and transcripts (plan 4.1a and b). It can't ring yet (plan 3.2).
 
 In a thread's workspace:
 

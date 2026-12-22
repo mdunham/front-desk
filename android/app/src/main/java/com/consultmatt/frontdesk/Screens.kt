@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -37,6 +38,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,31 +66,34 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 // docs/DESIGN.md, "Look" and "Direction".
-private val Ink = Color(0xFF14161A)
-private val Muted = Color(0xFF5C616B)
+internal val Ink = Color(0xFF14161A)
+internal val Muted = Color(0xFF5C616B)
 private val Panel = Color(0xFFF4F4F2)
-private val Line = Color(0xFFE6E6E2)
-private val Blue = Color(0xFF1F4FE0)
-private val Red = Color(0xFFB3261E)
+internal val Line = Color(0xFFE6E6E2)
+internal val Blue = Color(0xFF1F4FE0)
+internal val Red = Color(0xFFB3261E)
 
 private val Figtree = FontFamily(
     Font(R.font.figtree_regular), Font(R.font.figtree_semibold, FontWeight.SemiBold), Font(R.font.figtree_bold, FontWeight.Bold),
 )
 
-private fun style(size: Int, weight: FontWeight = FontWeight.Normal) =
+internal fun style(size: Int, weight: FontWeight = FontWeight.Normal) =
     TextStyle(fontFamily = Figtree, fontSize = size.sp, lineHeight = (size * 1.35f).sp, fontWeight = weight)
 
-private val Title = style(34, FontWeight.Bold)
-private val Heading = style(24, FontWeight.Bold)
-private val Body = style(16)
-private val Strong = style(16, FontWeight.SemiBold)
-private val Small = style(14)
+internal val Title = style(34, FontWeight.Bold)
+internal val Heading = style(24, FontWeight.Bold)
+internal val Body = style(16)
+internal val Strong = style(16, FontWeight.SemiBold)
+internal val Small = style(14)
 
 @Composable
 fun App(api: Api, showing: Boolean) {
     var signedIn by remember { mutableStateOf(api.signedIn) }
     var onLine by rememberSaveable { mutableStateOf(false) }
     var filter by rememberSaveable { mutableStateOf("all") }
+    var person by rememberSaveable { mutableStateOf<String?>(null) } // whose history is open
+    var call by rememberSaveable { mutableStateOf<String?>(null) } // and which call of theirs
+    var held by remember { mutableStateOf(Held()) }
     MaterialTheme(
         colorScheme = lightColorScheme(
             primary = Ink, onPrimary = Color.White, background = Color.White, surface = Color.White,
@@ -98,14 +103,19 @@ fun App(api: Api, showing: Boolean) {
     ) {
         Surface(Modifier.fillMaxSize(), color = Color.White) {
             Box(Modifier.safeDrawingPadding().imePadding()) {
-                val signedOut = { signedIn = false; onLine = false; filter = "all" }
+                val signedOut = { signedIn = false; onLine = false; filter = "all"; person = null; call = null; held = Held() }
                 when {
                     !signedIn -> SignIn(api) { signedIn = true }
                     onLine -> {
                         BackHandler { onLine = false }
                         LineScreen(api, showing, back = { onLine = false }, signedOut = signedOut)
                     }
-                    else -> InboxScreen(api, showing, filter, pick = { filter = it }, openLine = { onLine = true }, signedOut = signedOut)
+                    person != null -> {
+                        val back = { if (call != null) call = null else person = null }
+                        BackHandler(onBack = back)
+                        key(person, call) { HistoryScreen(api, showing, person!!, call, back, openCall = { call = it }, signedOut = signedOut) }
+                    }
+                    else -> InboxScreen(api, showing, held, filter, pick = { filter = it }, openLine = { onLine = true }, open = { person = it }, signedOut = signedOut)
                 }
             }
         }
@@ -113,7 +123,7 @@ fun App(api: Api, showing: Boolean) {
 }
 
 @Composable
-private fun Action(words: String, enabled: Boolean, color: Color = Ink, onClick: () -> Unit) {
+internal fun Action(words: String, enabled: Boolean, color: Color = Ink, onClick: () -> Unit) {
     Button(
         onClick, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = enabled, shape = RoundedCornerShape(12.dp),
         colors = ButtonDefaults.buttonColors(containerColor = color),
@@ -158,11 +168,19 @@ private fun SignIn(api: Api, signedIn: () -> Unit) {
     }
 }
 
+/** What the inbox last showed, kept while a history is open so coming back doesn't start over. */
+private class Held {
+    var inbox by mutableStateOf<Inbox?>(null)
+    var drawn by mutableStateOf("") // the filter the list on screen belongs to
+    var updated by mutableStateOf(0L)
+    val list = LazyListState()
+}
+
 @Composable
-private fun InboxScreen(api: Api, showing: Boolean, filter: String, pick: (String) -> Unit, openLine: () -> Unit, signedOut: () -> Unit) {
-    var inbox by remember { mutableStateOf<Inbox?>(null) }
-    var drawn by remember { mutableStateOf("") } // the filter the list on screen belongs to
-    var updated by remember { mutableStateOf(0L) }
+private fun InboxScreen(
+    api: Api, showing: Boolean, held: Held, filter: String,
+    pick: (String) -> Unit, openLine: () -> Unit, open: (String) -> Unit, signedOut: () -> Unit,
+) {
     var error by remember { mutableStateOf("") }
     var again by remember { mutableIntStateOf(0) }
     LaunchedEffect(filter, showing, again) {
@@ -172,21 +190,21 @@ private fun InboxScreen(api: Api, showing: Boolean, filter: String, pick: (Strin
             if (reply.ok) {
                 val fresh = inboxOf(reply.body)
                 // If the line's setting couldn't be read, keep what the screen showed.
-                inbox = fresh.copy(lineOff = fresh.lineOff ?: inbox?.lineOff)
-                drawn = filter
-                updated = System.currentTimeMillis()
+                held.inbox = fresh.copy(lineOff = fresh.lineOff ?: held.inbox?.lineOff)
+                held.drawn = filter
+                held.updated = System.currentTimeMillis()
                 error = ""
             } else error = reply.error
             delay(30_000)
         }
     }
-    InboxList(inbox, filter, drawn, error, updated, pick, openLine) { again++ }
+    InboxList(held.inbox, filter, held.drawn, error, held.updated, pick, openLine, open, held.list) { again++ }
 }
 
 @Composable
 fun InboxList(
     inbox: Inbox?, filter: String, drawn: String, error: String, updated: Long,
-    pick: (String) -> Unit, openLine: () -> Unit, retry: () -> Unit,
+    pick: (String) -> Unit, openLine: () -> Unit, open: (String) -> Unit, list: LazyListState = LazyListState(), retry: () -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.padding(start = 20.dp, end = 16.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -221,7 +239,7 @@ fun InboxList(
             // Never show one filter's list under another's name.
             inbox == null || drawn != filter -> if (error.isEmpty()) Note("Loading…")
             inbox.rows.isEmpty() -> Note(mapOf("needs" to "Nothing needs you.", "missed" to "No missed calls.")[filter] ?: "No calls yet.")
-            else -> LazyColumn(Modifier.fillMaxSize()) { items(inbox.rows, key = { it.id }) { CallerRow(it) } }
+            else -> LazyColumn(Modifier.fillMaxSize(), list) { items(inbox.rows, key = { it.id }) { CallerRow(it) { open(it.id) } } }
         }
     }
 }
@@ -230,8 +248,8 @@ fun InboxList(
 private fun Note(words: String) = Text(words, Modifier.padding(20.dp), style = Body, color = Muted)
 
 @Composable
-private fun CallerRow(row: Row) {
-    Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(horizontal = 20.dp, vertical = 13.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+private fun CallerRow(row: Row, open: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).semantics(mergeDescendants = true) {}.padding(horizontal = 20.dp, vertical = 13.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Box(Modifier.size(48.dp)) {
             Box(Modifier.fillMaxSize().clip(CircleShape).background(Color(0xFFECECE8)), contentAlignment = Alignment.Center) { Text(row.initials, style = Strong) }
             // The assistant's mark. The words beside it say the same.
@@ -259,7 +277,7 @@ private fun CallerRow(row: Row) {
 }
 
 @Composable
-private fun Tag(words: String, color: Color) =
+internal fun Tag(words: String, color: Color) =
     Text(words, Modifier.clip(RoundedCornerShape(6.dp)).background(color).padding(horizontal = 8.dp, vertical = 2.dp), style = style(13, FontWeight.SemiBold), color = Color.White)
 
 @Composable

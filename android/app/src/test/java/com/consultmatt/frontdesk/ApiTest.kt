@@ -87,6 +87,22 @@ class ApiTest {
         assertTrue(api.signedIn)
     }
 
+    @Test fun asksForOneHistoryAndChangesItTheWayTheWebDoes() {
+        jar.kept[SESSION] = "mine"
+        api.conversation("p3")
+        api.call("CA1")
+        api.setDone("CA1:2", true)
+        api.setDone("CA1:2", false)
+        api.remind("CA1", 1_798_059_600_000)
+        api.cancelReminder("CA1")
+        assertEquals(
+            listOf("GET /api/conversations/p3", "GET /api/calls/CA1", "PUT /api/messages/CA1:2/done", "DELETE /api/messages/CA1:2/done", "PUT /api/calls/CA1/reminder", "DELETE /api/calls/CA1/reminder"),
+            seen.map { it.substringBefore(" origin=") },
+        )
+        assertTrue(seen.all { "origin=$home cookie=$SESSION=mine" in it })
+        assertTrue(seen[4].endsWith("""{"at":1798059600000}"""))
+    }
+
     @Test fun readsTheInbox() {
         val inbox = inboxOf(JSONObject("""{"counts":{"needs":1,"missed":2},"lineOff":true,"conversations":[
             {"id":"p1","number":"+16205550163","name":"Denise Harlan","at":5,"outcome":"assistant","assistantSeconds":130,"tookMessage":true,"open":1,"urgent":true,"reason":"Call after 3.","collect":null},
