@@ -40,6 +40,7 @@ async function start(request, env, ctx, { ticket, hmac, within, email }) {
   await within(3000, call.save({ id, from, to: "", ...(arrived.why === "blocked" && { blocked: true }) }));
   const way = { id, key: await ticket(env, id) };
   // A blocked visitor is told what everyone hears when the line is off.
+  if ((await request.json().catch(() => null))?.write) return reply(200, way); // only wants to leave a message
   if (arrived.why) return reply(200, { ...way, why: arrived.why === "trouble" ? "trouble" : "away" });
 
   const plan = await livePlan(env, { from, to: "", id });

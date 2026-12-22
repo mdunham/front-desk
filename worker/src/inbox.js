@@ -1,5 +1,5 @@
 // The inbox: one conversation per phone number. Callers with a withheld number stay separate, one per call.
-import { BUSINESS } from "./store.js";
+import { BUSINESS, isWeb } from "./store.js";
 import { nextThree } from "./reminders.js";
 
 const SHOWN = 100;
@@ -59,7 +59,7 @@ export async function inbox(env, filter, topic) {
     topics: topics.results.map((t) => ({ ...t, retired: !!t.retired })),
     counts: counts.results[0],
     conversations: list.results.map((r) => ({
-      id: r.key, number: r.from_number, name: r.name, at: r.started_at, outcome: r.outcome, fresh: !!r.fresh, blocked: !!r.blocked, collect: r.collect, outgoing: !!r.outgoing, open: r.open, urgent: !!r.urgent,
+      id: r.key, number: r.from_number, web: isWeb(r.from_number), name: r.name, at: r.started_at, outcome: r.outcome, fresh: !!r.fresh, blocked: !!r.blocked, collect: r.collect, outgoing: !!r.outgoing, open: r.open, urgent: !!r.urgent,
       assistantSeconds: r.assistant_seconds, ownerSeconds: r.owner_seconds, tookMessage: !!r.took_message, voicemailSeconds: r.voicemail_seconds, reason: r.reason,
     })),
   };
@@ -80,7 +80,7 @@ const CALLS = (ids) => `SELECT id, person_id, from_number, started_at, outcome, 
 const MESSAGES = (ids) => `SELECT id, call_id, kind, name, callback, company, reason, best_time, urgent, seconds, done_at, answers FROM messages
   WHERE business_id = ?1 AND call_id IN (${ids}) ORDER BY created_at, id`;
 const shown = (c, messages) => ({
-  id: c.id, at: c.started_at, outcome: c.outcome, fresh: !!c.fresh, blocked: !!c.blocked, collect: c.collect, outgoing: !!c.outgoing, assistantSeconds: c.assistant_seconds, ownerSeconds: c.owner_seconds,
+  id: c.id, at: c.started_at, web: isWeb(c.from_number), outcome: c.outcome, fresh: !!c.fresh, blocked: !!c.blocked, collect: c.collect, outgoing: !!c.outgoing, assistantSeconds: c.assistant_seconds, ownerSeconds: c.owner_seconds,
   transcript: !!c.transcript, remindAt: c.remind_at, rule: c.rule, verified: !!c.verified, note: c.note, topics: JSON.parse(c.topics),
   messages: messages.filter((m) => m.call_id === c.id).map((m) => ({
     id: m.id, kind: m.kind, name: m.name, callback: m.callback, company: m.company, reason: m.reason, bestTime: m.best_time,
