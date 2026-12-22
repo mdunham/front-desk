@@ -11,7 +11,8 @@ export const callbackCost = (cellSeconds, theirSeconds) => (Math.ceil(cellSecond
 const HEARD = 3, HEARD_CACHED = 0.15, READ = 0.75, READ_CACHED = 0.0375, SPOKEN = 12, WRITTEN = 4.5; // each a token
 
 // Filling in the rules form from a description (describe.js): gemini-3.5-flash-lite, paid tier, checked
-// December 22, 2026 at ai.google.dev/gemini-api/docs/pricing. Set aside before asking, and more than one costs.
+// December 22, 2026 at ai.google.dev/gemini-api/docs/pricing. The least set aside before asking; a long
+// question sets aside more (askModel).
 export const TEXT_MOST = 10_000;
 export const textCost = (u) => Math.round((u.promptTokenCount || 0) * 0.3 + ((u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0)) * 2.5);
 

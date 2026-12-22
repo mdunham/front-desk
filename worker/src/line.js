@@ -86,11 +86,12 @@ const methods = {
     return { ok: true };
   },
   // Room to fill in a rule from a description. Set aside like a call, and settled with spent().
-  describe(sql, env, id, now = Date.now()) {
+  describe(sql, env, id, size = 0, now = Date.now()) {
+    const most = Math.max(TEXT_MOST, size);
     const { month, day } = days(now);
     if (sql.exec("SELECT count(*) AS n FROM costs WHERE day = ? AND call_id LIKE 'rule:%'", day).one().n >= DESCRIPTIONS_A_DAY) return { why: "day" };
-    if (costs(sql, env, now).total + TEXT_MOST > settings(sql, env).monthlyLimit * 1e6) return { why: "month" };
-    sql.exec("INSERT INTO costs (call_id, month, day, assistant) VALUES (?, ?, ?, ?)", id, month, day, TEXT_MOST);
+    if (costs(sql, env, now).total + most > settings(sql, env).monthlyLimit * 1e6) return { why: "month" };
+    sql.exec("INSERT INTO costs (call_id, month, day, assistant) VALUES (?, ?, ?, ?)", id, month, day, most);
     return {};
   },
   // What a call has cost so far. Safe to repeat. With no assistant cost yet, what was set aside stays.

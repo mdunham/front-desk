@@ -95,7 +95,9 @@ const FIELDS = (voices) => ({
 // One question to the text model, answered as a form. It costs a little, so room is set aside under the monthly
 // limit first, and at most 20 are asked a day. Gives { out }, or { why: "day" | "month" | "failed" }.
 export async function askModel(env, text, shape, label) {
-  const id = `rule:${crypto.randomUUID()}`, room = await line(env, "describe", id);
+  // Set aside by size: a token is never less than a byte, and the answer is capped.
+  const bytes = new TextEncoder().encode(text + JSON.stringify(shape)).length;
+  const id = `rule:${crypto.randomUUID()}`, room = await line(env, "describe", id, textCost({ promptTokenCount: bytes, candidatesTokenCount: MOST_TOKENS }));
   if (room.why) return { why: room.why };
   try {
     const base = env.GEMINI_TEXT_URL || "https://generativelanguage.googleapis.com/v1beta/models";

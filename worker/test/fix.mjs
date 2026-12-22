@@ -1,4 +1,7 @@
 // "Fix this answer". Run from describe.mjs, which shares the pretend text model and its daily limit.
+import { askModel } from "../src/describe.js";
+import { textCost } from "../src/prices.js";
+
 export async function fixTests({ BASE, ok, emails, sql, writer }) {
   const jar = {}, x = JSON.stringify;
   const go = async (method, path, body, headers = {}) => {
@@ -6,6 +9,10 @@ export async function fixTests({ BASE, ok, emails, sql, writer }) {
     for (const c of r.headers.getSetCookie()) { const [, k, v] = c.match(/^([^=]+)=([^;]*)/); jar[k] = v; }
     return { status: r.status, ...(await r.json()) };
   };
+  // A very long setup sets aside more, so it can't start with too little of the month's limit left.
+  let held;
+  await askModel({ CALL: { idFromName: (n) => n, get: () => ({ line: async (method, id, most) => ((held = most), { why: "month" }) }) } }, "é".repeat(30000), {}, "fix");
+  ok("fix: a long setup sets aside the most it could cost", held >= textCost({ promptTokenCount: 60000, candidatesTokenCount: 2000 }), held);
   const find = (right) => go("POST", "/api/setup/fix", { right }), save = (body) => go("POST", "/api/setup/fix/save", body);
   const made = writer.asked.length;
   ok("fix: needs a signed-in session", (await find("hi")).status === 401 && (await save({})).status === 401 && writer.asked.length === made);
