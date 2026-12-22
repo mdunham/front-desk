@@ -28,6 +28,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,10 +86,22 @@ fun AssistantScreen(api: Api, showing: Boolean, editing: Editing?, change: (Edit
             error = problem
         }
     }
+    var callers by rememberSaveable { mutableStateOf(false) }
+    var notes by remember { mutableStateOf(emptyList<String>()) }
     val player = samplePlayer(api) { error = it }
     AssistantPanel(
         editing, busy, error, player.first, hear = player.second, retry = { again++ },
         type = { form -> now?.let { change(it.copy(form = form)) } },
+        callers = callers, pick = { callers = it },
+        rules = { e ->
+            CallerRules(e, !busy, notes, type = { form -> change(e.copy(form = form)) }, describe = { text ->
+                run {
+                    val (next, said, problem) = api.describe(e, text)
+                    notes = said
+                    next to problem
+                }
+            }, attempt = { number, day, time -> withContext(Dispatchers.IO) { api.tryRules(e.form, number, day, time) }.also { if (!api.signedIn) signedOut() } })
+        },
         save = { publish -> now?.let { e -> run { api.save(e, publish) } } },
         useAgain = { version ->
             now?.let { e ->
@@ -136,6 +149,7 @@ private fun samplePlayer(api: Api, failed: (String) -> Unit): Pair<String, (Stri
 fun AssistantPanel(
     editing: Editing?, busy: Boolean, error: String, playing: String, hear: (String) -> Unit, retry: () -> Unit,
     type: (Form) -> Unit, save: (Boolean) -> Unit, useAgain: (Long) -> Unit, discard: () -> Unit,
+    callers: Boolean = false, pick: (Boolean) -> Unit = {}, rules: @Composable (Editing) -> Unit = {},
 ) {
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -146,14 +160,15 @@ fun AssistantPanel(
                 return@Column
             }
             Text("Callers hear the published version. A draft is only for you.", style = Small, color = Muted)
-            Fields(editing, !busy, playing, hear, type)
+            Choices("What to set up", listOf(false to "How it answers", true to "Caller rules"), callers, true, pick)
+            if (callers) rules(editing) else Fields(editing, !busy, playing, hear, type)
             if (editing.setup.past.isNotEmpty()) Text("Earlier versions", style = Heading)
             for (version in editing.setup.past) Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(published(version.publishedAt), Modifier.weight(1f), style = Body)
                 TextButton({ useAgain(version.id) }, Modifier.heightIn(min = 48.dp), enabled = !busy && !editing.dirty) { Text("Use again") }
             }
             if (editing.dirty && editing.setup.past.isNotEmpty()) Text("Save or discard your changes to use an earlier version.", style = Small, color = Muted)
-            Text("Caller rules, topics and tests are on the website.", style = Small, color = Muted)
+            Text("Topics and tests are on the website.", style = Small, color = Muted)
         }
         if (editing != null) SaveBar(editing, busy, error, save, discard)
     }
@@ -193,34 +208,44 @@ private fun Fields(editing: Editing, enabled: Boolean, playing: String, hear: (S
 
     Text("What it knows", style = Heading)
     Text("It only answers from these. Anything here can be repeated to any caller.", style = Small, color = Muted)
-    form.facts.forEachIndexed { i, fact ->
-        fun set(next: Fact) = type(form.copy(facts = form.facts.toMutableList().also { it[i] = next }))
-        Card {
-            Box("Fact name", fact.title, 80, enabled) { set(fact.copy(title = it)) }
-            Box("What it says", fact.text, 1000, enabled) { set(fact.copy(text = it)) }
-            TextButton({ type(form.copy(facts = form.facts.filterIndexed { j, _ -> j != i })) }, Modifier.heightIn(min = 48.dp), enabled = enabled) { Text("Remove fact", color = Red) }
-        }
-    }
-    TextButton({ type(form.copy(facts = form.facts + Fact("", ""))) }, Modifier.heightIn(min = 48.dp), enabled = enabled && form.facts.size < 60) { Text("Add a fact") }
+    Facts(form.facts, enabled) { type(form.copy(facts = it)) }
 
     Text("What it asks", style = Heading)
     Text("Asked in this order before it takes a message.", style = Small, color = Muted)
-    form.questions.forEachIndexed { i, question ->
-        Card {
-            Box("Question ${i + 1}", question, 200, enabled) { words -> type(form.copy(questions = form.questions.toMutableList().also { it[i] = words })) }
-            Row {
-                if (i > 0) TextButton({
-                    type(form.copy(questions = form.questions.toMutableList().also { it[i] = it[i - 1]; it[i - 1] = question }))
-                }, Modifier.heightIn(min = 48.dp), enabled = enabled) { Text("Move up") }
-                TextButton({ type(form.copy(questions = form.questions.filterIndexed { j, _ -> j != i })) }, Modifier.heightIn(min = 48.dp), enabled = enabled) { Text("Remove", color = Red) }
-            }
-        }
-    }
-    TextButton({ type(form.copy(questions = form.questions + "")) }, Modifier.heightIn(min = 48.dp), enabled = enabled && form.questions.size < 10) { Text("Add a question") }
+    Questions(form.questions, enabled) { type(form.copy(questions = it)) }
 
     Text("Your instructions", style = Heading)
     Box("Plain sentences", form.own, 2000, enabled) { type(form.copy(own = it)) }
     Text("A caller could be told anything written here.", style = Small, color = Muted)
+}
+
+@Composable
+internal fun Facts(facts: List<Fact>, enabled: Boolean, change: (List<Fact>) -> Unit) {
+    facts.forEachIndexed { i, fact ->
+        fun set(next: Fact) = change(facts.toMutableList().also { it[i] = next })
+        Card {
+            Box("Fact name", fact.title, 80, enabled) { set(fact.copy(title = it)) }
+            Box("What it says", fact.text, 1000, enabled) { set(fact.copy(text = it)) }
+            TextButton({ change(facts.filterIndexed { j, _ -> j != i }) }, Modifier.heightIn(min = 48.dp), enabled = enabled) { Text("Remove fact", color = Red) }
+        }
+    }
+    TextButton({ change(facts + Fact("", "")) }, Modifier.heightIn(min = 48.dp), enabled = enabled && facts.size < 60) { Text("Add a fact") }
+}
+
+@Composable
+internal fun Questions(questions: List<String>, enabled: Boolean, change: (List<String>) -> Unit) {
+    questions.forEachIndexed { i, question ->
+        Card {
+            Box("Question ${i + 1}", question, 200, enabled) { words -> change(questions.toMutableList().also { it[i] = words }) }
+            Row {
+                if (i > 0) TextButton({
+                    change(questions.toMutableList().also { it[i] = it[i - 1]; it[i - 1] = question })
+                }, Modifier.heightIn(min = 48.dp), enabled = enabled) { Text("Move up") }
+                TextButton({ change(questions.filterIndexed { j, _ -> j != i }) }, Modifier.heightIn(min = 48.dp), enabled = enabled) { Text("Remove", color = Red) }
+            }
+        }
+    }
+    TextButton({ change(questions + "") }, Modifier.heightIn(min = 48.dp), enabled = enabled && questions.size < 10) { Text("Add a question") }
 }
 
 /** Stays at the bottom, so it says at any point whether callers hear what's on the screen. */
@@ -248,16 +273,16 @@ private fun SaveBar(editing: Editing, busy: Boolean, error: String, save: (Boole
 }
 
 @Composable
-private fun Card(content: @Composable () -> Unit) {
+internal fun Card(content: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth().border(1.dp, Line, RoundedCornerShape(14.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
 }
 
 @Composable
-private fun Box(label: String, words: String, most: Int, enabled: Boolean, type: (String) -> Unit) =
+internal fun Box(label: String, words: String, most: Int, enabled: Boolean, type: (String) -> Unit) =
     OutlinedTextField(words, { type(it.take(most)) }, Modifier.fillMaxWidth(), enabled = enabled, label = { Text(label) })
 
 @Composable
-private fun <T> Choices(label: String, choices: List<Pair<T, String>>, chosen: T, enabled: Boolean, pick: (T) -> Unit) {
+internal fun <T> Choices(label: String, choices: List<Pair<T, String>>, chosen: T, enabled: Boolean, pick: (T) -> Unit) {
     Text(label, style = Strong)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for ((value, words) in choices) {

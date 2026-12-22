@@ -3,6 +3,7 @@ package com.consultmatt.frontdesk
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -48,6 +49,8 @@ class Api(private val jar: Jar, private val server: String = SERVER) {
     /** [base] is the draft the screen was showing, so it can't save over newer work. */
     fun saveDraft(data: JSONObject, base: Long?) = ask("PUT", "/api/setup/draft", JSONObject().put("data", data).put("base", base ?: JSONObject.NULL))
     fun publish(draft: Long) = ask("POST", "/api/setup/publish", JSONObject().put("draft", draft))
+    fun describeRule(text: String, groups: List<String>) = ask("POST", "/api/setup/describe", JSONObject().put("text", text).put("groups", JSONArray(groups)))
+    fun tryNumber(body: JSONObject) = ask("POST", "/api/setup/try", body)
     fun useAgain(version: Long) = ask("POST", "/api/setup/versions/$version/live")
 
     /** A saved sample of one voice, or nothing if it didn't come. */

@@ -18,13 +18,17 @@ data class Form(
     val greetingOpen: String, val greetingClose: String, val manner: String, val own: String,
     val voice: String, val talk: String, val tone: String, val pauseMs: Int,
     val facts: List<Fact>, val questions: List<String>, val data: String,
+    val rules: List<Rule> = emptyList(), val groups: List<Group> = emptyList(),
 ) {
     /** Why this can't be saved yet, if it can't. */
     val problem: String? get() = when {
         typedFacts.any { it.title.isEmpty() || it.text.isEmpty() } -> "Each fact needs a name and what it says."
         greetingOpen.isBlank() || greetingClose.isBlank() -> "The greeting needs both its opening and closing words."
-        else -> null
+        else -> rulesProblem
     }
+
+    val rulesProblem: String? get() = rules.firstNotNullOfOrNull { it.problem }
+        ?: "Each group needs a name and at least one number.".takeIf { groups.any { g -> !g.untouched && (g.name.isBlank() || numberList(g.numbers).isEmpty()) } }
 
     // Rows left completely empty are dropped.
     private val typedFacts get() = facts.map { Fact(it.title.trim(), it.text.trim()) }.filter { it.title.isNotEmpty() || it.text.isNotEmpty() }
@@ -39,6 +43,10 @@ data class Form(
             if (value.isEmpty()) out.remove(key) else out.put(key, value)
         }
         if (pauseMs == 0) out.remove("pauseMs") else out.put("pauseMs", pauseMs)
+        // Empty lists are left out, so a setup without rules stays as it was.
+        for ((key, list) in listOf("rules" to rules.map { it.toJson() }, "groups" to groups.filter { !it.untouched }.map { it.toJson() })) {
+            if (list.isEmpty()) out.remove(key) else out.put(key, JSONArray(list))
+        }
         return out
     }
 }
@@ -52,6 +60,8 @@ class Setup(val body: JSONObject) {
     val usualVoice: String = screen.getString("voice")
     val usualPause = screen.getInt("pauseMs")
     val voices = screen.getJSONArray("voices").objects().map { Voice(it.getString("id"), it.getString("name"), it.getString("about")) }
+    /** Topic number and name, retired ones marked, for tagging a rule's calls. */
+    val topics = body.optJSONArray("topics")?.objects().orEmpty().map { Triple(it.getInt("id"), it.getString("name"), it.optBoolean("retired")) }
     val past = body.getJSONArray("past").objects().map { Past(it.getLong("id"), it.optLong("publishedAt")) }
 
     /** The draft, or what's live when there is none, or the built-in words when nothing is published. */
@@ -70,6 +80,8 @@ fun formOf(data: JSONObject, builtIn: JSONObject) = Form(
     facts = (data.optJSONArray("facts") ?: builtIn.getJSONArray("facts")).objects().map { Fact(it.optString("title"), it.optString("text")) },
     questions = (data.optJSONArray("questions") ?: builtIn.getJSONArray("questions")).let { q -> (0 until q.length()).map { q.getString(it) } },
     data = data.toString(),
+    rules = data.optJSONArray("rules")?.objects()?.map(::ruleOf).orEmpty(),
+    groups = data.optJSONArray("groups")?.objects()?.map(::groupOf).orEmpty(),
 )
 
 private fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
