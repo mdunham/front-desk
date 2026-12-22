@@ -7,7 +7,8 @@
     "setup": "node setup.mjs",
     "deploy": "wrangler deploy",
     "logs": "wrangler tail",
-    "test": "node test/run.mjs"
+    "test": "node test/run.mjs && node test/pretend.mjs",
+    "call": "node pretend-twilio/run.mjs"
   },
   "devDependencies": { "wrangler": "^4.100.0", "ws": "^8.18.0" }
 }
