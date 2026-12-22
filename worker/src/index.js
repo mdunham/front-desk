@@ -164,7 +164,8 @@ export class Call extends DurableObject {
         this.pending = [];
         if (this.ready) this.send({ realtimeInput: { audio } });
       }
-    } else if (m.event === "mark" && m.mark.name === "leave") this.finish(this.leaving);
+    } else if (m.event === "dtmf" && m.dtmf?.digit === "0") this.finish("transfer"); // no waiting, even if a goodbye is playing
+    else if (m.event === "mark" && m.mark.name === "leave") this.finish(this.leaving);
     else if (m.event === "stop") this.finish("done");
   }
 
