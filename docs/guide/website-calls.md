@@ -1,43 +1,71 @@
 # Calls from the website
 
-A button on consult-matt.com that lets a visitor talk to Matthew from their browser, with no phone and no Twilio. The code is `worker/src/webcall.js` and the parts of the `Call` object marked `web`.
+A button on consult-matt.com that lets a visitor talk to Matthew from their browser, with no phone and no Twilio. The code is `worker/src/webcall.js` (starting a call), `worker/src/webring.js` (ringing Matthew and joining the two browsers) and the parts of the `Call` object marked `web`.
 
-**Where it stands:** the server side and the page visitors see are built, and tested with pretend calls in a real browser with a pretend microphone. Answering from Front Desk and the button itself come next (plan phase 8). It is off until Matthew turns it on, with "Website calls" on the Business line screen.
+**Where it stands:** the server, the page visitors see and answering on the Front Desk website are built, and tested with pretend calls between two real browsers with pretend microphones. The button itself comes next (plan phase 8). It is off until Matthew turns it on, with "Website calls" on the Business line screen.
 
 ## The simple version
 
 1. The visitor presses the button and allows the microphone.
-2. The server checks the limits, then the assistant answers. It says it's automated and keeps a transcript, like on a phone call.
-3. The call lands in the inbox as "Website visitor", with its transcript and message, and Matthew gets the usual email.
-4. If nobody can talk, or the call breaks, the visitor can leave a written message instead.
+2. The server checks the limits. If Front Desk is open and signed in on any of Matthew's screens, those ring, and he can answer there.
+3. If he doesn't answer, or no screen is open, the assistant does. It says it's automated and keeps a transcript, like on a phone call.
+4. The call lands in the inbox as "Website visitor", with its transcript and message, and Matthew gets the usual email.
+5. If nobody can talk, or the call breaks, the visitor can leave a written message instead.
 
 ## The page visitors see
 
 `worker/src/call.html`, at fd.consult-matt.com/call. The button on consult-matt.com will open it in a small window, so the call keeps going while the visitor moves around the site. It also means that site needs no change except the button: its own settings block the microphone, and they can stay that way. The page uses that site's colors, because that's where the visitor came from.
 
 - **Before the call** it says that an AI assistant may answer, that it runs on Google's AI, and that the words are written down.
-- **During the call** it shows the time, Mute, Hang up and the words as they are said, which also helps someone who can't hear well.
-- **It never leaves a visitor waiting.** If the microphone is refused, nobody can talk, no voice comes within 15 seconds, or the connection drops, it says so and offers the message form.
+- **While it rings** it plays a ringing sound and says who answers next.
+- **During the call** it says who they are talking with, and shows the time, Mute, Hang up and the words as they are said, which also helps someone who can't hear well.
+- **It never leaves a visitor waiting.** If the microphone is refused, nobody can talk, no voice comes within 15 seconds of the assistant's turn, or the connection drops, it says so and offers the message form.
 - **Write a message instead** never starts the assistant. It shows in the inbox as "Website message".
 
 It is the only Front Desk page that opens without signing in. It has no keys in it, and it can't be put inside another site's page.
 
+## Answering on the Front Desk website
+
+Every signed-in Front Desk page keeps one connection open that says when a visitor is calling. A dark card comes up on any screen of the site, with a ring, **Answer** and **Let assistant answer**. If the page is in the background, the tab's title flashes and the browser shows an alert.
+
+**Answer on this device**, on the Business line screen, asks for the microphone and alerts ahead of time and plays the ring. Do it once on each computer. A browser won't let a page make sound until it has been clicked once, so a page that was just reloaded in the background shows the call without a sound.
+
+**Who gets asked** follows "Who answers" and the work hours:
+
+| Setting | What happens |
+|---|---|
+| Ring me first | Open screens ring for the usual time, then the assistant. With no screen open, the assistant answers right away |
+| The assistant answers | The assistant, right away. If a limit stops it, open screens ring |
+| Only ring me | Open screens ring, then the message form |
+
+**Asking for Matthew** during the assistant's part rings the open screens too. If he doesn't answer, the visitor gets the message form. With no screen open, the assistant says he can't be connected and takes a message. His cell never rings for these, because that takes Twilio.
+
+**One winner.** The referee that settles phone calls settles these, so two screens can't both get a visitor and a late tap is told what happened. The server decides when the ringing ends.
+
+**While he's on a call** the server passes the sound straight across, both ways. Nothing is written down or sent to Google, and no assistant time is used. It ends when either side hangs up, when one side sends nothing for 15 seconds, or after an hour. If his connection drops, the visitor is offered the message form. Afterwards it's in the inbox as a call he took, and After your call asks for a note.
+
+**Why a connection that stays open?** Asking the server every few seconds only works while the page is in view, and would be too slow to ring. The connection uses Cloudflare's sleeping WebSockets: the server sleeps while nothing happens, so an open page costs next to nothing. A page says hello every 25 seconds, and one that has gone quiet for two and a half minutes doesn't count as open.
+
+**Blocking.** Open the call in the inbox and press **Block this visitor**.
+
 ## How the sound travels
 
-The browser opens a WebSocket straight to the call's own Durable Object. It sends the microphone at 16 kHz and gets the voice back at 24 kHz. Those are Gemini's own formats, so it sounds clearer than a phone call and nothing is converted on the way.
+The browser opens a WebSocket straight to the call's own Durable Object. It sends the microphone at 16 kHz and gets the voice back at 24 kHz. Those are Gemini's own formats, so it sounds clearer than a phone call and nothing is converted on the way. When Matthew has the call, each side hears the other at 16 kHz.
 
 Everything else on that connection uses the same messages Twilio uses ("clear", "mark"), so the turn taking, the stall watchdog and the goodbye are the same code as for a phone call.
 
-**Why not browser-to-browser calling (WebRTC)?** It would be a little quicker, but it needs a relay for visitors whose network blocks direct connections, and Cloudflare charges for its relay past a free amount. It also takes the server out of the middle, where the time limit is kept and where a call can pass between Matthew and the assistant. The WebSocket fits in Cloudflare's free plan: at 25 pieces of sound a second, one side of a five-minute call counts as about 375 of the 100,000 requests allowed each day (checked December 22, 2026). The catch is that a poor connection causes gaps, not a drop in quality.
+**Why not browser-to-browser calling (WebRTC)?** It would be a little quicker, but it needs a relay for visitors whose network blocks direct connections, and Cloudflare charges for its relay past a free amount. It also takes the server out of the middle, where the time limit is kept and where a call can pass between Matthew and the assistant. The WebSocket fits in Cloudflare's free plan: at 25 pieces of sound a second, one side of a five-minute call counts as about 375, and an hour with Matthew as about 9,000, of the 100,000 requests allowed each day (checked December 22, 2026). The catch is that a poor connection causes gaps, not a drop in quality.
 
 ## Starting a call
 
 | Address | What it does |
 |---|---|
 | `GET /call` | The page |
-| `POST /web/call` | Counts the visitor, saves the call, checks everything below, and starts the voice. Gives back the way in, or why nobody can talk |
-| `/media/<call>/<code>` | The live sound. The code is made the same way as for a phone call, and works only for that call. It is refused unless the checks passed and the voice was started, so a visitor who may only leave a message can't talk |
+| `POST /web/call` | Counts the visitor, saves the call, checks everything below, and rings Matthew's screens or starts the voice. Gives back the way in, or why nobody can talk |
+| `/media/<call>/<code>` | The live sound. The code is made the same way as for a phone call, and works only for that call. It is refused unless the checks passed and a screen is ringing or the voice was started, so a visitor who may only leave a message can't talk |
 | `POST /web/message` | A written message, one for each call |
+| `/api/screen` | A signed-in page waiting for calls. Closed when that device is signed out |
+| `/api/calls/<call>/talk` | Matthew answering. Signed in only |
 
 Only a page served by Front Desk can use these. That stops other websites, not someone writing their own program, so the limits are what protect the bill.
 
@@ -47,10 +75,10 @@ Only a page served by Front Desk can use these. That stops other websites, not s
 |---|---|
 | Presses of the button | 5 a day for one visitor, 40 for everyone |
 | Calls the assistant takes | 10 a day, 2 at once |
-| Length | 5 minutes, or the Business line setting if that's shorter |
+| Length | With the assistant, 5 minutes, or the Business line setting if that's shorter. With Matthew, an hour |
 | Sound | No faster than real time, and 15 seconds of nothing ends the call |
 
-These come on top of the limits for every call: the monthly money limit and the assistant calls a day. Ten a day keeps strangers from using up what phone callers need. The line's off switch stops them too, and so does "only ring me" for now.
+These come on top of the limits for every call: the monthly money limit and the assistant calls a day. Ten a day keeps strangers from using up what phone callers need. The line's off switch stops them too. Calls Matthew answers don't count toward the assistant's limits.
 
 **Blocking.** A visitor has no phone number. The server keeps a scrambled form of their internet address, made with a secret, and never the address. That's what the limits count and what a block applies to. Someone who changes networks looks like a new visitor. A blocked visitor is told nobody can talk right now, and a message they leave is kept without an email.
 
@@ -59,5 +87,5 @@ These come on top of the limits for every call: the monthly money limit and the 
 - **No caller ID.** The assistant asks for a phone number or an email address.
 - **Caller rules don't apply,** because they go by phone number. A rule for hidden numbers doesn't count either.
 - **No phone charge.** Only the assistant's time is counted.
-- **Asking for Matthew** can't ring him yet, so the assistant offers to take a message. That has to change before the button goes on the site (plan 8.3).
-- **Take over, Hand off and Call back** need a phone, so they don't work on these calls.
+- **Asking for Matthew** rings open Front Desk screens, never his cell.
+- **Take over, Hand off and Call back** go through Twilio, so they aren't offered on these calls.
