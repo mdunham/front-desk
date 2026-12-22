@@ -122,8 +122,11 @@ main.search { max-width: 680px; padding-top: 28px }
 #money { margin-top: 20px; padding: 18px; border: 1px solid var(--line); border-radius: 14px }
 #money .top { align-items: center }
 #money .total { font-size: 40px; font-weight: 700; letter-spacing: -.02em; line-height: 1.2 }
-#money progress { display: block; width: 100%; height: 10px; margin: 6px 0 12px; border: 0; border-radius: 5px; overflow: hidden; appearance: none; background: #D9D9D4 }
-#money progress::-webkit-progress-bar { background: #D9D9D4 } #money progress::-webkit-progress-value { background: var(--ink) } #money progress::-moz-progress-bar { background: var(--ink) }
+.meter { display: block; width: 100%; height: 10px; margin: 6px 0 12px; border: 0; border-radius: 5px; overflow: hidden; appearance: none; background: #D9D9D4 }
+.meter::-webkit-progress-bar { background: #D9D9D4 } .meter::-webkit-progress-value { background: var(--ink) } .meter::-moz-progress-bar { background: var(--ink) }
+#usage { padding: 4px 18px; border: 1px solid var(--line); border-radius: 14px; background: #fff } #usage > * { padding: 14px 0 } #usage > * + * { border-top: 1px solid var(--line) }
+#usage .top { align-items: baseline; font-weight: 600 } #usage .top b { font-size: 20px; white-space: nowrap } #usage p { margin: 4px 0 0; font-size: 14px }
+input.count { flex: none; width: 110px; height: 44px; margin: 0; padding: 0 12px; font-size: 16px; letter-spacing: 0; text-align: right }
 #money dl { margin: 14px 0 0 } #money dd { text-align: right }
 #line details { margin-top: 4px; font-size: 14px; color: var(--muted) } #line details p { font-size: 14px }
 summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; text-decoration: underline; text-underline-offset: 3px }
@@ -237,11 +240,19 @@ textarea { display: block; width: 100%; box-sizing: border-box; margin-bottom: 1
   <div id="money">
     <div class="top"><span class="label">This month, estimated</span><span id="limit" class="label"></span></div>
     <div class="top"><span id="total" class="total"></span><span id="state" aria-live="polite"></span></div>
-    <progress id="bar" aria-label="Share of the monthly limit used" max="100"></progress>
+    <progress id="bar" class="meter" aria-label="Share of the monthly limit used" max="100"></progress>
     <p id="stateNote"></p>
     <dl id="parts"></dl>
   </div>
   <details><summary>How this is estimated</summary><p id="basis"></p></details>
+  <h2>Used and left</h2>
+  <div id="usage" aria-live="polite"></div>
+  <details><summary>Google's daily limits</summary>
+    <p>Google doesn't tell Front Desk what's left, so this counts Front Desk's own requests since midnight Pacific. Anything else using the same Google project isn't counted. Google has other limits too, such as calls at the same moment, so it can turn a call down with some left here.</p>
+    <p>Copy the requests a day (RPD) from <a href="https://aistudio.google.com/rate-limit" target="_blank" rel="noreferrer">AI Studio</a>. Leave a box empty if it says Unlimited. These only move the meter. They don't stop calls.</p>
+    <div class="set"><label for="limit-voice">Voice requests a day<span>The live voice model</span></label><input id="limit-voice" class="count" inputmode="numeric" autocomplete="off" maxlength="9" placeholder="None"></div>
+    <div class="set"><label for="limit-text">Text requests a day<span>The Flash-Lite model</span></label><input id="limit-text" class="count" inputmode="numeric" autocomplete="off" maxlength="9" placeholder="None"></div>
+  </details>
   <h2>Limits</h2>
   <div class="set"><label for="monthlyLimit">Monthly limit<span>The assistant pauses before the estimate passes this.</span></label><select id="monthlyLimit"></select></div>
   <div class="set"><label for="callsPerDay">Assistant calls a day<span id="today"></span></label><select id="callsPerDay"></select></div>
@@ -1398,6 +1409,30 @@ function showLine(r, mine) {
       make("button", { type: "button", className: "plain", textContent: "Unblock", ariaLabel: `Unblock ${phone(b.number)}`, onclick: () => busy(async () => changed(await ask("DELETE", "/api/line/blocked", { number: b.number }))) }))));
   }
   show(location.hash === "#answers" ? "answers" : "line");
+  // The screen refreshes every 30 seconds. Balances move slower than that.
+  if (location.hash === "#line" && Date.now() - usageAt > 300e3) readUsage();
+}
+// The usage meters (usage.js). Asked for on their own, so a slow answer from Twilio doesn't hold up the screen.
+let usageAsked = 0, usageAt = 0;
+async function readUsage(change) {
+  const mine = ++usageAsked;
+  if (!$("usage").children.length) $("usage").replaceChildren(make("p", { textContent: "Checking…" }));
+  const r = change ? await ask("PUT", "/api/usage", change) : await ask("GET", "/api/usage");
+  if (mine !== usageAsked) return;
+  if (r.status === 401) return load();
+  if (!r.ok) {
+    if (change) return error(r.error); // what was typed stays, to be fixed
+    return $("usage").replaceChildren(make("p", { textContent: `Couldn't check what's used. ${r.error}` }));
+  }
+  if (change) error();
+  usageAt = Date.now();
+  drawUsage(r);
+}
+function drawUsage(r) {
+  // The month's estimate has its own card above.
+  $("usage").replaceChildren(...r.meters.filter((m) => m.id !== "month").map((m) => make("div", {}, make("div", { className: "top" }, make("span", { textContent: m.name }), make("b", { textContent: m.figure })),
+    ...(m.share === null ? [] : [make("progress", { className: "meter", max: 1, value: m.share, ariaLabel: `${m.name}, share used` })]), make("p", { textContent: m.note }))));
+  for (const [kind, limit] of Object.entries(r.limits)) if (document.activeElement !== $(`limit-${kind}`)) $(`limit-${kind}`).value = limit ?? "";
 }
 let confirmed = null; // the settings as the server last gave them
 // Who answers (route.js). Half-typed hours are left alone until the server's own change.
@@ -1529,6 +1564,10 @@ $("favorite").onsubmit = (e) => {
 $("confirmYes").onclick = () => save(asking.name, asking.value, asking.deletes);
 $("confirmNo").onclick = () => { closeConfirm(); load(); };
 $("download").onclick = download;
+for (const kind of ["voice", "text"]) $(`limit-${kind}`).onchange = (e) => {
+  const typed = e.target.value.replace(/[\s,]/g, "");
+  readUsage({ kind, limit: typed ? +typed || 0 : null });
+};
 $("block").onsubmit = (e) => {
   e.preventDefault();
   busy(async () => {

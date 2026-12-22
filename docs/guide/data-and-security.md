@@ -14,7 +14,7 @@ What is kept, who can get at it, and what stops a surprise bill.
 | Kept in | What | Why there |
 |---|---|---|
 | D1 database | People, calls, messages, transcripts, reminders, topics, texts, sign-ins, every version of the setup | Can be searched and downloaded |
-| One Durable Object for the line | Settings, blocked numbers, favorites, running costs | Works when the database is down, and handles one request at a time |
+| One Durable Object for the line | Settings, blocked numbers, favorites, running costs, today's count of requests to Google | Works when the database is down, and handles one request at a time |
 | One Durable Object per call | That call's record, plan and who has it | Fast, and separate from every other call. Forgotten after 6 hours |
 | Twilio | Voicemail recordings | The inbox shows that there is one. Listen in the Twilio console |
 | Matthew's email | Notes and transcript of each call the assistant took | A copy that survives anything here breaking |
@@ -112,6 +112,23 @@ At a limit, Matthew's cell rings once and then callers get voicemail. He gets on
 Longer calls cost more than their share because Google charges for the whole conversation so far on every turn. When Google reports the real use, that figure is used instead.
 
 It hasn't been compared with a real bill. The cost of texts that come in isn't counted. Prices were last checked on December 22, 2026, and are typed into `prices.js`, so they need checking again from time to time.
+
+### Used and left
+
+The Business line screen and the app show meters (`usage.js`). They only inform. Of these, only the monthly limit stops anything.
+
+| Meter | Where the number comes from |
+|---|---|
+| This month, estimated | The estimate above, against the monthly limit |
+| Twilio balance | Twilio's own balance and its total for the month. Asked when the screen opens. The bar is what's used this month out of that plus what's left, so adding money mid-month moves it |
+| Google voice, today | Front Desk's own count: one each time it connects to the live voice, for a call or a talk test. A second try with the built-in voice counts too |
+| Google text, today | The same count for Describe a rule, Fix this and typed tests |
+
+**Why Google's is a count.** Google's rate limits page names no simple way to ask what's left, and sends people to AI Studio (checked December 22, 2026). So Matthew types in the daily limit AI Studio shows, under "Google's daily limits" on the website. With none entered there is a count and no bar. Google's day starts over at midnight Pacific.
+
+**What it can miss.** Other programs using the same Google project aren't counted. Google also limits tokens a minute and, on the free tier, calls at the same moment, so it can turn a call down with requests left. When it does, the meter says when. Whether Google counts a call exactly the way Front Desk does is unproven.
+
+**If Twilio doesn't answer,** that meter says it couldn't check and the others still show. Counting never holds up a call: if a count can't be saved, the call goes on.
 
 ## Texts
 

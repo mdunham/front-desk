@@ -11,6 +11,7 @@ import { lineTests } from "./line.mjs";
 import { callbackTests } from "./callback.mjs";
 import { setupTests, builtInCall } from "./setup.mjs";
 import { matchingTests, explainTests, rulesTests } from "./rules.mjs";
+import { usageTests } from "./usage.mjs";
 import { describeTests } from "./describe.mjs";
 import { topicsTests } from "./topics.mjs";
 import { talkTests } from "./talk.mjs";
@@ -27,7 +28,8 @@ const ok = (n, c, x = "") => { console.log(c ? "PASS" : "FAIL", n, c ? "" : x); 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const placed = []; let twilio = 201; // what pretend Twilio's REST API was asked, and how it answers
 const writer = { asked: [], status: 200, reply: {} }; // the pretend text model
-const mock = createServer((q, r) => { let b = ""; q.on("data", (d) => (b += d)); q.on("end", () => { if (q.url.startsWith("/text/")) { writer.asked.push({ url: q.url, key: q.headers["x-goog-api-key"], body: JSON.parse(b) }); return r.writeHead(writer.status).end(JSON.stringify({ candidates: [{ content: { parts: [{ text: typeof writer.reply === "string" ? writer.reply : JSON.stringify(writer.reply) }] } }], usageMetadata: { promptTokenCount: 1000, candidatesTokenCount: 200 } })); } if (/\/(Messages|Calls(\/CA[0-9a-f]{32})?)\.json$/.test(q.url)) { placed.push({ url: q.url, auth: q.headers.authorization, form: Object.fromEntries(new URLSearchParams(b)) }); return r.writeHead(twilio).end("{}"); } if (q.url.startsWith("/voices/")) return r.end("0123456789"); if (script === "nomail") return r.writeHead(500).end(); emails.push(JSON.parse(b)); r.end("{}"); }); });
+const bill = { asked: [], balance: null, month: null }; // pretend Twilio's balance and usage
+const mock = createServer((q, r) => { let b = ""; q.on("data", (d) => (b += d)); q.on("end", () => { if (q.url.startsWith("/text/")) { writer.asked.push({ url: q.url, key: q.headers["x-goog-api-key"], body: JSON.parse(b) }); return r.writeHead(writer.status).end(JSON.stringify({ candidates: [{ content: { parts: [{ text: typeof writer.reply === "string" ? writer.reply : JSON.stringify(writer.reply) }] } }], usageMetadata: { promptTokenCount: 1000, candidatesTokenCount: 200 } })); } if (/\/(Messages|Calls(\/CA[0-9a-f]{32})?)\.json$/.test(q.url)) { placed.push({ url: q.url, auth: q.headers.authorization, form: Object.fromEntries(new URLSearchParams(b)) }); return r.writeHead(twilio).end("{}"); } const owed = q.url.includes("/Balance.json") ? "balance" : q.url.includes("/Usage/") ? "month" : null; if (owed) { bill.asked.push({ url: q.url, auth: q.headers.authorization }); return r.writeHead(bill[owed] ? 200 : 500).end(JSON.stringify(bill[owed])); } if (q.url.startsWith("/voices/")) return r.end("0123456789"); if (script === "nomail") return r.writeHead(500).end(); emails.push(JSON.parse(b)); r.end("{}"); }); });
 const wss = new WebSocketServer({ noServer: true });
 mock.on("upgrade", (q, s, h) => script === "down" ? s.end("HTTP/1.1 503 no\r\n\r\n") : setTimeout(() => wss.handleUpgrade(q, s, h, (w) => {
   seen = { url: q.url, audio: 0, msgs: [], texts: [] };
@@ -38,6 +40,7 @@ mock.on("upgrade", (q, s, h) => script === "down" ? s.end("HTTP/1.1 503 no\r\n\r
   w.on("message", async (d) => {
     const m = JSON.parse(d); seen.msgs.push(m);
     if (m.setup && m.setup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName === "no-such-voice") { refused++; return w.close(1007, "bad voice"); }
+    if (m.setup && script === "quota") return w.close(1011, "You exceeded your current quota, please check your plan and billing details.");
     if (m.setup) { seen.setup = m.setup; if (script !== "mute") say({ setupComplete: {} }); }
     if (m.realtimeInput?.text) { seen.first ??= m.realtimeInput.text; seen.texts.push(m.realtimeInput.text); if (!["stall", "cut"].includes(script) || seen.texts.length === 1) { speak("Hi there."); if (usage && seen.texts.length === 1) say({ usageMetadata: usage }); } }
     if (m.realtimeInput?.audio) {
@@ -200,6 +203,7 @@ try {
   await setupTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), post, mk, seen: () => seen, refused: () => refused });
   await rulesTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), post, mk, seen: () => seen });
   await describeTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), writer });
+  await usageTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), call, writer, bill });
   await talkTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), seen: () => seen, script: (s) => (script = s), refused: () => refused });
   await topicsTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), post, mk, call, seen: () => seen });
   await refereeTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), post, mk, placed, twilio: (s) => (twilio = s) });

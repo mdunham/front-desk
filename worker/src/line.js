@@ -4,6 +4,7 @@
 import { BUSINESS, personNumber, forgetOldTranscripts, oldTranscripts } from "./store.js";
 import { NUMBER, CHECKED, longestCall, CALLBACK_MINUTES, callbackCost, takeoverMost, TEXT_MOST } from "./prices.js";
 import { inCentral } from "./reminders.js";
+import { googleDay, KINDS } from "./usage.js";
 import { route, usual, validHours, HOURS } from "./route.js";
 
 export const line = (env, method, ...args) => env.CALL.get(env.CALL.idFromName(`line:${BUSINESS}`)).line(method, ...args);
@@ -203,6 +204,18 @@ const methods = {
     sql.exec("UPDATE takeover SET until = 0 WHERE id = ?", id);
     sql.exec("UPDATE costs SET phone = ? WHERE call_id = ?", callbackCost(seconds, 0), `take:${id}`);
   },
+  // Requests to Google today, and when it last turned one down for being over a limit (usage.js).
+  google(sql, env, kind, over, now = Date.now()) {
+    const day = googleDay(now);
+    sql.exec("DELETE FROM google WHERE day < ?", day);
+    sql.exec(`INSERT INTO google VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO UPDATE SET used = used + excluded.used, over_at = coalesce(excluded.over_at, over_at)`, day, kind, over ? 0 : 1, over ? now : null);
+  },
+  googleUse(sql, env, now = Date.now()) {
+    const today = sql.exec("SELECT kind, used, over_at FROM google WHERE day = ?", googleDay(now)).toArray();
+    const limits = Object.fromEntries(sql.exec("SELECT name, value FROM settings WHERE name LIKE 'google %'").toArray().map((r) => [r.name, JSON.parse(r.value)]));
+    return Object.fromEntries(KINDS.map((k) => { const t = today.find((r) => r.kind === k); return [k, { used: t?.used ?? 0, overAt: t?.over_at ?? null, limit: limits[`google ${k}`] ?? null }]; }));
+  },
+  googleLimit(sql, env, kind, limit) { put(sql, `google ${kind}`, limit); },
   show(sql, env, now = Date.now()) {
     return { settings: settings(sql, env), costs: costs(sql, env, now), blocked: sql.exec("SELECT number, at FROM blocked ORDER BY at DESC, number").toArray() };
   },
@@ -229,6 +242,7 @@ export function runLine(sql, env, method, args) {
     CREATE TABLE IF NOT EXISTS callback (id TEXT PRIMARY KEY, number TEXT NOT NULL, business TEXT NOT NULL, name TEXT, at INTEGER NOT NULL, until INTEGER NOT NULL, connected INTEGER NOT NULL DEFAULT 0, seconds INTEGER);
     CREATE TABLE IF NOT EXISTS takeover (id TEXT PRIMARY KEY, call TEXT NOT NULL, at INTEGER NOT NULL, until INTEGER NOT NULL, moved INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS accepted (call_id TEXT PRIMARY KEY, month TEXT NOT NULL, day TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS google (day TEXT NOT NULL, kind TEXT NOT NULL, used INTEGER NOT NULL, over_at INTEGER, PRIMARY KEY (day, kind));
     CREATE TABLE IF NOT EXISTS blocked (number TEXT PRIMARY KEY, at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS costs (call_id TEXT PRIMARY KEY, month TEXT NOT NULL, day TEXT NOT NULL, started INTEGER NOT NULL DEFAULT 0, phone INTEGER NOT NULL DEFAULT 0, assistant INTEGER NOT NULL DEFAULT 0);
     CREATE INDEX IF NOT EXISTS costs_by_month ON costs (month);

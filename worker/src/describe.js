@@ -2,6 +2,7 @@
 // He reads the filled-in form, changes what's wrong and saves it with the rest of the draft.
 import { line, typedNumber } from "./line.js";
 import { validRules, ANSWERS, KINDS } from "./rules.js";
+import { countGoogle } from "./usage.js";
 import { textCost } from "./prices.js";
 import { TONES, TALK } from "./profile.js";
 
@@ -99,6 +100,7 @@ export async function askModel(env, text, shape, label) {
   const bytes = new TextEncoder().encode(text + JSON.stringify(shape)).length;
   const id = `rule:${crypto.randomUUID()}`, room = await line(env, "describe", id, textCost({ promptTokenCount: bytes, candidatesTokenCount: MOST_TOKENS }));
   if (room.why) return { why: room.why };
+  await countGoogle(env, "text");
   try {
     const base = env.GEMINI_TEXT_URL || "https://generativelanguage.googleapis.com/v1beta/models";
     const r = await fetch(`${base}/${env.TEXT_MODEL || TEXT_MODEL}:generateContent`, {
@@ -110,6 +112,7 @@ export async function askModel(env, text, shape, label) {
       }),
     });
     if (!r.ok) {
+      if (r.status === 429) await countGoogle(env, "text", true);
       await line(env, "spent", id, Date.now(), 0, 0); // a refused request isn't billed
       console.error(label, r.status);
       return { why: "failed" };

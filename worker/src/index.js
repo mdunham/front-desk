@@ -433,7 +433,7 @@ export class Call extends DurableObject {
   async connect(plain) {
     // The setup is read once, here, so a call keeps its version even if another is published meanwhile.
     const setup = plain ? { ...this.plan, voice: this.env.VOICE } : this.setup();
-    const r = await dialVoice(this.env);
+    const r = await dialVoice(this.env, this.ctx);
     const g = r.webSocket, chosen = await setup, plan = (this.plan = this.prior ? handedPlan(chosen) : chosen);
     g.accept(); // after the wait, so nothing the voice does is missed
     if (this.over) return g.close(1000, "done"); // the call ended while we were connecting
