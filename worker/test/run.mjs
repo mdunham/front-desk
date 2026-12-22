@@ -9,6 +9,7 @@ import { searchTests } from "./search.mjs";
 import { reminderTests } from "./reminders.mjs";
 import { lineTests } from "./line.mjs";
 import { callbackTests } from "./callback.mjs";
+import { setupTests, builtInCall } from "./setup.mjs";
 const TOKEN = "test-token", PORT = 8799, BASE = `http://127.0.0.1:${PORT}`, emails = [];
 let script = "ok", fails = 0, seen = {}, usage = null;
 const ok = (n, c, x = "") => { console.log(c ? "PASS" : "FAIL", n, c ? "" : x); if (!c) fails++; };
@@ -134,6 +135,7 @@ try {
   // This copy has no tables yet, as if the database were down.
   q = mk(); const t0 = Date.now(); v = await post("/voice", q, true, `http://127.0.0.1:${PORT + 1}`);
   ok("database down: the call still rings, at once", /<Dial/.test(v.text) && Date.now() - t0 < 1500, `${Date.now() - t0}ms ${v.text}`);
+  await builtInCall({ ok, post: (path, p) => post(path, p, true, `http://127.0.0.1:${PORT + 1}`), mk, seen: () => seen });
   migrate(DIR2); let late = [];
   for (let i = 0; i < 10 && !late.length; i++) { await wait(1500); late = rows(DIR2, `SELECT outcome FROM calls WHERE id = '${q.CallSid}'`); }
   ok("database back: the call is saved then", late[0]?.outcome === "missed", JSON.stringify(late));
@@ -167,6 +169,7 @@ try {
   await reminderTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), mail: (on) => (script = on ? "ok" : "nomail") });
   await lineTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), post, mk, call, usage: (u) => (usage = u) });
   await callbackTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), post, mk, placed, twilio: (s) => (twilio = s) });
+  await setupTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), post, mk, seen: () => seen });
 } catch (e) { fails++; console.log("FAIL crashed", e, log.slice(-2500)); }
 try { process.kill(-srv.pid); } catch {}
 console.log(fails ? `\n${fails} failed\n${log.slice(-1500)}` : "\nAll passed"); process.exit(fails ? 1 : 0);

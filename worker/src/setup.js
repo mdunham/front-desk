@@ -1,0 +1,107 @@
+// The assistant's setup in versions: one draft, one live, all past ones kept (docs/ASSISTANT.md).
+// A call reads the live one once, as it starts, and keeps it to the end.
+import { BUSINESS } from "./store.js";
+import { profile, greeting, instructions } from "./profile.js";
+
+// The parts of the setup a version holds. Owner, business name and the demo stay in code.
+const { greetingOpen, greetingClose, facts } = profile;
+export const builtIn = { greetingOpen, greetingClose, facts };
+
+const short = (v, most) => typeof v === "string" && !!v.trim() && v.length <= most;
+const FIELDS = {
+  greetingOpen: (v) => short(v, 300),
+  greetingClose: (v) => short(v, 300),
+  facts: (v) => Array.isArray(v) && v.length <= 60 && v.every((f) => f && short(f.title, 80) && short(f.text, 1000)) && JSON.stringify(v).length <= 12000,
+  // Both are optional. Empty means the Worker's own VOICE and PAUSE_MS.
+  voice: (v) => typeof v === "string" && /^[A-Za-z0-9_-]{1,60}$/.test(v),
+  pauseMs: (v) => Number.isInteger(v) && v >= 200 && v <= 2000,
+};
+
+// Only known fields with sensible values. Anything else, stored or sent, is dropped for the built-in one.
+const clean = (data) => Object.fromEntries(Object.entries(data || {}).filter(([k, v]) => Object.hasOwn(FIELDS, k) && FIELDS[k](v)));
+
+// The finished plan for one call. Caller rules (plan item 5.4) will use `number` and `now`.
+export function planFor(env, version, number, now = Date.now()) {
+  const p = { ...profile, ...clean(version?.data) };
+  return {
+    version: version?.id ?? null,
+    greeting: greeting(p),
+    instructions: instructions(p, number),
+    voice: p.voice || env.VOICE,
+    pauseMs: p.pauseMs || +env.PAUSE_MS || 500,
+  };
+}
+
+const read = (row) => row && { id: row.id, state: row.state, createdAt: row.created_at, publishedAt: row.published_at, data: JSON.parse(row.data) };
+const one = async (env, state) =>
+  read(await env.DB.prepare("SELECT * FROM versions WHERE business_id = ?1 AND state = ?2").bind(BUSINESS, state).first());
+
+// Never fails and never takes long: a database that's down or slow means the built-in setup.
+export async function livePlan(env, number, wait = 1500) {
+  let timer;
+  try {
+    const version = await Promise.race([one(env, "live"), new Promise((_, no) => (timer = setTimeout(() => no(new Error("too slow")), wait)))]);
+    return planFor(env, version, number);
+  } catch (e) {
+    console.error("setup", e.message);
+    return planFor(env, null, number);
+  } finally { clearTimeout(timer); }
+}
+
+const insert = (env, state, data, now, published = null) =>
+  env.DB.prepare("INSERT INTO versions (business_id, state, data, created_at, published_at) VALUES (?1, ?2, ?3, ?4, ?5)").bind(BUSINESS, state, data, now, published);
+// Moves one version to live, and the live one to past, together or not at all.
+const goLive = (env, id, from, now) => [
+  env.DB.prepare("UPDATE versions SET state = 'past' WHERE business_id = ?1 AND state = 'live' AND EXISTS (SELECT 1 FROM versions WHERE business_id = ?1 AND id = ?2 AND state = ?3)").bind(BUSINESS, id, from),
+  env.DB.prepare("UPDATE versions SET state = 'live', published_at = ?4 WHERE business_id = ?1 AND id = ?2 AND state = ?3").bind(BUSINESS, id, from, now),
+];
+
+async function show(env) {
+  const { results } = await env.DB.prepare("SELECT id, state, created_at, published_at FROM versions WHERE business_id = ?1 AND state = 'past' ORDER BY published_at DESC, id DESC LIMIT 100").bind(BUSINESS).all();
+  return { builtIn, draft: (await one(env, "draft")) || null, live: (await one(env, "live")) || null, past: results.map((r) => ({ id: r.id, createdAt: r.created_at, publishedAt: r.published_at })) };
+}
+
+// What the setup screens ask for. Only reached with a signed-in session.
+export async function setupApi(request, env, path) {
+  const method = request.method, old = path.match(/^\/api\/setup\/versions\/(\d{1,15})\/live$/), now = Date.now();
+  if (path === "/api/setup" && method === "GET") return [200, await show(env)];
+
+  if (path === "/api/setup/draft" && method === "PUT") {
+    if (+(request.headers.get("content-length") || 0) > 20000) return [413, { error: "Too long." }];
+    const body = await request.json().catch(() => null), data = clean(body?.data);
+    const bad = Object.keys(body?.data || {}).filter((k) => !Object.hasOwn(data, k));
+    if (!body?.data || bad.length) return [400, { error: `Check this and try again: ${bad.join(", ") || "nothing was sent"}.` }];
+    // `base` is the draft the page was showing, so an old tab can't save over newer work.
+    const draft = await one(env, "draft"), stale = [409, { error: "The draft changed somewhere else. Reload to see it." }];
+    if ((draft?.id ?? null) !== (body.base ?? null)) return stale;
+    // Each save is a new row, so its number says which draft the page has.
+    try {
+      await env.DB.batch([
+        env.DB.prepare("DELETE FROM versions WHERE business_id = ?1 AND state = 'draft' AND id = ?2").bind(BUSINESS, draft?.id ?? 0),
+        insert(env, "draft", JSON.stringify(data), now),
+      ]);
+    } catch (e) {
+      if (/UNIQUE/.test(e.message)) return stale; // two first saves at once
+      throw e;
+    }
+    return [200, await show(env)];
+  }
+
+  if (path === "/api/setup/publish" && method === "POST") {
+    const { draft } = (await request.json().catch(() => null)) || {};
+    const found = await one(env, "draft");
+    if (!found || found.id !== draft) return [409, { error: "That draft changed or was already published. Reload to see it." }];
+    // The first publish keeps the built-in setup as a past version, so there is something to go back to.
+    const done = await env.DB.batch([
+      env.DB.prepare("INSERT INTO versions (business_id, state, data, created_at, published_at) SELECT ?1, 'past', ?2, ?3, 0 WHERE NOT EXISTS (SELECT 1 FROM versions WHERE business_id = ?1 AND state <> 'draft')").bind(BUSINESS, JSON.stringify(builtIn), now),
+      ...goLive(env, found.id, "draft", now),
+    ]);
+    return done.at(-1).meta.changes ? [200, await show(env)] : [409, { error: "That draft changed or was already published. Reload to see it." }];
+  }
+
+  if (old && method === "POST") {
+    const [, moved] = await env.DB.batch(goLive(env, +old[1], "past", now));
+    return moved.meta.changes ? [200, await show(env)] : [409, { error: "That version isn't a past one. Reload to see it." }];
+  }
+  return null;
+}
