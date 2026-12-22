@@ -10,9 +10,11 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 - [ ] Upgrade Twilio (auto-recharge off) and buy one 620 number. Set "A call comes in" to POST `https://fd.consult-matt.com/voice`.
 - [ ] Then run the five calls in `docs/phase-1-test.md`.
 - [ ] Before phase 3: in Project settings, Environment, pick your `Default` environment (open internet), so Android can be built. Nothing else waits on this.
+- [ ] Pick a voice from the five samples (project files, `voice-samples`). Until then plan 5.2 uses `en-us-csagent-3`.
 
 ## Needs a real phone
 
+- [ ] Whether a collect-style call reaches a Twilio number at all (plan 5.9).
 - [ ] Everything. Nothing here has taken a real call yet.
 - [ ] Pressing 0 while the assistant talks rings Matthew.
 - [ ] A reminder email arriving at 3 PM from the uploaded Worker.
@@ -20,6 +22,7 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 
 ## Finished
 
+- Plan for the flexible assistant: phase 5 rewritten and moved ahead of Android, design in `docs/ASSISTANT.md` (Dec 21, 2026)
 - 2.5: search across names, numbers, messages, transcripts and notes (`worker/src/search.js`, `worker/migrations/0003_search.sql`). Numbers read out as words are found by their digits. Texts are a new source in the same index. Tested with made-up calls in `npm test` and a local browser (Dec 22, 2026)
 - 2.4: transcript screen, Done and Reopen per request, and "Remind me at 3" (an email to Matthew at 3 PM Central, `worker/src/reminders.js`). The every-minute cron sends them. Tested with made-up calls in `npm test` and a local browser (Dec 21, 2026)
 - 2.3: the web inbox (All, Needs you, Missed, one conversation per number) in `worker/src/inbox.js` and `page.html`. Look: "Direction" in `docs/DESIGN.md` (Matthew asked for a modern, utilitarian AI product he could sell; ask Codex for design feedback on screens). Tested with made-up calls in a local browser (Dec 21, 2026)

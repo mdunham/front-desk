@@ -2,7 +2,9 @@
 
 Goal: when someone calls Consult Matt, Matthew can answer from his phone or browser, or let the assistant take it, and every call leaves an accurate message he can act on.
 
-Do the phases in order. If the next item waits on Matthew, skip to the next one marked **[free]**, which needs nothing from him. Items marked **[hard]** deserve the strongest model.
+**Order: 1, 2, 5, 3, 4, 6, 7.** Phase 5 moved ahead of the Android app on Dec 21, 2026, because Matthew called it the big trick. To undo that, change this line back to 1 through 7. Nothing in phases 3 and 4 depends on it.
+
+If the next item waits on Matthew, skip to the next one marked **[free]**, which needs nothing from him. Items marked **[hard]** deserve the strongest model.
 
 ## Decisions already made
 
@@ -19,6 +21,8 @@ Do the phases in order. If the next item waits on Matthew, skip to the next one 
 | Transcripts kept | One year, changeable. Deleting a call deletes it from search too. No call audio is kept, except voicemails. |
 | Texting | Only Matthew sends texts. The assistant never does. |
 | Spending limit | Twilio is prepaid with auto-recharge off. Google has a monthly cap. The app adds a daily call limit, a call length limit and a running estimate. |
+| How the assistant is set up | Saved versions with a default, caller rules and topics. The first matching rule wins. `docs/ASSISTANT.md`. |
+| Accepting collect calls | Only exact numbers Matthew listed, with daily and monthly limits. The server presses the key, never the assistant. |
 | More customers later | Give every table a `business_id`. Build nothing else for it yet. |
 
 ## Phase 1: one real call
@@ -83,19 +87,30 @@ Done when both ring together, he answers on either one, and the other stops with
 - 4.2 Call screens: ringing, connecting, on a call, and "After your call" with his note.
 - 4.3 Phone check, with a test ring.
 - 4.4 Browser ringing, after he clicks to turn it on. Only one tab rings.
-- 4.5 Who answers: three choices, work hours, favorites, ring time.
+- 4.5 Who answers: three choices, work hours, favorites, ring time. This is the default, and a caller rule (5.4) can override it.
 - 4.6 **[free]** Poor-signal states: last updated time, saved drafts, "answered on your laptop".
 
 ## Phase 5: teach the assistant
 
-Done when Matthew can fix a wrong answer from his phone, test it, and publish it, and a call already in progress keeps the old version.
+Read `docs/ASSISTANT.md` first. It has the design and the limits no setting can change.
 
-- 5.1 **[free]** Move the profile file into saved versions: one draft, one live, all past ones kept.
-- 5.2 **[free]** Edit what it knows, what it asks, rules and personality.
-- 5.3 **[free]** Fix an answer from a transcript line. It changes one fact, and warns if two facts disagree.
-- 5.4 **[free]** Test by typing. The original question and two variations run by themselves.
-- 5.5 Test by talking.
-- 5.6 **[free]** Publish, and go back to an earlier version.
+Done when, from the browser, Matthew can change the voice, make a rule for one number, see calls tagged by topic, fix a wrong answer, test it and publish it, and a call already in progress keeps the old version.
+
+- 5.1 **[hard] [free]** Saved versions: one draft, one live, all past ones kept. Start from `profile.js`, which stays as the fallback. One function turns a version, a number and a time into the plan for a call. Publish, and go back to an earlier version. Each call records the version it used. Test: the database is down, and the call still gets the built-in greeting.
+- 5.2 **[free]** Voice and personality screen: pick a voice by listening, greeting, how much it says, tone, pauses. Save draft and Publish. A voice Google refuses falls back to the built-in one during the call.
+- 5.3 **[free]** What it knows, what it asks and his own instructions. Answers to his questions show on the message card and in the email.
+- 5.4 **[hard] [free]** Caller rules on the server: who, when, what changes, first match wins. Each call records its rule. Test: withheld numbers, two rules that both match, hours across midnight and a clock change, and that pressing 0 works under every rule.
+- 5.5 **[free]** Caller rules screen: add, reorder, turn off, and "Try a number", which shows the rule that would apply and why. "Make a rule for this caller" from an inbox conversation.
+- 5.6 **[free]** Describe a rule in plain words. A text model fills in the same form as a draft, and Matthew checks and saves it. It can't set up accepting collect calls.
+- 5.7 **[free]** Topics: his list, tagged by the assistant during the call, corrected by him afterwards.
+- 5.8 **[free]** Filter the inbox by topic, and find topics in search.
+- 5.9 **[hard] [free]** Accept a collect-style call by pressing a key, only for numbers he listed and within his limits. Unlisted ones are never accepted. Teach the pretend Twilio to play a recording and receive the key. Test: a caller asking for a key press gets none, two calls at once can't pass the limit, and a goodbye or interruption can't press twice.
+- 5.10 **[free]** Fix an answer from a transcript line. It changes one fact, and warns if two facts disagree.
+- 5.11 **[free]** Test by typing, as any number, against the draft. The original question and two variations run by themselves. Say on the screen that the live voice may word things differently.
+- 5.12 **[free]** Test the draft by talking, in the browser. Drafts never answer the real line.
+- 5.13 The same screens in the Android app. Needs 4.1. Both apps use the same server requests, so the rules stay in one place.
+
+**Matthew's part:** pick a voice from the samples. For collect calls: a prepaid account with the calling service, automatic refill off, then one real call to see if it reaches the number at all.
 
 ## Phase 6: texting
 
