@@ -57,7 +57,7 @@ export async function webCallTests({ BASE, ok, emails, sql, seen, script }) {
   // A whole call: it greets, takes a message and says goodbye.
   let before = await costs(), mail = emails.length;
   r = await press("/web/call", someone());
-  ok("web call: the assistant takes it", r.status === 200 && r.minutes === 5 && !r.why, x(r));
+  ok("web call: the assistant takes it", r.status === 200 && !r.why, x(r));
   let t = await talk(r);
   await wait(400);
   ok("web call: the voice reaches the browser at 24 kHz, and hears it at 16", t.bytes === 96000 && seen().audio >= 5 && seen().mime === "audio/pcm;rate=16000", `${t.bytes} ${seen().audio}`);
@@ -98,25 +98,94 @@ export async function webCallTests({ BASE, ok, emails, sql, seen, script }) {
   r = await press("/web/call", someone()); t = r.key && !r.why ? await talk(r) : t;
   ok("web call: the voice can't be reached, and the page is told", r.why === "trouble" || ended(t)?.how === "failed", x([r, t.said]));
 
+  // Matthew's open screens ring first, and one of them gets the call (webring.js).
+  const socket = (path, { cookie = Object.entries(jar).map((c) => c.join("=")).join("; "), origin = BASE } = {}) => new Promise((done) => {
+    const w = new WebSocket(BASE.replace("http", "ws") + path, { headers: { origin, cookie } }), s = { w, said: [], bytes: 0 };
+    w.on("unexpected-response", (q, r) => { s.status = r.statusCode; q.destroy(); done(s); });
+    w.on("error", () => {}); w.on("open", () => done(s)); w.on("close", (code) => (s.closed = code));
+    w.on("message", (d, binary) => (binary ? (s.bytes += d.length) : s.said.push(d.toString() === "pong" ? { event: "pong" } : JSON.parse(d))));
+  });
+  const heard = async (s, f, ms = 8000) => { for (let i = 0; i < ms / 50; i++, await wait(50)) { const m = s.said.find(f); if (m) return m; } };
+  const last = (s) => s.said.at(-1), call = async (frames) => { const way = await press("/web/call", someone()), v = await talk(way, { hold: true, frames }); return { way, v }; };
+  script("hold");
+  ok("web ring: a screen has to be signed in, and on this site", (await socket("/api/screen", { cookie: "" })).status === 401 && (await socket("/api/screen", { origin: "https://example.com" })).status === 403);
+  const s1 = await socket("/api/screen"), s2 = await socket("/api/screen");
+  s1.w.send("ping"); ok("web ring: a waiting screen says hello", !!(await heard(s1, (m) => m.event === "pong")));
+  was = seen(); before = await costs();
+  let { way, v } = await call(), rung = await heard(s1, (m) => m.id === way.id);
+  ok("web ring: every open screen rings, with nothing about the visitor, and no assistant starts", rung?.event === "ring" && rung.next === "assistant" && (await heard(s2, (m) => m.id === way.id)) && !x(rung).includes("web:") && v.said[0]?.event === "ringing" && seen() === was, x([rung, v.said]));
+  ok("web ring: no message can be left while it rings", (await press("/web/message", from(1), { ...note, id: way.id, key: way.key })).status === 409);
+  const answer = (id, round, how) => socket(`/api/calls/${id}/talk?round=${round}`, how);
+  ok("web ring: answering takes a sign-in, on this site", (await answer(way.id, rung.round, { cookie: "" })).status === 401 && (await answer(way.id, rung.round, { origin: "https://example.com" })).status === 403);
+  let [o1, o2] = await Promise.all([answer(way.id, rung.round), answer(way.id, rung.round)]); await wait(400);
+  let won = o1.said[0]?.event === "joined" ? o1 : o2, lost = won === o1 ? o2 : o1;
+  ok("web ring: two taps at once, one winner, and the other is told", won.said[0]?.event === "joined" && lost.said[0]?.event === "ended" && /another device/.test(lost.said[0].why) && last(s2)?.event === "stop", x([o1.said, o2.said, s2.said]));
+  won.w.send(Buffer.alloc(1280)); await wait(300);
+  ok("web ring: they hear each other", v.bytes === 1280 && won.bytes > 1280 && v.said.some((m) => m.event === "owner"), x([v.bytes, won.bytes, v.said]));
+  ok("web ring: a tap that comes late is told", /another device/.test((await answer(way.id, rung.round).then(async (s) => (await wait(200), s))).said[0]?.why));
+  won.w.send(x({ event: "hangup" })); await wait(500);
+  c = await until(`SELECT * FROM calls WHERE id = '${way.id}'`, (c) => c?.ended_at);
+  after = await costs();
+  ok("web ring: when he hangs up the visitor is told, and it's saved as his, at no cost", ended(v)?.how === "owner" && c?.outcome === "owner" && c.owner_seconds >= 0 && after.total === before.total && after.today === before.today && seen() === was, x([v.said, c]));
+
+  ({ way, v } = await call()); rung = await heard(s1, (m) => m.id === way.id);
+  won = await answer(way.id, rung.round); await wait(200); v.w.close(); await wait(500);
+  ok("web ring: when the visitor hangs up he is told", won.said.at(-1)?.event === "ended" && won.said.at(-1).how === "done", x(won.said));
+  ({ way, v } = await call()); rung = await heard(s1, (m) => m.id === way.id);
+  won = await answer(way.id, rung.round); await wait(200); won.w.terminate(); await wait(600);
+  ok("web ring: if his connection drops, the visitor can leave a message", ended(v)?.how === "failed" && (await press("/web/message", from(visitors), { ...note, id: way.id, key: way.key })).sent, x(v.said));
+  ({ way, v } = await call()); rung = await heard(s1, (m) => m.id === way.id); v.w.close(); await wait(500);
+  won = await answer(way.id, rung.round); await wait(200);
+  ok("web ring: the visitor leaves while it rings: it stops, and a late tap gets nothing", last(s1)?.event === "stop" && won.said[0]?.event === "ended" && seen() === was, x([s1.said.at(-1), won.said]));
+
+  // He passes it on, or doesn't answer.
+  ({ way, v } = await call(60)); rung = await heard(s1, (m) => m.id === way.id);
+  const passed = await go("POST", `/api/calls/${way.id}/ring`, { action: "assistant", round: rung.round }); await wait(1500);
+  ok("web ring: he lets the assistant answer", passed.status === 200 && v.said.some((m) => m.event === "assistant") && v.bytes > 0 && seen() !== was && /assistant/.test(last(s2).why), x([passed, v.said, v.bytes]));
+  won = await answer(way.id, rung.round); await wait(200);
+  ok("web ring: then a late tap can't take it", /assistant has it/.test(won.said[0]?.why), x(won.said));
+  ok("web call: a page that goes silent is let go", (await heard(v, (m) => m.event === "ended", 20e3))?.how === "done", x(v.said));
+  await set("ringSeconds", 12);
+  script("ok"); r = await press("/web/call", someone()); t = await talk(r); await wait(400);
+  c = await until(`SELECT * FROM calls WHERE id = '${r.id}'`, (c) => c?.ended_at);
+  ok("web ring: nobody answers, so the assistant does, for a whole call", t.said[0]?.event === "ringing" && ended(t)?.how === "done" && ended(t).wrote && c?.outcome === "assistant", x([t.said.filter((m) => m.event !== "words"), c]));
+
+  // Asking for Matthew.
+  script("transfer"); await set("answer", "assistant");
+  ({ way, v } = await call()); rung = await heard(s1, (m) => m.id === way.id, 12e3);
+  won = await answer(way.id, rung?.round); await wait(400);
+  c = await until(`SELECT * FROM calls WHERE id = '${way.id}'`, (c) => c?.outcome === "owner");
+  ok("web ring: asking the assistant for Matthew rings his screens, and he can take it", rung?.next === "voicemail" && won.said[0]?.event === "joined" && c?.outcome === "owner" && c.ended_at === null, x([rung, won.said, c]));
+  won.w.send(x({ event: "hangup" })); await wait(400);
+  await set("answer", "only"); was = seen();
+  ({ way, v } = await call()); rung = await heard(s1, (m) => m.id === way.id);
+  await go("POST", `/api/calls/${way.id}/ring`, { action: "assistant", round: rung.round }); await wait(500);
+  ok("web ring: \"only ring me\" rings, then offers the message form, with no assistant", rung?.next === "voicemail" && ended(v)?.how === "missed" && seen() === was, x([rung, v.said]));
+  await set("answer", "ring");
+
+  // A device that signs out stops hearing about calls.
+  const mine = (await go("GET", "/api/devices")).devices.find((d) => d.thisOne).id;
+  sql("DELETE FROM sign_in_codes"); await go("POST", "/api/code"); await go("POST", "/api/session", { code: emails.at(-1).text.match(/^(\d{4} \d{4})\n/)[1] });
+  const s3 = await socket("/api/screen"); await go("DELETE", `/api/devices/${mine}`); await wait(300);
+  ok("web ring: signing a device out closes its screens, and no others", last(s1)?.event === "signedOut" && last(s2)?.event === "signedOut" && !s3.said.length, x([last(s1), last(s2), s3.said]));
+  for (const s of [s1, s2, s3]) s.w.close(); await wait(300);
+
   // Limits.
   script("hold");
-  const one = await press("/web/call", someone()), a = await talk(one, { hold: true }), b = await talk(await press("/web/call", someone()), { hold: true });
+  const their = someone(), one = await press("/web/call", their), a = await talk(one, { hold: true }), b = await talk(await press("/web/call", someone()), { hold: true });
   was = seen(); r = await press("/web/call", someone());
   ok("web call: a message while the call is going has to wait", (await press("/web/message", from(1), { ...note, id: one.id, key: one.key })).status === 409);
   ok("web call: two at once, and a third can leave a message", r.why === "busy" && r.key && seen() === was, x(r));
   a.w.close(); b.w.close(); await wait(600);
   r = await press("/web/call", someone()); t = await talk(r, { big: 15000 });
   ok("web call: hanging up makes room, and sound faster than talking ends it", !r.why && ended(t) && !t.hung, x([r, t.said]));
-  r = await press("/web/call", someone()); t = await talk(r, { frames: 3 });
-  ok("web call: a page that goes silent is let go", ended(t)?.how === "done" && !t.hung, x(t.said));
 
   const visitor = sql(`SELECT from_number AS n FROM calls WHERE id = '${one.id}'`)[0].n;
   await go("PUT", "/api/line/blocked", { number: visitor });
-  const their = from(visitors - 5); let blocked = null;
-  for (let i = 1; i <= visitors && !blocked; i++) { const p = await press("/web/call", from(i)); if (sql(`SELECT from_number AS n FROM calls WHERE id = '${p.id}'`)[0]?.n === visitor) blocked = { ...p, ip: from(i) }; else if (!p.why) await talk(p, { frames: 0, hold: true }).then((q) => q.w.close()); }
+  const blocked = await press("/web/call", their);
   mail = emails.length;
-  ok("web call: a blocked visitor gets no assistant", blocked?.why === "away", x([blocked, their]));
-  await press("/web/message", blocked.ip, { ...note, id: blocked.id, key: blocked.key });
+  ok("web call: a blocked visitor gets no assistant", blocked.why === "away", x(blocked));
+  await press("/web/message", their, { ...note, id: blocked.id, key: blocked.key });
   c = await until(`SELECT done_at FROM messages WHERE call_id = '${blocked.id}'`, (m) => m);
   ok("web call: a blocked visitor's message is kept, quietly", c?.done_at && emails.length === mail, x(c));
   await go("DELETE", "/api/line/blocked", { number: visitor });

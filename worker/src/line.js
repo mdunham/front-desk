@@ -104,7 +104,7 @@ const methods = {
     sql.exec("INSERT INTO web (id, visitor, day) VALUES (?, ?, ?)", id, from, day);
     if (isBlocked(sql, from)) return { why: "blocked" };
     if (s.off || !s.web) return { why: "off" };
-    return { route: route(s, null, now) };
+    return { route: route(s, null, now), ringSeconds: s.ringSeconds };
   },
   // Assistant time for a website call: its own limits, then the ones every call has.
   webClaim(sql, env, id, from, now = Date.now()) {

@@ -4,6 +4,7 @@ import callPage from "./call.html";
 import { BUSINESS } from "./store.js";
 import { inbox, conversation, transcript, CONVERSATION, CALL_BACK, SEND_TEXT } from "./inbox.js";
 import { search } from "./search.js";
+import { screenRequest, closeScreens } from "./webring.js";
 import { lineApi, downloadPart, line } from "./line.js";
 import { usageApi } from "./usage.js";
 import { setupApi, voiceSample } from "./setup.js";
@@ -136,6 +137,14 @@ async function signedInApi(request, env, path, me) {
   // page's own Origin is checked here.
   if (path === "/api/setup/talk" && request.method === "GET" && request.headers.get("upgrade") === "websocket")
     return request.headers.get("origin") === new URL(request.url).origin ? talkRequest(env, request) : reply(403, { error: "Not allowed." });
+  // The same goes for a screen waiting for website calls, and for answering one (webring.js).
+  const answering = path.match(/^\/api\/calls\/(CA[0-9a-f]{32})\/talk$/);
+  if ((path === "/api/screen" || answering) && request.method === "GET" && request.headers.get("upgrade") === "websocket") {
+    const { origin, searchParams } = new URL(request.url);
+    if (request.headers.get("origin") !== origin) return reply(403, { error: "Not allowed." });
+    if (!answering) return screenRequest(env, request, me.id);
+    return env.CALL.get(env.CALL.idFromName(answering[1])).fetch(new Request(`${origin}${path}?by=screen:${me.id}&round=${+searchParams.get("round") || 0}`, request));
+  }
   if (path === "/api/setup" || path.startsWith("/api/setup/")) {
     const done = await setupApi(request, env, path);
     if (done) return reply(...done);
@@ -209,10 +218,12 @@ async function signedInApi(request, env, path, me) {
       env.DB.prepare("DELETE FROM sessions WHERE business_id = ?1").bind(BUSINESS),
       env.DB.prepare("UPDATE sign_in_codes SET used_at = ?2 WHERE business_id = ?1 AND used_at IS NULL").bind(BUSINESS, Date.now()),
     ]);
+    await closeScreens(env);
     return reply(200, { signedOut: true }, [cookie("session", "", 0)]);
   }
   if (one && request.method === "DELETE") {
     await env.DB.prepare("DELETE FROM sessions WHERE business_id = ?1 AND id = ?2").bind(BUSINESS, +one[1]).run();
+    await closeScreens(env, +one[1]);
     return reply(200, { signedOut: true }, +one[1] === me.id ? [cookie("session", "", 0)] : []);
   }
   return reply(404, { error: "Not found." });

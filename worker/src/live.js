@@ -21,10 +21,11 @@ export async function liveCalls(env, now = Date.now()) {
   return calls.filter(Boolean);
 }
 
-// The calls Matthew is on, which he can hand to the assistant.
+// The calls Matthew is on, which he can hand to the assistant. A website call can't be handed over, and the
+// screen he answered it on shows it.
 export async function ownerCalls(env, now = Date.now()) {
   const { results } = await env.DB.prepare(`SELECT id, from_number AS "from", (SELECT name FROM people WHERE id = calls.person_id) AS name, started_at
-    FROM calls WHERE business_id = ?1 AND started_at > ?2 AND outcome = 'owner' AND NOT outgoing AND ended_at IS NULL ORDER BY started_at DESC, id LIMIT 5`)
+    FROM calls WHERE business_id = ?1 AND started_at > ?2 AND outcome = 'owner' AND NOT outgoing AND from_number NOT LIKE 'web:%' AND ended_at IS NULL ORDER BY started_at DESC, id LIMIT 5`)
     .bind(BUSINESS, now - 4 * 3600e3).all(); // Twilio ends any call at four hours
   return results.map(({ started_at, ...c }) => ({ ...c, seconds: Math.round((now - started_at) / 1000) }));
 }
