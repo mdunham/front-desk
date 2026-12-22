@@ -192,7 +192,7 @@ export async function lineApi(request, env, path) {
 
 // Everything kept about callers, one table and 1,000 rows at a time. The page puts the file together, because
 // the free plan limits how much one request can do.
-const TABLES = ["people", "calls", "messages", "transcript_lines", "reminders", "usage"];
+const TABLES = ["people", "calls", "messages", "transcript_lines", "reminders", "usage", "topics", "call_topics"];
 export async function downloadPart(env, table, after) {
   if (!TABLES.includes(table)) return null;
   const { results } = await env.DB.prepare(`SELECT rowid AS part_row, * FROM ${table} WHERE business_id = ?1 AND rowid > ?2 ORDER BY rowid LIMIT 1000`).bind(BUSINESS, after).all();

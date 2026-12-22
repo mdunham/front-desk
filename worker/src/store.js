@@ -22,6 +22,8 @@ export async function writeCall(env, rec) {
   const lines = (rec.lines || []).map((l, n) => ({ n, who: l.who, text: l.text.trim(), at: l.at }));
   const usage = Object.entries({ assistant_seconds: rec.paidSeconds, owner_seconds: rec.ownerSeconds, voicemail_seconds: rec.voicemail?.seconds })
     .filter(([, amount]) => amount > 0).map(([kind, amount]) => ({ kind, amount }));
+  // What a caller rule tags it with, and what the assistant picked.
+  const topics = [...(rec.ruleTopic ? [{ id: rec.ruleTopic, by: "rule" }] : []), ...(rec.topics || []).map((id) => ({ id, by: "assistant" }))];
   // Numbers read out as words are kept as digits too, so search finds them.
   const numbers = [
     ...lines.map((l) => ({ source: "line", ref: `${rec.id}:${l.n}`, body: l.text, digits: digitsSaid(l.text) })),
@@ -40,6 +42,10 @@ export async function writeCall(env, rec) {
       WHERE excluded.updated_at >= calls.updated_at`)
       .bind(rec.id, BUSINESS, person, rec.from || "unknown", rec.to || "", start, rec.endedAt ?? null, rec.outcome || "missed",
         rec.assistantEnded ?? null, rec.assistantSeconds ?? null, rec.ownerSeconds ?? null, rec.updatedAt, rec.blocked ? 1 : 0, rec.version ?? null, rec.rule ?? null, rec.verified ? 1 : 0),
+    // Not once Matthew has changed this call's tags.
+    ...(topics.length ? [db.prepare(`INSERT INTO call_topics (business_id, call_id, topic_id, set_by, at)
+      SELECT ?1, ?2, t.id, j.value->>'by', ?4 FROM json_each(?3) AS j JOIN topics t ON t.id = j.value->>'id' AND t.business_id = ?1
+      WHERE (SELECT topics_fixed FROM calls WHERE business_id = ?1 AND id = ?2) = 0 ON CONFLICT DO NOTHING`).bind(BUSINESS, rec.id, JSON.stringify(topics), start)] : []),
     // Lists go in as one statement each, because the free plan limits queries per request.
     ...(messages.length ? [db.prepare(`INSERT INTO messages (id, business_id, call_id, kind, name, callback, company, reason, best_time, urgent, recording_url, seconds, created_at, done_at, answers)
       SELECT value->>'id', ?1, ?2, value->>'kind', value->>'name', value->>'callback', value->>'company', value->>'reason', value->>'best_time',

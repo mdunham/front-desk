@@ -3,7 +3,7 @@
 Keep this under 60 lines. Replace old lines instead of adding to them.
 
 **Phase:** 2, the inbox on the web (phase 1 waits on 1.4, which needs Matthew)
-**Next item:** 5.7, topics. 2.7 waits on Matthew
+**Next item:** 5.8, filter the inbox by topic and find topics in search. 2.7 waits on Matthew
 
 ## Waiting on Matthew
 
@@ -24,6 +24,7 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 
 ## Finished
 
+- 5.7: topics. A Topics tab (name, how to recognize it, and facts and questions that go with the draft), `set_topic` on calls, a "Tag the call with" choice on caller rules, and tags he can add or remove on any call (`worker/src/topics.js`, `migrations/0009_topics.sql`). Tested with pretend calls in `npm test` and a local browser. Whether the real voice tags well is unproven (Dec 22, 2026)
 - 5.6: "Describe a rule" on the Caller rules tab. A text model (`TEXT_MODEL`) fills in the rule form; nothing is saved until Matthew saves the draft. Phone numbers are never sent to the model. 20 a day, counted in the monthly estimate (`worker/src/describe.js`). Tested with a pretend model in `npm test` and a local browser (Dec 22, 2026)
 - 5.5: Caller rules tab on the Assistant screen: add, reorder, turn off, groups, "Try a number" (`explain` in `worker/src/rules.js`), "Make a rule for this caller" on a conversation, and "Number verified" on the transcript (`migrations/0008_verified.sql`). Rules are saved and published with the rest of the draft. Tested with pretend calls in `npm test` and a local browser (Dec 22, 2026)
 - 5.4: caller rules on the server (`worker/src/rules.js`, saved in each version under `rules` and `groups`). The rule is picked when the call arrives and kept for the call; it shows on the transcript screen (`migrations/0007_rules.sql`). Topic tags wait for 5.7, key-press accepting for 5.9. Tested with pretend calls in `npm test` (Dec 22, 2026)
@@ -45,7 +46,7 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 - Address: https://fd.consult-matt.com (Twilio webhook: POST `/voice`). It answers from outside; live audio through it is unproven. Fallback: https://frontdesk.md-inventory.workers.dev.
 - DNS stays at Hostinger. `fd` points at the Pages project `frontdesk-door`, whose only code is `worker/door/_worker.js`.
 - The Worker there runs `main` at 05a3b04 (5.1 and the off switch, migration 0005 applied; checked by hash, Dec 22). 5.2 is not uploaded yet. Uploads are manual until plan 2.7. Not yet proven there: a call saving to the live database, or a real call back.
-- The next upload needs: first apply `worker/migrations/0006_answers.sql`, then `0007_rules.sql`, then `0008_verified.sql`, to the database (the new code can't save calls or messages without them), then every file in `worker/src` (`rules.js` and `describe.js` are new) with the `TEXT_MODEL` setting. No new secrets or Durable Object class. Voice samples aren't uploaded: the Worker reads them from `main` on GitHub, so they stop playing if the repository is made private.
+- The next upload needs: first apply `worker/migrations/0006_answers.sql`, then `0007_rules.sql`, then `0008_verified.sql`, then `0009_topics.sql`, to the database (the new code can't save calls or messages without them), then every file in `worker/src` (`rules.js`, `describe.js` and `topics.js` are new) with the `TEXT_MODEL` setting. No new secrets or Durable Object class. Voice samples aren't uploaded: the Worker reads them from `main` on GitHub, so they stop playing if the repository is made private.
 
 ## Learned the hard way
 
