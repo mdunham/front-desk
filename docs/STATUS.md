@@ -45,12 +45,9 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 - The Worker there runs `main` at 5cbf27b (search included), and the every-minute schedule runs cleanly. Matthew signed in with a real emailed code (Dec 21). Uploads are manual until plan 2.7. Not yet proven there: a call saving to the live database.
 - The next upload needs, in this order: first apply `worker/migrations/0004_blocked.sql` to the database (without it, new code can't save calls or show the inbox), then every file in `worker/src`, including the new `line.js` and `prices.js`, plus the plain settings `MONTHLY_LIMIT` = `20` (new) and `VOICE` = `en-us-varo` (changed). No new Durable Object class. Call back adds no migration, but needs the new `callback.js` and the three Twilio secrets above.
 
-## Open problem
-
-- GitHub Actions is dropped (account locked over billing). Run `npm test` yourself before merging.
-
 ## Learned the hard way
 
+- GitHub Actions is dropped (account locked over billing). Run `npm test` yourself before merging.
 - Settings, blocked numbers and running costs live in one Durable Object named `line:consult-matt`, so uploads don't undo them. Values in `wrangler.jsonc` are only where they start.
 - Each assistant call sets aside the most it could cost, then swaps in the real estimate when it ends. The assistant pauses when there isn't room for one more. If the settings can't be read, no paid time starts.
 - At a limit, Matthew's cell rings once, then voicemail. Blocked callers go straight to voicemail (a caller always reaches something), with no ring, email or open request. Hidden numbers can't be told apart, so one setting covers them all.
