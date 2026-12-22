@@ -77,9 +77,11 @@ article .tags { margin-top: 12px }
 .actions button, .actions a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; font-size: 15px }
 .actions a { padding: 0 4px; color: inherit; font-weight: 600; text-underline-offset: 3px }
 .actions span { font-size: 14px; font-weight: 600 }
-#calls .line { margin-top: 14px }
+.actions.status { flex-wrap: nowrap; justify-content: space-between; padding-top: 8px; border-top: 1px solid var(--line) }
+.actions button.link { padding: 0 4px; border: 0; background: none; color: var(--muted); text-decoration: underline; text-underline-offset: 3px }
+#calls .line { margin-top: 22px }
 .line .label { display: block }
-.line p { margin: 2px 0 0; font-size: 17px; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere }
+.line p { margin: 0; font-size: 17px; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere }
 #up { display: inline-flex; min-height: 44px; align-items: center; font-weight: 600; color: inherit }
 @media (max-width: 760px) {
   header { padding: 0 12px; gap: 8px } header .name { display: none } header nav { margin-left: 0 }
@@ -89,6 +91,7 @@ article .tags { margin-top: 12px }
   #inbox.first #back { display: none }
   #back { display: inline-flex; min-height: 44px; align-items: center; font-weight: 600; color: inherit }
 }
+@media (min-width: 761px) { #calls .line { display: grid; grid-template-columns: 88px 1fr; gap: 12px; align-items: baseline } }
 #error { color: var(--missed); font-weight: 600; margin: 20px 0 0 }
 main.wide #error { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); margin: 0; padding: 10px 16px; border: 1px solid var(--line); border-radius: 12px; background: #fff }
 [hidden] { display: none !important }
@@ -213,14 +216,14 @@ const act = (method, path, body) => busy(async () => {
 const button = (textContent, onclick, className = "plain") => make("button", { type: "button", className, textContent, onclick });
 // Reminders are at 3 PM Central, wherever the browser is.
 const central = (t) => new Date(t).toLocaleDateString("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric" });
-const threeOn = (t) => (central(t) === central(Date.now()) ? "today at 3" : central(t) === central(Date.now() + 86400e3) ? "tomorrow at 3" : `${central(t)} at 3`);
+const threeOn = (t) => `${central(t) === central(Date.now()) ? "today" : central(t) === central(Date.now() + 86400e3) ? "tomorrow" : central(t)} at 3 PM Central`;
 function reminder(call, next) {
   const path = `/api/calls/${call.id}/reminder`;
-  if (call.remindAt) return [make("span", { textContent: `Email reminder ${threeOn(call.remindAt)}` }), button("Cancel reminder", () => act("DELETE", path))];
-  return [button(`Remind me ${threeOn(next).replace("today ", "")}`, () => act("PUT", path, { at: next }))];
+  if (call.remindAt) return make("div", { className: "actions status" }, make("span", { textContent: `Reminder email ${threeOn(call.remindAt)}` }), button("Cancel", () => act("DELETE", path), "link"));
+  return button(`Email me ${threeOn(next)}`, () => act("PUT", path, { at: next }));
 }
-// "link" is where the transcript is, when the card isn't already on it.
-function card(call, next, dated, link) {
+// "head" is what the page heading already says. "link" is where the transcript is, when the card isn't already on it.
+function card(call, next, head, { dated, link, tagged } = {}) {
   const took = call.messages.some((m) => m.kind === "message");
   const voicemail = call.messages.find((m) => m.kind === "voicemail");
   const [text, color] = label(call, took, voicemail?.seconds);
@@ -234,34 +237,36 @@ function card(call, next, dated, link) {
     const done = !alone && make("div", { className: "actions" }, ...finish(m));
     if (m.kind === "voicemail") return [make("p", { textContent: "Listen in the Twilio console." }), done].filter(Boolean);
     const facts = [["Call back", m.callback], ["Best time", m.bestTime]].filter(([, v]) => v);
-    const who = [m.name, m.company].filter(Boolean).join(", "); // kept per call, since a number can have several callers
+    // Kept per call, since a number can have several callers. Left out when the heading already says it.
+    const who = [m.name !== head.name && m.name, m.company !== head.company && m.company].filter(Boolean).join(", ");
     return [make("p", { className: "reason", textContent: m.reason || "No reason given" }),
       facts.length && make("dl", {}, ...facts.flatMap(([k, v]) => [make("dt", { textContent: k }), make("dd", { textContent: v })])),
       who && make("div", { className: "quiet who", textContent: who }), done].filter(Boolean);
   });
   const open = call.messages.some((m) => !m.done);
-  const tags = [call.messages.some((m) => m.urgent && !m.done) && tag("Urgent", "urgent"), open && tag("Needs you")].filter(Boolean);
-  const more = [...(alone ? finish(call.messages[0]) : []), ...(open ? reminder(call, next) : []), call.transcript && link && make("a", { href: link, textContent: "Transcript" })].filter(Boolean);
+  const tags = [call.messages.some((m) => m.urgent && !m.done) && tag("Urgent", "urgent"), open && tagged && tag("Needs you")].filter(Boolean);
+  const remind = open && reminder(call, next), waiting = remind && call.remindAt;
+  const more = [...(alone ? finish(call.messages[0]) : []), !waiting && remind, call.transcript && link && make("a", { href: link, textContent: "Transcript" })].filter(Boolean);
   return make("article", { className: color === "blue" ? "blue" : "" },
     make("div", { className: "head" },
       make("div", { className: `label ${color}` }, color === "blue" && make("span", { className: "mark", ariaHidden: "true" }), text),
       make("time", { className: "quiet", textContent: dated ? `${day(call.at)}, ${clock(call.at)}` : clock(call.at) })),
-    ...lines, tags.length && make("div", { className: "tags" }, ...tags), more.length && make("div", { className: "actions" }, ...more));
+    ...lines, tags.length && make("div", { className: "tags" }, ...tags), more.length && make("div", { className: "actions" }, ...more), waiting && remind);
 }
 // The message first, then what was said.
-function said(one) {
+function said(one, head) {
   const who = one.name?.split(/\s+/)[0] || "Caller";
-  return [card(one.call, one.nextThree, true), make("h2", { textContent: "What was said" }),
+  return [card(one.call, one.nextThree, head, { dated: true, tagged: true }), make("h2", { textContent: "What was said" }),
     ...(one.lines.length ? one.lines.map((l) => make("div", { className: "line" },
       make("span", { className: `label ${l.who === "Assistant" ? "blue" : ""}`, textContent: l.who === "Caller" ? who : l.who }),
       make("p", { textContent: l.text })))
       : [make("p", { textContent: "No transcript is kept for this call." })])];
 }
 // Open requests first, newest on top. Then the rest, under a heading for each day.
-function timeline({ calls, nextThree }, id) {
+function timeline({ calls, nextThree }, head, id) {
   const open = calls.filter((c) => c.messages.some((m) => !m.done)), rest = calls.filter((c) => !open.includes(c));
-  return [open.length && make("h2", { textContent: "Needs you" }), ...open.reverse().map((c) => card(c, nextThree, true, `#${id}/${c.id}`)),
-    ...rest.flatMap((c, i) => [(!i || day(c.at) !== day(rest[i - 1].at)) && make("h2", { textContent: day(c.at) }), card(c, nextThree, false, `#${id}/${c.id}`)])].filter(Boolean);
+  return [open.length && make("h2", { textContent: "Needs you" }), ...open.reverse().map((c) => card(c, nextThree, head, { dated: true, link: `#${id}/${c.id}` })),
+    ...rest.flatMap((c, i) => [(!i || day(c.at) !== day(rest[i - 1].at)) && make("h2", { textContent: day(c.at) }), card(c, nextThree, head, { link: `#${id}/${c.id}` })])].filter(Boolean);
 }
 
 // Fetches the list and the open conversation. Only redraws when something changed, so focus stays put.
@@ -296,8 +301,9 @@ async function load() {
   $("up").hidden = !sid;
   $("back").hidden = !!sid;
   if (sid) $("up").href = `#${id}`;
-  $("sub").textContent = one?.ok ? [one.company || one.call?.messages.findLast((m) => m.company)?.company, one.name && phone(one.number)].filter(Boolean).join(", ") : id ? "That conversation isn't here any more." : first ? "Calls will appear here after someone calls your business line." : list.conversations.length ? "Select a conversation." : "";
-  $("calls").replaceChildren(...(one?.ok ? (sid ? said(one) : timeline(one, id)) : []));
+  const head = { name: one?.name, company: one?.company || one?.call?.messages.findLast((m) => m.company)?.company };
+  $("sub").textContent = one?.ok ? [head.company, one.name && phone(one.number)].filter(Boolean).join(", ") : id ? "That conversation isn't here any more." : first ? "Calls will appear here after someone calls your business line." : list.conversations.length ? "Select a conversation." : "";
+  $("calls").replaceChildren(...(one?.ok ? (sid ? said(one, head) : timeline(one, head, id)) : []));
 }
 
 function showDevices(devices) {
