@@ -3,7 +3,7 @@
 Keep this under 60 lines. Replace old lines instead of adding to them.
 
 **Phase:** 1, one real call
-**Next item:** 1.1 (pull request #1 "Starter" is open, waiting on the Codex review; then merge, create `live` from `main`, add the nightly task)
+**Next item:** 1.2
 
 ## Waiting on Matthew
 
@@ -12,14 +12,15 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 ## Needs a real phone
 
 - [ ] Everything. Nothing here has taken a real call yet.
+- [ ] The stall watchdog's timing (nudge after 6 quiet seconds, ring Matthew 5 seconds later).
 
 ## Finished
 
-- Starter code: 30 of 30 pretend-call tests pass on PR #1, including Codex's three findings (Dec 21, 2026)
+- Starter code: 1.1: starter merged (PR #1) with Codex's four findings fixed. 31 of 31 pretend-call tests pass (Dec 21, 2026)
 
 ## Open problem
 
-- GitHub Actions: the first `test` run ended in `startup_failure` with no jobs. Cause not yet known.
+- GitHub Actions: every `test` run ends in `startup_failure` with no jobs, so run `npm test` yourself before merging. Matthew was asked for the error on the run page.
 
 ## Learned the hard way
 

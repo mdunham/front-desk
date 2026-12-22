@@ -229,9 +229,12 @@ export class Call extends DurableObject {
     if (c) {
       if (c.interrupted || c.turnComplete) this.talking = false;
       // A finished turn owes nothing. One that was cut off doesn't count: the caller is still waiting.
-      if (c.turnComplete && !this.cut) this.owed = this.nudged = undefined;
-      if (c.interrupted || c.turnComplete) this.cut = !!c.interrupted && !c.turnComplete;
-      if (c.interrupted) { this.play({ event: "clear" }); this.down.reset(); this.playingUntil = 0; }
+      if (c.interrupted) this.cut = true;
+      if (c.turnComplete) {
+        if (!this.cut) this.owed = this.nudged = undefined;
+        this.cut = false;
+      }
+      if (c.interrupted) { this.play({ event: "clear" }); this.down.reset(); this.playingUntil = 0; this.owe(); }
       if (c.inputTranscription?.text) {
         this.note("Caller", c.inputTranscription.text);
         this.heardAt = Date.now();

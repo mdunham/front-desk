@@ -18,13 +18,14 @@ mock.on("upgrade", (q, s, h) => script === "down" ? s.end("HTTP/1.1 503 no\r\n\r
   w.on("message", async (d) => {
     const m = JSON.parse(d); seen.msgs.push(m);
     if (m.setup) { seen.setup = m.setup; if (script !== "mute") say({ setupComplete: {} }); }
-    if (m.realtimeInput?.text) { seen.first ??= m.realtimeInput.text; seen.texts.push(m.realtimeInput.text); if (script !== "stall" || seen.texts.length === 1) speak("Hi there."); }
+    if (m.realtimeInput?.text) { seen.first ??= m.realtimeInput.text; seen.texts.push(m.realtimeInput.text); if (!["stall", "cut"].includes(script) || seen.texts.length === 1) speak("Hi there."); }
     if (m.realtimeInput?.audio) {
       seen.audio++; seen.mime = m.realtimeInput.audio.mimeType;
       if (seen.audio === 5) {
         if (script === "slow") await wait(700);
         if (script === "stall" || script === "nudge") await wait(1500); // the caller speaks after the greeting
         say({ serverContent: { inputTranscription: { text: "My name is Joe <b>" } } });
+        if (script === "cut") { say({ serverContent: { interrupted: true } }); return say({ serverContent: { turnComplete: true } }); } // talked over us, then nothing
         if (script === "lag") return say({ serverContent: { turnComplete: true } }); // the words trailed the reply
         if (script === "transfer") return say({ toolCall: { functionCalls: [{ id: "1", name: "transfer_to_owner", args: {} }] } });
         if (script === "drop") return w.close(1011, "boom");
@@ -37,7 +38,7 @@ mock.on("upgrade", (q, s, h) => script === "down" ? s.end("HTTP/1.1 503 no\r\n\r
   });
 }), script === "late" ? 1500 : 0));
 await new Promise((r) => mock.listen(9133, r));
-const V = { TWILIO_AUTH_TOKEN: TOKEN, GEMINI_API_KEY: "k", OWNER_CELL: "+16205550123", OWNER_EMAIL: "me@example.com", RESEND_API_KEY: "r", RESEND_URL: "http://127.0.0.1:9133/emails", GEMINI_URL: "http://127.0.0.1:9133/live", MAX_CALLS_PER_DAY: "15", RING_ME_SECONDS: "18" };
+const V = { TWILIO_AUTH_TOKEN: TOKEN, GEMINI_API_KEY: "k", OWNER_CELL: "+16205550123", OWNER_EMAIL: "me@example.com", RESEND_API_KEY: "r", RESEND_URL: "http://127.0.0.1:9133/emails", GEMINI_URL: "http://127.0.0.1:9133/live", MAX_CALLS_PER_DAY: "16", RING_ME_SECONDS: "18" };
 let log = "";
 async function serve(port, vars) {
   const srv = spawn("npx", ["wrangler", "dev", "--port", port, "--ip", "127.0.0.1", "--inspector-port", port + 1000, "--persist-to", `/tmp/fd-${port}-${Date.now()}`, ...Object.entries(vars).flatMap(([k, v]) => ["--var", `${k}:${v}`])], { env: { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" }, detached: true });
@@ -96,6 +97,7 @@ try {
   c = await call("stall"); ok("voice stops answering mid-call: rings your cell", /<Dial/.test(c.after) && c.got.ms < 14500, c.got.ms + c.after);
   c = await call("nudge", { hangup: 11000 }); ok("slow answer gets a nudge, call carries on", seen.texts.length === 2 && c.got.bytes > 12000 && /<Hangup/.test(c.after), `${seen.texts.length} ${c.got.bytes} ${c.after}`);
   c = await call("lag", { hangup: 10000 }); ok("words that trail the reply don't trigger a nudge", seen.texts.length === 1, seen.texts.length);
+  c = await call("cut"); ok("caller interrupts and the voice goes quiet: rings your cell", /<Dial/.test(c.after) && c.got.ms < 14500, c.got.ms + c.after);
   c = await call("late", { hangup: 300 }); await wait(2000); ok("late voice connection is closed, not started", seen.ws?.readyState > 1 && !seen.setup, `${seen.ws?.readyState} ${!!seen.setup}`);
   ok("forwarding loop goes to voicemail", /<Record/.test((await post("/voice", { ...mk(), From: "+16205550999" })).text));
   ok("no answer on your cell: voicemail", /<Record/.test((await post("/dialed", { ...mk(), DialCallStatus: "no-answer" })).text));
