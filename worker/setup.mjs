@@ -5,7 +5,7 @@ const run = (...a) => {
   if (r.status) { console.error("\nThat step didn't finish. Fix the message above, then run npm run setup again."); process.exit(1); }
 };
 console.log("\n1. Signing in to Cloudflare (a browser window opens)\n"); run("login");
-console.log("\n2. Uploading your front desk\n"); run("deploy");
+console.log("\n2. Uploading your front desk\n"); run("d1", "migrations", "apply", "DB", "--remote"); run("deploy");
 console.log("\n3. Private values. Paste each one when asked. What you type stays hidden.\n");
 for (const [k, why] of [
   ["GEMINI_API_KEY", "from aistudio.google.com"],

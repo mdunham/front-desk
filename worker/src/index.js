@@ -1,5 +1,6 @@
 import { profile, instructions } from "./profile.js";
 import { decodeMulaw, Up2, Down3, fromB64, toB64, pcmBytes, bytesPcm } from "./audio.js";
+import { writeCall, forgetOldTranscripts } from "./store.js";
 
 const enc = new TextEncoder();
 const xml = (s) => String(s).replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -26,6 +27,11 @@ async function fromTwilio(request, env, params) {
   return same(toB64(await hmac("SHA-1", env.TWILIO_AUTH_TOKEN, text)), request.headers.get("x-twilio-signature") || "");
 }
 
+const within = (ms, p) => {
+  let t;
+  return Promise.race([p, new Promise((_, no) => (t = setTimeout(() => no(new Error("too slow")), ms)))]).finally(() => clearTimeout(t));
+};
+
 const voicemail = () =>
   `<Say>Sorry, no one can pick up right now. Please leave your name, number and what you need after the tone.</Say><Record maxLength="120" playBeep="true" action="/recorded" /><Hangup/>`;
 // Your cell must press 1 to take the call, so your own carrier voicemail can never swallow a customer.
@@ -36,6 +42,7 @@ const ringOwner = (env, to, sid, say) =>
   env.OWNER_CELL ? `<Say>${xml(say)}</Say>${dialOwner(env, to, sid, "/dialed", 20)}` : voicemail();
 
 export default {
+  async scheduled(event, env) { await forgetOldTranscripts(env); },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const media = url.pathname.match(/^\/media\/(CA[0-9a-f]{32})\/([0-9a-f]{40})$/);
@@ -48,8 +55,16 @@ export default {
     const p = new URLSearchParams(await request.text());
     if (!(await fromTwilio(request, env, p))) return new Response("no", { status: 403 });
     const sid = p.get("CallSid") || "", to = p.get("To") || "", from = p.get("From") || "";
+    // The call's own object keeps the record, then copies it to the database. Trouble here never holds up the caller.
+    const save = (more) => {
+      const saved = within(2000, env.CALL.get(env.CALL.idFromName(sid)).save({ id: sid, from, to, ...more })).catch((e) => console.error("call not saved", e.message));
+      ctx.waitUntil(saved);
+      return saved;
+    };
+    const dialed = () => ({ endedAt: Date.now(), ownerSeconds: +p.get("DialCallDuration") || 0 });
 
     if (url.pathname === "/voice") {
+      await save(); // before anything else can fail
       // A transferred call that your cell forwards straight back would loop forever. Send it to voicemail.
       if (from === to) return twiml(voicemail());
       const secs = +env.RING_ME_SECONDS || 0;
@@ -61,11 +76,15 @@ export default {
       if (url.pathname === "/screen")
         return twiml(`<Gather numDigits="1" timeout="8" action="/screened?c=${parent}"><Say>${xml(profile.business)} call. Press 1 to take it, or 2 to send it to your assistant.</Say></Gather><Hangup/>`);
       if (p.get("Digits") !== "1") return twiml("<Hangup/>");
-      await env.CALL.get(env.CALL.idFromName(parent)).accept();
+      await env.CALL.get(env.CALL.idFromName(parent)).accept(parent);
       return twiml("<Say>Connected.</Say>");
     }
     if (url.pathname === "/voice" || url.pathname === "/ai") {
-      if (url.pathname === "/ai" && (await env.CALL.get(env.CALL.idFromName(sid)).accepted())) return twiml("<Hangup/>");
+      if (url.pathname === "/ai" && (await env.CALL.get(env.CALL.idFromName(sid)).accepted())) {
+        save(dialed());
+        return twiml("<Hangup/>");
+      }
+      save();
       const meter = env.CALL.get(env.CALL.idFromName("meter:" + new Date().toISOString().slice(0, 10)));
       if (!(await meter.countCall(+env.MAX_CALLS_PER_DAY || 60))) return twiml(ringOwner(env, to, sid, "One moment while I connect you."));
       // Start waking the voice now, while Twilio is still opening the audio line.
@@ -78,8 +97,14 @@ export default {
       if (how === "done") return twiml("<Hangup/>");
       return twiml(ringOwner(env, to, sid, how === "transfer" ? "Connecting you now." : "Sorry, I'm having trouble. Let me ring Matthew."));
     }
-    if (url.pathname === "/dialed") return twiml((await env.CALL.get(env.CALL.idFromName(sid)).accepted()) ? "<Hangup/>" : voicemail());
+    if (url.pathname === "/dialed") {
+      const took = await env.CALL.get(env.CALL.idFromName(sid)).accepted();
+      save(took ? dialed() : { outcome: "missed" }); // they wanted a person and didn't get one
+      return twiml(took ? "<Hangup/>" : voicemail());
+    }
     if (url.pathname === "/recorded") {
+      const at = Date.now(), link = p.get("RecordingUrl");
+      await save({ endedAt: at, ...(link && { outcome: "voicemail", voicemail: { url: link, seconds: +p.get("RecordingDuration") || 0, at } }) });
       await email(env, `Voicemail from ${from}`, `New voicemail from ${from}.\n\nListen in the Twilio console, or here:\n${p.get("RecordingUrl") || "(no recording)"}`);
       return twiml("<Say>Thanks. Goodbye.</Say><Hangup/>");
     }
@@ -106,6 +131,8 @@ const tools = [{ functionDeclarations: [
 
 import { DurableObject } from "cloudflare:workers";
 
+const KEEP = 6 * 3600e3;
+
 export class Call extends DurableObject {
   async countCall(max) {
     const n = ((await this.ctx.storage.get("n")) || 0) + 1;
@@ -113,10 +140,50 @@ export class Call extends DurableObject {
     await this.ctx.storage.setAlarm(Date.now() + 48 * 3600e3);
     return n <= max;
   }
-  async accept() { await this.ctx.storage.put("accepted", true); await this.ctx.storage.setAlarm(Date.now() + 6 * 3600e3); }
+  async accept(id) {
+    await this.ctx.storage.put("accepted", true);
+    await this.ctx.storage.setAlarm(Date.now() + KEEP);
+    await this.save({ id, outcome: "owner" }).catch((e) => console.error("call not saved", e.message));
+  }
   async accepted() { return !!(await this.ctx.storage.get("accepted")); }
   async outcome() { return (await this.ctx.storage.get("outcome")) || "failed"; }
-  async alarm() { await this.ctx.storage.deleteAll(); }
+
+  record() { return (this.rec ??= this.ctx.storage.get("rec").then((r) => r || {})); }
+  // Kept here first, then copied to the database in the background.
+  async save(more) {
+    const rec = Object.assign(await this.record(), more);
+    rec.startedAt ??= Date.now();
+    rec.updatedAt = Math.max(Date.now(), (rec.updatedAt || 0) + 1);
+    await this.ctx.storage.put("rec", rec);
+    if (!(await this.ctx.storage.getAlarm())) await this.ctx.storage.setAlarm(Date.now() + KEEP);
+    this.ctx.waitUntil(this.copy());
+  }
+  // One at a time, so an older copy can't land on top of a newer one.
+  copy() { return (this.copying = (this.copying || Promise.resolve()).then(() => this.copyNow()).catch((e) => console.error("copy", e.message))); }
+  async copyNow() {
+    const rec = await this.record(), version = rec.updatedAt;
+    if (!rec.id || (await this.ctx.storage.get("copied")) === version) return;
+    try {
+      await within(10e3, writeCall(this.env, rec));
+      await this.ctx.storage.put("copied", version);
+    } catch (e) {
+      console.error("database", e.message);
+      const again = Date.now() + (+this.env.SAVE_RETRY_MS || 15 * 60e3), next = await this.ctx.storage.getAlarm();
+      if (!next || next > again) await this.ctx.storage.setAlarm(again);
+    }
+  }
+  // Retries the database for three days if it was down. Otherwise forgets the call after six hours.
+  async alarm() {
+    const { id, startedAt, updatedAt } = await this.record();
+    if (id) {
+      await this.copy();
+      const copied = (await this.ctx.storage.get("copied")) === updatedAt, age = Date.now() - startedAt;
+      if (!copied && age < 72 * 3600e3) return; // copyNow set the next try
+      if (age < KEEP) return void (await this.ctx.storage.setAlarm(startedAt + KEEP));
+    }
+    this.rec = undefined;
+    await this.ctx.storage.deleteAll();
+  }
 
   begin(from) {
     if (this.queue) return;
@@ -143,6 +210,7 @@ export class Call extends DurableObject {
       this.stream = m.start.streamSid || m.streamSid;
       this.begin(m.start.customParameters?.from || "");
       this.answered = Date.now();
+      if (this.spoke) this.keep({ outcome: "assistant" });
       if (this.over) return this.twilio.close(1000, "done"); // the voice already failed, so ring the owner
       for (const o of this.outbox.splice(0)) this.play(o);
       this.timers.push(
@@ -217,8 +285,9 @@ export class Call extends DurableObject {
   }
   note(who, text) {
     const last = this.lines.at(-1);
-    if (last?.who === who) last.text += text; else this.lines.push({ who, text });
+    if (last?.who === who) last.text += text; else this.lines.push({ who, text, at: Date.now() });
   }
+  keep(more) { this.ctx.waitUntil(this.save({ lines: this.lines, messages: this.messages, ...more }).catch((e) => console.error("call not saved", e.message))); }
 
   fromGemini(m) {
     if (this.over) return;
@@ -234,6 +303,7 @@ export class Call extends DurableObject {
       if (c.turnComplete) {
         if (!this.cut) this.owed = this.nudged = undefined;
         this.cut = false;
+        if (this.answered) this.keep(); // so a crash loses one turn at most
       }
       if (c.interrupted) { this.play({ event: "clear" }); this.down.reset(); this.playingUntil = 0; this.owe(); }
       if (c.inputTranscription?.text) {
@@ -247,6 +317,7 @@ export class Call extends DurableObject {
       for (const part of c.modelTurn?.parts || []) {
         if (!part.inlineData?.data) continue;
         if (!this.talking && this.spoke && this.lastVoice) { this.gaps.push(Date.now() - this.lastVoice); this.lastVoice = 0; }
+        if (!this.spoke && this.answered) this.keep({ outcome: "assistant" });
         this.spoke = this.talking = true;
         this.owed = this.nudged = undefined;
         this.heardAt = Date.now();
@@ -258,7 +329,7 @@ export class Call extends DurableObject {
     if (m.toolCall) {
       const functionResponses = m.toolCall.functionCalls.map((f) => {
         let result = "ok";
-        if (f.name === "save_message") { this.messages.push(f.args || {}); result = "Saved. Tell the caller Matthew will get it."; }
+        if (f.name === "save_message") { this.messages.push({ ...f.args, at: Date.now() }); this.keep(); result = "Saved. Tell the caller Matthew will get it."; }
         else if (f.name === "transfer_to_owner") this.leave("transfer");
         else if (f.name === "end_call") this.leave("done");
         else result = "unknown tool";
@@ -284,9 +355,11 @@ export class Call extends DurableObject {
     (this.timers || []).forEach(clearTimeout);
     this.ctx.waitUntil((async () => {
       await this.ctx.storage.put("outcome", how); // saved before the line closes, because /after reads it
-      await this.ctx.storage.setAlarm(Date.now() + 3600e3); // then forgotten after an hour
+      await this.ctx.storage.setAlarm(Date.now() + KEEP); // then forgotten
       try { this.twilio?.close(1000, "done"); } catch {}
       try { this.gemini?.close(1000, "done"); } catch {}
+      const now = Date.now(), since = (t) => Math.round((now - t) / 1000);
+      this.keep({ endedAt: now, paidSeconds: Math.ceil((now - this.began) / 1000), ...(this.answered && { assistantEnded: how, assistantSeconds: since(this.answered) }) });
       if (this.answered) await this.report(how);
     })());
   }
