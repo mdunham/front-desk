@@ -69,11 +69,11 @@ fun AssistantScreen(api: Api, showing: Boolean, editing: Editing?, change: (Edit
         val reply = withContext(Dispatchers.IO) { api.setup() }
         busy = false
         if (!api.signedIn) return@LaunchedEffect signedOut()
-        if (reply.ok) {
-            val fresh = Setup(reply.body)
+        val fresh = if (reply.ok) setupOf(reply.body) else null
+        if (fresh != null) {
             change(now?.heard(fresh) ?: Editing(fresh, fresh.form()))
             error = ""
-        } else error = reply.error
+        } else error = if (reply.ok) OLD_SERVER else reply.error
     }
     fun run(work: () -> Pair<Editing, String>) {
         busy = true

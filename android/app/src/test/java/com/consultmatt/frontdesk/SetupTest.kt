@@ -100,6 +100,12 @@ class SetupTest {
         assertFalse(typed.heard(landed).dirty)
     }
 
+    @Test fun anOlderServerIsSaidSoInsteadOfCrashing() {
+        // What GET /api/setup answered before the Assistant screen was added to the server.
+        assertNull(setupOf(JSONObject("""{"builtIn":$BUILT_IN,"draft":null,"live":null,"past":[]}""")))
+        assertEquals("Hello.", setupOf(JSONObject(body()))!!.form().greetingOpen)
+    }
+
     @Test fun namesAnEarlierVersion() {
         assertEquals("Built-in setup", published(0))
         assertEquals("Published Jan 1, 12:00 AM", published(1, ZoneId.of("UTC")))

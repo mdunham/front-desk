@@ -77,6 +77,11 @@ class Setup(val body: JSONObject) {
     }
 }
 
+const val OLD_SERVER = "The server is older than this app. It needs an update before setup works here."
+
+/** Nothing if the server is too old to say what this screen needs. */
+fun setupOf(body: JSONObject): Setup? = if (body.has("screen") && body.has("builtIn")) Setup(body) else null
+
 fun formOf(data: JSONObject, builtIn: JSONObject) = Form(
     greetingOpen = data.text("greetingOpen") ?: builtIn.getString("greetingOpen"),
     greetingClose = data.text("greetingClose") ?: builtIn.getString("greetingClose"),
