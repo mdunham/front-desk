@@ -7,11 +7,11 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 
 ## Waiting on Matthew
 
+- [ ] Release phase 5 (PR 39): run Astra's phase check, then merge. The Worker needs uploading from `main` before the app's Assistant tab works.
 - [ ] Upgrade Twilio (auto-recharge off) and buy one 620 number. Set "A call comes in" to POST `https://fd.consult-matt.com/voice`. Also set "Call status changes" to POST `https://fd.consult-matt.com/status`, so a hang-up ends the call everywhere. And "A message comes in" to POST `https://fd.consult-matt.com/sms`.
 - [ ] Then run the five calls in `docs/phase-1-test.md`.
 - [ ] For 3.2: a free Firebase project, a Twilio key for the app and an Android signing key. The thread building 3.2 writes the exact steps.
-- [ ] For 2.7: connect Cloudflare to GitHub once. Unverified whether the GitHub billing lock affects Cloudflare's builds.
-- [ ] Before using collect calls: a prepaid account with the calling service, automatic refill off.
+- [ ] For 2.7: connect Cloudflare to GitHub once. Unverified whether the GitHub billing lock affects Cloudflare's builds. Before using collect calls: a prepaid account with the calling service, automatic refill off.
 
 ## Needs a real phone
 Nothing here has taken a real call yet.
