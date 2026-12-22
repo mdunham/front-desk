@@ -5,7 +5,7 @@ About 15 minutes. Call from a **second phone** (a friend's, or a landline). Your
 ## Before you start
 
 - [ ] Cloudflare, Worker `frontdesk`, Settings, Variables and Secrets: `TWILIO_AUTH_TOKEN` is your real token, `OWNER_CELL` is your cell as `+1` and ten digits, `OWNER_EMAIL` is your Resend sign-up email.
-- [ ] Twilio is upgraded, auto-recharge off, and the number's "A call comes in" is POST `https://frontdesk.md-inventory.workers.dev/voice`.
+- [ ] Twilio is upgraded, auto-recharge off, and the number's "A call comes in" is POST `https://fd.consult-matt.com/voice`.
 - [ ] Save the Twilio number in your cell as "Consult Matt line".
 
 Use made-up names and numbers. Check spam for the emails.

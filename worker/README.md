@@ -16,7 +16,7 @@ An automated phone assistant for Consult Matt. It answers your Twilio number, ta
 
    Paste each private value when asked. Never put them in a file, a chat or GitHub.
 4. In the Twilio console, open your number. Under Voice, set:
-   - **A call comes in**: Webhook, POST, `https://YOUR-ADDRESS.workers.dev/voice`
+   - **A call comes in**: Webhook, POST, `https://fd.consult-matt.com/voice`
    - **Primary handler fails**: a TwiML Bin containing `<Response><Dial>YOUR CELL</Dial></Response>`, so calls still reach you if Cloudflare is down.
 5. Set a spending alert in both Twilio and Google.
 6. Call it.
@@ -58,7 +58,7 @@ Each call email shows the reply delay. Aim for about 1 second typical.
 
 ## Good to know
 
-- Call notes and transcripts go to your email. The program itself forgets a call after an hour. Workers logs show errors, not conversations.
+- Call notes and transcripts go to your email and to the database, which keeps transcripts for a year (`TRANSCRIPT_DAYS` in `wrangler.jsonc`). If the database is down, calls carry on and are saved when it's back, for up to three days. Workers logs show errors, not conversations.
 - No audio is recorded unless a caller leaves a voicemail.
 - It never sends texts. That needs carrier registration first.
 - `npm test` runs pretend calls with no accounts. `npm run logs` shows live errors.

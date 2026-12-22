@@ -2,14 +2,13 @@
 
 Keep this under 60 lines. Replace old lines instead of adding to them.
 
-**Phase:** 1, one real call
-**Next item:** 1.4 (needs Matthew)
+**Phase:** 2, the inbox on the web (phase 1 waits on 1.4, which needs Matthew)
+**Next item:** 2.2
 
 ## Waiting on Matthew
 
-- [ ] In Cloudflare, Worker `frontdesk`, Settings, Variables and Secrets: put your real `TWILIO_AUTH_TOKEN` over the placeholder (`OWNER_CELL` and `OWNER_EMAIL` are set).
-- [ ] Run the five calls in `docs/phase-1-test.md`, after the Worker is updated.
-- [ ] Upgrade Twilio (auto-recharge off), buy one 620 number, point it at the Worker (rest of phase 1, "Matthew's part").
+- [ ] Upgrade Twilio (auto-recharge off) and buy one 620 number. Set "A call comes in" to POST `https://fd.consult-matt.com/voice`.
+- [ ] Then run the five calls in `docs/phase-1-test.md`.
 
 ## Needs a real phone
 
@@ -21,12 +20,15 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 
 - Starter code: 1.1: starter merged (PR #1) with Codex's four findings fixed. 31 of 31 pretend-call tests pass (Dec 21, 2026)
 - 1.2: pressing 0 during the assistant's part rings Matthew. 35 of 35 tests pass (Dec 21, 2026)
+- 2.1: every call, message, voicemail and transcript is saved to a D1 database (`worker/migrations`, `worker/src/store.js`). 47 of 47 tests pass (Dec 21, 2026)
 - 1.3: phone test script in `docs/phase-1-test.md` (Dec 21, 2026)
 
 ## Cloudflare
 
-- Worker: https://frontdesk.md-inventory.workers.dev (Twilio webhook: POST `/voice`). Not yet checked from outside.
-- Uploads are manual until plan 2.7. Merging does not update it, and the uploaded copy is the starter (no press 0).
+- Address: https://fd.consult-matt.com (Twilio webhook: POST `/voice`). It answers from outside; live audio through it is unproven. Fallback: https://frontdesk.md-inventory.workers.dev.
+- DNS stays at Hostinger. `fd` points at the Pages project `frontdesk-door`, whose only code is `worker/door/_worker.js`.
+- All private values are set. Uploads are manual until plan 2.7, and the uploaded copy has items up to 1.2.
+- The next upload needs: `worker/migrations` applied to the D1 database `frontdesk`, the `DB` binding, and the daily cron from `worker/wrangler.jsonc`. Without `DB`, calls still work but nothing is saved.
 
 ## Open problem
 
@@ -34,5 +36,6 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 
 ## Learned the hard way
 
+- A call's Durable Object can write to the database up to three days later, so deleting a call (2.4) must clear that object too.
 - Twilio rings about 5 seconds longer than the timeout you give it.
 - Twilio's free trial blocks live audio and forwarding, so real calls need an upgraded account.

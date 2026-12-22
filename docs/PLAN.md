@@ -9,7 +9,7 @@ Do the phases in order. If the next item waits on Matthew, skip to the next one 
 | Question | Answer |
 |---|---|
 | Where it runs | Cloudflare's free plan: one Worker, a Durable Object per call, a D1 database. |
-| What Hostinger does | Hosts consult-matt.com, and `line.consult-matt.com` forwards to the web app. His plan has no server that can carry live calls. |
+| What Hostinger does | Hosts consult-matt.com, and `fd.consult-matt.com` points at the Worker. His plan has no server that can carry live calls. |
 | What the laptop does | Signs in to things and gives commands. It never has to stay on. |
 | Android app | Native Kotlin and Compose, built by GitHub Actions. Installed straight on his phone, not through Google Play. |
 | Web app | Small TypeScript app served by the same Worker, so sign-in stays simple. |
