@@ -101,7 +101,7 @@ async function session(request, env) {
 async function signedInApi(request, env, path, me) {
   if (path === "/api/inbox" && request.method === "GET") {
     // The inbox says when the line is off, so it isn't forgotten. If that can't be read, the page keeps what it showed.
-    const [list, settings] = await Promise.all([inbox(env, new URL(request.url).searchParams.get("filter")), line(env, "settings").catch(() => null)]);
+    const [list, settings] = await Promise.all([inbox(env, ...["filter", "topic"].map((k) => new URL(request.url).searchParams.get(k))), line(env, "settings").catch(() => null)]);
     return reply(200, { ...list, ...(settings && { lineOff: settings.off }) });
   }
   // Sent in the body, not the address, so names and numbers typed here stay out of request logs.

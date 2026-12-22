@@ -21,24 +21,32 @@ const THREADS = `WITH c AS (
       outcome IN ('missed', 'voicemail') AND NOT blocked AND NOT ${FRESH} AS missed
     FROM c LEFT JOIN waiting USING (key) WHERE rn = 1)`;
 const FILTERS = { all: "true", needs: "open > 0", missed: "missed" };
+// Conversations with any call tagged topic ?3. Zero means every topic.
+const ABOUT = `(?3 = 0 OR key IN (SELECT coalesce('p' || k.person_id, k.id) FROM call_topics ct JOIN calls k ON k.id = ct.call_id
+  WHERE ct.business_id = ?1 AND ct.topic_id = ?3))`;
 
 // Something a message said, looked up across every call in one conversation.
 const said = (column, where) => `(SELECT m.${column} FROM messages m JOIN calls k ON k.id = m.call_id
   WHERE k.business_id = ?1 AND (k.person_id = t.person_id OR k.id = t.id) AND ${where} ORDER BY m.created_at DESC, m.id DESC LIMIT 1)`;
 
-export async function inbox(env, filter) {
-  const bind = (sql) => env.DB.prepare(sql).bind(BUSINESS, freshSince());
-  const [list, counts] = await env.DB.batch([
+export async function inbox(env, filter, topic) {
+  const about = /^\d{1,15}$/.test(topic) ? +topic : 0;
+  const bind = (sql) => env.DB.prepare(sql).bind(BUSINESS, freshSince(), about);
+  const [list, counts, topics] = await env.DB.batch([
     bind(`${THREADS}
       SELECT key, from_number, started_at, outcome, assistant_seconds, owner_seconds, blocked, open, urgent, fresh,
         coalesce((SELECT name FROM people WHERE id = t.person_id), ${said("name", "m.name IS NOT NULL")}) AS name,
         coalesce(${said("reason", "k.id = t.id AND m.reason IS NOT NULL")}, ${said("reason", "m.done_at IS NULL AND m.reason IS NOT NULL")}) AS reason,
         ${said("seconds", "k.id = t.id AND m.kind = 'voicemail'")} AS voicemail_seconds,
         ${said("id", "k.id = t.id AND m.kind = 'message'")} IS NOT NULL AS took_message
-      FROM t WHERE ${FILTERS[filter] || FILTERS.all} ORDER BY started_at DESC, key LIMIT ${SHOWN}`),
-    bind(`${THREADS} SELECT coalesce(sum(open > 0), 0) AS needs, coalesce(sum(missed), 0) AS missed FROM t`),
+      FROM t WHERE ${FILTERS[filter] || FILTERS.all} AND ${ABOUT} ORDER BY started_at DESC, key LIMIT ${SHOWN}`),
+    bind(`${THREADS} SELECT coalesce(sum(open > 0), 0) AS needs, coalesce(sum(missed), 0) AS missed FROM t WHERE ${ABOUT}`),
+    // The topics worth picking: those in use, and retired ones that are still on a call.
+    env.DB.prepare(`SELECT id, name, retired_at IS NOT NULL AS retired FROM topics t WHERE business_id = ?1 AND (retired_at IS NULL
+      OR EXISTS (SELECT 1 FROM call_topics ct WHERE ct.business_id = ?1 AND ct.topic_id = t.id)) ORDER BY retired, id`).bind(BUSINESS),
   ]);
   return {
+    topics: topics.results.map((t) => ({ ...t, retired: !!t.retired })),
     counts: counts.results[0],
     conversations: list.results.map((r) => ({
       id: r.key, number: r.from_number, name: r.name, at: r.started_at, outcome: r.outcome, fresh: !!r.fresh, blocked: !!r.blocked, open: r.open, urgent: !!r.urgent,

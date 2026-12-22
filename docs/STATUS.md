@@ -3,7 +3,7 @@
 Keep this under 60 lines. Replace old lines instead of adding to them.
 
 **Phase:** 2, the inbox on the web (phase 1 waits on 1.4, which needs Matthew)
-**Next item:** 5.8, filter the inbox by topic and find topics in search. 2.7 waits on Matthew
+**Next item:** 5.9, accept a collect-style call by key press [hard]. 2.7 waits on Matthew
 
 ## Waiting on Matthew
 
@@ -24,6 +24,7 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 
 ## Finished
 
+- 5.8: a topic picker above the inbox (tab counts follow it), and search finds calls by topic name (`worker/src/inbox.js`, `search.js`). No migration. Tested with pretend calls in `npm test` and a browser with made-up data (Dec 22, 2026)
 - 5.7: topics. A Topics tab (name, how to recognize it, and facts and questions that go with the draft), `set_topic` on calls, a "Tag the call with" choice on caller rules, and tags he can add or remove on any call (`worker/src/topics.js`, `migrations/0009_topics.sql`). Tested with pretend calls in `npm test` and a local browser. Whether the real voice tags well is unproven (Dec 22, 2026)
 - 5.6: "Describe a rule" on the Caller rules tab. A text model (`TEXT_MODEL`) fills in the rule form; nothing is saved until Matthew saves the draft. Phone numbers are never sent to the model. 20 a day, counted in the monthly estimate (`worker/src/describe.js`). Tested with a pretend model in `npm test` and a local browser (Dec 22, 2026)
 - 5.5: Caller rules tab on the Assistant screen: add, reorder, turn off, groups, "Try a number" (`explain` in `worker/src/rules.js`), "Make a rule for this caller" on a conversation, and "Number verified" on the transcript (`migrations/0008_verified.sql`). Rules are saved and published with the rest of the draft. Tested with pretend calls in `npm test` and a local browser (Dec 22, 2026)
@@ -38,15 +39,14 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 - 2.5: search across names, numbers, messages, transcripts and notes (`worker/src/search.js`, `worker/migrations/0003_search.sql`). Numbers read out as words are found by their digits. Texts are a new source in the same index. Tested with made-up calls in `npm test` and a local browser (Dec 22, 2026)
 - 2.4: transcript screen, Done and Reopen per request, and "Remind me at 3" (an email to Matthew at 3 PM Central, `worker/src/reminders.js`). The every-minute cron sends them. Tested with made-up calls in `npm test` and a local browser (Dec 21, 2026)
 - 2.3: the web inbox (All, Needs you, Missed, one conversation per number) in `worker/src/inbox.js` and `page.html`. Look: "Direction" in `docs/DESIGN.md` (Matthew asked for a modern, utilitarian AI product he could sell; ask Codex for design feedback on screens). Tested with made-up calls in a local browser (Dec 21, 2026)
-- Starter code: 1.1: starter merged (PR #1) with Codex's four findings fixed. 31 of 31 pretend-call tests pass. 1.2: pressing 0 during the assistant's part rings Matthew, 35 of 35 (Dec 21, 2026)
-- 2.1: every call, message, voicemail and transcript is saved to a D1 database (`worker/migrations`, `worker/src/store.js`). 47 of 47 tests pass (Dec 21, 2026)
+- 1.1, 1.2 and 2.1: starter, pressing 0, and every call saved to a D1 database (`worker/migrations`, `store.js`) (Dec 21, 2026)
 - 2.2: sign-in with an emailed code, a session per device, sign out everywhere (`worker/src/signin.js`, `page.html`). Works in a real browser through a local copy of the forwarder. 71 of 71 checks pass, plus the pretend Twilio ones (Dec 21, 2026)
 ## Cloudflare
 
 - Address: https://fd.consult-matt.com (Twilio webhook: POST `/voice`). It answers from outside; live audio through it is unproven. Fallback: https://frontdesk.md-inventory.workers.dev.
 - DNS stays at Hostinger. `fd` points at the Pages project `frontdesk-door`, whose only code is `worker/door/_worker.js`.
 - The Worker there runs `main` at 05a3b04 (5.1 and the off switch, migration 0005 applied; checked by hash, Dec 22). 5.2 is not uploaded yet. Uploads are manual until plan 2.7. Not yet proven there: a call saving to the live database, or a real call back.
-- The next upload needs: first apply `worker/migrations/0006_answers.sql`, then `0007_rules.sql`, then `0008_verified.sql`, then `0009_topics.sql`, to the database (the new code can't save calls or messages without them), then every file in `worker/src` (`rules.js`, `describe.js` and `topics.js` are new) with the `TEXT_MODEL` setting. No new secrets or Durable Object class. Voice samples aren't uploaded: the Worker reads them from `main` on GitHub, so they stop playing if the repository is made private.
+- The next upload needs: first apply `worker/migrations/0006_answers.sql`, then `0007_rules.sql`, then `0008_verified.sql`, then `0009_topics.sql`, to the database (the new code can't save calls or messages without them), then every file in `worker/src` (`rules.js`, `describe.js` and `topics.js` are new; 5.8 adds nothing more) with the `TEXT_MODEL` setting. No new secrets or Durable Object class. Voice samples aren't uploaded: the Worker reads them from `main` on GitHub, so they stop playing if the repository is made private.
 
 ## Learned the hard way
 

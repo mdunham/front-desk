@@ -1,6 +1,8 @@
-// Search across names, numbers, messages, transcripts and notes. Every word typed has to turn up
-// somewhere in the same call. The index is kept by migrations/0003_search.sql.
+// Search across names, numbers, messages, transcripts, notes and topic names. Every word typed has to turn up
+// somewhere in the same call. The index is kept by migrations/0003_search.sql. Topic names are read as they
+// are today, so a rename needs nothing re-indexed.
 import { BUSINESS } from "./store.js";
+import { allTopics } from "./topics.js";
 
 const SHOWN = 30, WORDS = 8;
 const UNITS = Object.fromEntries("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(" ").map((w, i) => [w, String(i)]));
@@ -81,17 +83,23 @@ export async function search(env, query) {
 
   // ?1 is the business. Each term adds its words, and its digits if it has any.
   const binds = [BUSINESS];
-  const places = wanted.map((t) => ({ words: `?${binds.push(match(t))}`, digits: t.digits && `?${binds.push(`%${t.digits}%`)}` }));
+  const topics = await allTopics(env);
+  const places = wanted.map((t) => {
+    const named = topics.filter((x) => found(x.name, t).length).map((x) => x.id);
+    return { words: `?${binds.push(match(t))}`, digits: t.digits && `?${binds.push(`%${t.digits}%`)}`, topics: named.length && `?${binds.push(JSON.stringify(named))}` };
+  });
   const docs = (p, columns) => `SELECT ${columns} FROM search_fts f JOIN search_docs d ON d.id = f.rowid WHERE search_fts MATCH ${p.words} AND d.business_id = ?1`;
   const byDigits = (p, columns) => `SELECT ${columns} FROM search_docs d WHERE d.business_id = ?1 AND d.digits IS NOT NULL AND d.digits LIKE ${p.digits}`;
   const calls = (p) => [
     `${docs(p, "d.call_id")} AND d.call_id IS NOT NULL`,
     `SELECT c.id FROM calls c WHERE c.business_id = ?1 AND c.person_id IN (${docs(p, "d.person_id")} AND d.source = 'person')`,
     ...(p.digits ? [`${byDigits(p, "d.call_id")} AND d.call_id IS NOT NULL`] : []),
+    ...(p.topics ? [`SELECT call_id FROM call_topics WHERE business_id = ?1 AND topic_id IN (SELECT value FROM json_each(${p.topics}))`] : []),
   ].join(" UNION ");
   const { results: hits } = await env.DB.prepare(`SELECT k.id, k.person_id, k.from_number, k.started_at,
       coalesce((SELECT name FROM people WHERE id = k.person_id),
-        (SELECT m.name FROM messages m JOIN calls o ON o.id = m.call_id WHERE o.business_id = ?1 AND (o.person_id = k.person_id OR o.id = k.id) AND m.name IS NOT NULL ORDER BY m.created_at DESC LIMIT 1)) AS name
+        (SELECT m.name FROM messages m JOIN calls o ON o.id = m.call_id WHERE o.business_id = ?1 AND (o.person_id = k.person_id OR o.id = k.id) AND m.name IS NOT NULL ORDER BY m.created_at DESC LIMIT 1)) AS name,
+      (SELECT json_group_array(t.name) FROM call_topics ct JOIN topics t ON t.id = ct.topic_id WHERE ct.business_id = ?1 AND ct.call_id = k.id) AS topics
     FROM calls k WHERE k.business_id = ?1 ${places.map((p) => `AND k.id IN (${calls(p)})`).join(" ")}
     ORDER BY k.started_at DESC, k.id DESC LIMIT ${SHOWN + 1}`).bind(...binds).all();
   if (!hits.length) return { results: [] };
@@ -109,10 +117,12 @@ export async function search(env, query) {
     more: hits.length > SHOWN,
     results: hits.slice(0, SHOWN).map((h) => {
       const best = pieces.filter((d) => d.call_id === h.id).sort((a, b) => score(b) - score(a) || a.id - b.id)[0];
-      return {
-        id: h.id, conversation: h.person_id ? `p${h.person_id}` : h.id, number: h.from_number, name: h.name, at: h.started_at,
-        source: best?.source ?? "person", who: best?.who ?? null, ...(best ? snippet(best.body, wanted) : { text: "", marks: [] }),
-      };
+      const tags = JSON.parse(h.topics);
+      // When none of the words are in what was saved, the topic is why the call is here.
+      const named = !(best && score(best) >= 10) && tags.filter((name) => wanted.some((t) => found(name, t).length));
+      const shown = named?.length ? { source: "topic", who: null, ...snippet(named.join(" · "), wanted) }
+        : { source: best?.source ?? "person", who: best?.who ?? null, ...(best ? snippet(best.body, wanted) : { text: "", marks: [] }) };
+      return { id: h.id, conversation: h.person_id ? `p${h.person_id}` : h.id, number: h.from_number, name: h.name, at: h.started_at, topics: tags, ...shown };
     }),
   };
 }

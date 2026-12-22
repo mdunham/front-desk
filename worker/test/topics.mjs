@@ -55,5 +55,32 @@ export async function topicsTests({ BASE, ok, emails, sql, post, mk, call, seen 
   ok("topics: a rule tags the call, voicemail or not", x(await tags(q.CallSid)) === x([{ id: web.id, name: "Websites", by: "rule" }]), x([r.status, await tags(q.CallSid)]));
   const list = await go("GET", `/api/download/call_topics`);
   ok("topics: tags are in the download", list.rows?.length >= 2, x(list));
+
+  // 5.8: the inbox filters by topic, and search finds a topic's name. "sid" was tagged Websites, and so was Mom's call.
+  const inbox = (query = "") => go("GET", `/api/inbox?filter=all${query}`);
+  const find = async (words) => (await go("POST", "/api/search", { q: words })).results;
+  const found = async (words) => (await find(words))?.map((h) => h.id).sort();
+  await go("PUT", `/api/calls/${sid}/topics/${phones.id}`);
+  const mine = (await go("GET", `/api/calls/${sid}`)).conversation, moms = (await go("GET", `/api/calls/${q.CallSid}`)).conversation;
+  const ids = (l) => l.conversations.map((c) => c.id).sort();
+  let l = await inbox(`&topic=${web.id}`);
+  ok("topic filter: only conversations with a call tagged that", x(ids(l)) === x([mine, moms].sort()), x([l, mine, moms]));
+  ok("topic filter: one topic, not another", x(ids(await inbox(`&topic=${phones.id}`))) === x([mine]));
+  l = await inbox(`&topic=${old.id}`);
+  ok("topic filter: an unused topic shows nothing, and the tab counts follow", !l.conversations.length && !l.counts.needs && !l.counts.missed, x(l));
+  const all = await inbox();
+  ok("topic filter: none, or a junk one, shows everything", all.conversations.length > 2 && x(ids(await inbox("&topic=abc"))) === x(ids(all)), x(all));
+  ok("topic filter: offers topics in use, not an unused retired one", x(all.topics.map((t) => t.id)) === x([phones.id, web.id]), x(all.topics));
+  await go("PUT", `/api/topics/${web.id}`, { name: "Websites", retired: true });
+  ok("topic filter: a retired topic on old calls can still be picked", (await inbox()).topics.find((t) => t.id === web.id)?.retired === true && ids(await inbox(`&topic=${web.id}`)).length === 2);
+
+  let hits = await find("websites");
+  ok("topic search: a topic's name finds its calls, retired or not", x(hits.map((h) => h.id).sort()) === x([sid, q.CallSid].sort()) && hits.every((h) => h.topics.includes("Websites")), x(hits));
+  const byName = hits.find((h) => h.id === q.CallSid);
+  ok("topic search: says it matched the topic", byName.source === "topic" && byName.text.slice(...byName.marks[0]) === "Websites", x(byName));
+  ok("topic search: part of a name, as it's named now", x(await found("answer")) === x([sid]) && !(await found("phone assist")).includes(sid), x(await find("answer")));
+  ok("topic search: together with a number in the same call", x(await found("websites 0142")) === x([q.CallSid]), x(await find("websites 0142")));
+  await go("DELETE", `/api/calls/${sid}/topics/${web.id}`);
+  ok("topic search: a removed tag stops matching", x(await found("websites")) === x([q.CallSid]));
   await publish({});
 }
