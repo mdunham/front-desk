@@ -14,7 +14,7 @@ Tests pretend to be the phone company, the voice and the email service. They run
 | `npm run call` | `worker/` | A pretend phone in the browser. You talk to the real Gemini voice through a laptop |
 | `./gradlew testDebugUnitTest` | `android/` | Checks the app's code without a phone |
 
-`npm test` runs three files. `run.mjs` starts the server and goes through every kind of call, calling the other test files as it goes. `pretend.mjs` checks the pretend phone itself. `page.mjs` checks how the website behaves on a bad connection.
+`npm test` runs four files. `order.mjs` runs the server's own code with things arriving in an unlucky order, such as a hang-up while money is being reserved. `run.mjs` starts the server and goes through every kind of call, calling the other test files as it goes. `pretend.mjs` checks the pretend phone itself. `page.mjs` checks how the website behaves on a bad connection.
 
 The pretend Gemini follows a script for each test: answer normally, go silent, drop the connection, refuse the voice. That is how the tests prove a caller is never left in silence, which would be hard to cause on purpose with the real one.
 

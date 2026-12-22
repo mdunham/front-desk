@@ -7,7 +7,7 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 
 ## Waiting on Matthew
 
-- [ ] Release phase 5 (PR 39): run Astra's phase check, then merge.
+- [ ] Release (PR 39: phases 2, 5 and 7, with parts of 1, 3, 4 and 6): get a go from Astra's phase check, then merge. Codex reviewed it on Dec 22 and found two problems (issues 53 and 54), both fixed.
 - [ ] Upgrade Twilio (auto-recharge off) and buy one 620 number. Set "A call comes in" to POST `https://fd.consult-matt.com/voice`. Also set "Call status changes" to POST `https://fd.consult-matt.com/status`, so a hang-up ends the call everywhere. And "A message comes in" to POST `https://fd.consult-matt.com/sms`.
 - [ ] Then run the five calls in `docs/phase-1-test.md`.
 - [ ] For 6.3: finish texting registration (A2P 10DLC) and say when it's approved. Sending is built but off (`TEXTING` in `worker/wrangler.jsonc`).
@@ -32,7 +32,7 @@ Nothing here has taken a real call yet.
 
 ## Finished
 
-- 4.2, the part that can work today: a note on any call, and "After your call" when you hang up, web and Android (`worker/src/notes.js`, no migration or new secret). Not after a Call back, which isn't saved as a call yet. Tested in `npm test`, Android unit tests, a browser, and the app's screens on a computer (Dec 22, 2026)
+- Astra's findings on the release: a call gets its time limit before any audio, even if things arrive out of order or a caller rule is found late, and a hang-up while the money is set aside starts no voice and gives the money back. Tested in `worker/test/order.mjs` (Dec 22, 2026) 4.2, the part that can work today: a note on any call, and "After your call" when you hang up, web and Android (`worker/src/notes.js`, no migration or new secret). Not after a Call back, which isn't saved as a call yet. Tested in `npm test`, Android unit tests, a browser, and the app's screens on a computer (Dec 22, 2026)
 - Usage meters (Matthew asked, Dec 22): "Used and left" on the Business line screen, web and Android (`worker/src/usage.js`, `/api/usage`, no migration or new secret). Twilio's real balance; Google is Front Desk's own count against a daily limit Matthew types in. Tested with pretend Twilio and Google in `npm test`, Android unit tests and a browser (Dec 22, 2026)
 - Full documentation in `docs/guide/`: why each part was chosen, how the code works, and how to set up the assistant, with pressing 5 for one number as an example. Every pull request keeps it current (AGENTS.md). The rule and call examples were run on a local copy with pretend calls. (Dec 22, 2026) 4.5: who answers (`worker/src/route.js`): you first, the assistant, or only you; ring time, work hours (off until you turn it on) and favorites, web and Android. A caller rule that picks who answers wins. "Ring on" from the design waits for app and browser ringing (3.2, 4.4). Tested with pretend calls in `npm test`, Android unit tests and a browser (Dec 22, 2026)
 - 7.3: hand a call you're on to the assistant, which takes a message, web and Android (`worker/src/handoff.js`). Calls that came in only, not ones you placed with Call back. Tested with pretend calls in `npm test` and Android unit tests; Codex reviewed it twice and both findings are fixed (Dec 22, 2026) 7.2: take over a call from the assistant, web and Android (`worker/src/takeover.js`). Rings your cell; the assistant stays on until you press 1, then the caller joins you through a Twilio queue. If you drop first, they get voicemail. Tested with pretend calls in `npm test` and Android unit tests; the pretend-Twilio page can't try it (Dec 22, 2026)
@@ -46,7 +46,7 @@ Nothing here has taken a real call yet.
 
 - Address: https://fd.consult-matt.com (Twilio webhook: POST `/voice`). It answers from outside; live audio through it is unproven. Fallback: https://frontdesk.md-inventory.workers.dev.
 - DNS stays at Hostinger. `fd` points at the Pages project `frontdesk-door`, whose only code is `worker/door/_worker.js`.
-- The Worker there runs `main` at 5e86a91 (through 7.3, migrations 0001 to 0012 applied; checked by hash, Dec 22). 4.5 (`route.js`, no migration or new secret) is being uploaded right after this change; `npx wrangler deployments list` shows if it went. Until then the app's Who answers screen says the server is older than the app. Not yet proven there: a call saving to the live database, or a real call back.
+- The Worker there runs `main` at aedd093 (through 4.5, migrations 0001 to 0012 applied; checked byte for byte, Dec 22). Not uploaded yet: the usage meters, notes on calls, sent texts in the download, and the two fixes from Astra's release check. None needs a migration or a new secret. Not yet proven there: a call saving to the live database, or a real call back.
 - To upload (manual until plan 2.7; Matthew has said to do it without asking): run `npm test`, then from a clean copy of `main`, `cd worker && npm ci && npm run deploy` on a computer signed in with `npx wrangler login`. It applies new migrations first and keeps the secrets. Voice samples aren't uploaded: the Worker reads them from `main` on GitHub, so they stop playing if the repository is made private.
 
 ## Learned the hard way

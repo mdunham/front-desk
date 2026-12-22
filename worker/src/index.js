@@ -127,6 +127,12 @@ export default {
     const dialed = () => ({ endedAt: Date.now(), ownerSeconds: +p.get("DialCallDuration") || 0 });
 
     const call = () => env.CALL.get(env.CALL.idFromName(sid));
+    // The assistant is ready, with its time limit, before Twilio is told to open the audio line. "gone" means the
+    // caller hung up meanwhile. Undefined means there was trouble, so the caller gets a person or voicemail.
+    const ready = (started) => within(2000, started).catch((e) => {
+      console.error("assistant not started", e.message);
+      ctx.waitUntil(call().giveUp().catch((x) => console.error("give up", x.message)));
+    });
     const handed = () => within(2000, call().handed()).catch((e) => void console.error("hand off", e.message));
     // Handing a call to the assistant ends the Dial Matthew was on, and Twilio reports that here.
     if ((url.pathname === "/ai" || url.pathname === "/dialed") && !gone() && (await handed())) {
@@ -137,7 +143,8 @@ export default {
     if (url.pathname === "/handoff") {
       if (gone()) return twiml("<Hangup/>");
       if (!(await handed())) return twiml(voicemail());
-      ctx.waitUntil(call().warmHandoff(from));
+      const up = await ready(call().warmHandoff(from));
+      if (up !== "ready") return twiml(up === "gone" ? "<Hangup/>" : voicemail());
       const wss = (env.PUBLIC_URL || url.origin).replace(/^http/, "ws") + `/media/${sid}/${await ticket(env, sid)}`;
       return twiml(`<Say>One moment.</Say><Connect><Stream url="${xml(wss)}"><Parameter name="from" value="${xml(from)}"/></Stream></Connect><Redirect>/after</Redirect>`);
     }
@@ -201,9 +208,11 @@ export default {
       const { minutes, off } = await ask("claim", sid);
       // No assistant time: the limit was reached while this call rang, or the settings can't be read.
       // Matthew's cell has already rung if this is /ai, so don't make the caller sit through it twice.
-      if (!minutes) return twiml(off || url.pathname === "/ai" ? voicemail() : await ringCell("One moment while I connect you."));
-      // Start waking the voice now, while Twilio is still opening the audio line.
-      ctx.waitUntil(env.CALL.get(env.CALL.idFromName(sid)).warm(from, minutes));
+      const noAssistant = async () => twiml(off || url.pathname === "/ai" ? voicemail() : await ringCell("One moment while I connect you."));
+      if (!minutes) return noAssistant();
+      // This only starts the voice connecting. It carries on while Twilio opens the audio line.
+      const up = await ready(call().warm(from, minutes));
+      if (up !== "ready") return up === "gone" ? twiml("<Hangup/>") : noAssistant();
       const wss = (env.PUBLIC_URL || url.origin).replace(/^http/, "ws") + `/media/${sid}/${await ticket(env, sid)}`;
       return twiml(`<Connect><Stream url="${xml(wss)}"><Parameter name="from" value="${xml(from)}"/></Stream></Connect><Redirect>/after</Redirect>`);
     }
@@ -281,15 +290,17 @@ export class Call extends DurableObject {
   async handoffDone() { await this.ctx.storage.delete("handed"); }
   // Starts a second voice for this call, adding to what is already written down.
   async warmHandoff(from) {
+    this.gaveUp = false; // an earlier start that failed has no say in this one
     const h = await this.ctx.storage.get("handed"), rec = await this.record();
-    if (!h || (this.prior && !this.over)) return;
+    if (!h) return;
+    if (this.prior && !this.over) return "ready"; // Twilio may ask twice
     // Everything left from an earlier turn on this call is dropped.
-    for (const k of Object.keys(this)) if (!["ctx", "env", "rec", "copying"].includes(k)) delete this[k];
+    for (const k of Object.keys(this)) if (!["ctx", "env", "rec", "copying", "gaveUp"].includes(k)) delete this[k];
     await this.ctx.storage.delete("outcome");
     this.prior = h;
-    this.minutes = HANDOFF_MINUTES;
-    this.begin(from);
+    if (!(await this.start(from, HANDOFF_MINUTES, h.voiceCost))) return "gone";
     Object.assign(this, { lines: [...(rec.lines || [])], messages: [...(rec.messages || [])], topics: [...(rec.topics || [])] });
+    return "ready";
   }
 
   async ringing() { return this.ctx.storage.get("ring"); }
@@ -368,15 +379,47 @@ export class Call extends DurableObject {
   }
   // A rule can shorten a call, never lengthen it.
   async warm(from, minutes) {
-    const cap = (await this.keptPlan().catch(() => null))?.minutes;
-    this.minutes = Math.min(minutes, cap || minutes);
+    if (this.queue) return "ready"; // Twilio may ask twice
+    const cap = (await this.keptPlan())?.minutes;
+    return (await this.start(from, Math.min(minutes, cap || minutes))) ? "ready" : "gone";
+  }
+  // Starts the paid voice, unless the caller has already hung up. Then the money set aside is given back,
+  // down to what an earlier turn on this call cost.
+  async start(from, minutes, cost = 0) {
+    await this.ctx.storage.put("minutes", minutes); // kept, in case this object restarts before the line opens
+    if ((await this.ctx.storage.get("ring"))?.state === "gone") {
+      await this.save({ endedAt: Date.now(), voiceCost: cost });
+      return false;
+    }
+    if (this.gaveUp) throw new Error("too late, the caller was sent on");
+    this.minutes = minutes;
     this.begin(from);
+    return true;
+  }
+  // The caller was sent on because the assistant didn't start in time. A start still under way stops, and the
+  // money set aside is given back, down to what was really used.
+  async giveUp() {
+    this.gaveUp = true;
+    if (this.queue && !this.over) return this.finish("done");
+    await this.save({ voiceCost: (await this.ctx.storage.get("handed"))?.voiceCost || 0 });
+  }
+  // The call's time limit, counted from when the assistant answered.
+  limit() {
+    (this.limits || []).forEach(clearTimeout);
+    const left = (this.minutes || +this.env.MAX_MINUTES || 6) * 60e3 - (Date.now() - this.answered);
+    this.limits = [
+      setTimeout(() => this.tell("The call has reached its time limit. Say so kindly, offer that Matthew will call back, say goodbye, then call end_call."), left),
+      setTimeout(() => this.finish("done"), left + 30e3),
+    ];
+    this.timers.push(...this.limits);
   }
 
   async fetch(request) {
     // One object of this class holds the talk test, if any. Only a signed-in session is sent here.
     if (new URL(request.url).pathname === "/api/setup/talk") return talk(this, this.env);
+    const minutes = await this.ctx.storage.get("minutes");
     if (this.twilio) return new Response("busy", { status: 409 });
+    this.minutes ??= minutes;
     const [client, server] = Object.values(new WebSocketPair());
     server.accept();
     this.twilio = server;
@@ -389,7 +432,6 @@ export class Call extends DurableObject {
 
   fromTwilio(m) {
     if (m.event === "start") {
-      const limit = (this.minutes || +this.env.MAX_MINUTES || 6) * 60e3;
       this.stream = m.start.streamSid || m.streamSid;
       this.begin(m.start.customParameters?.from || "");
       this.answered = Date.now();
@@ -401,9 +443,8 @@ export class Call extends DurableObject {
         // While it's listening to a recording it says nothing on purpose.
         setTimeout(() => this.spoke || (this.ready && this.listening) || this.finish("failed"), 8000),
         setInterval(() => this.watch(), 1000), // clearTimeout stops this too
-        setTimeout(() => this.tell("The call has reached its time limit. Say so kindly, offer that Matthew will call back, say goodbye, then call end_call."), limit),
-        setTimeout(() => this.finish("done"), limit + 30e3),
       );
+      this.limit();
     } else if (m.event === "media" && m.media.track !== "outbound") {
       if (this.over || !this.queue) return;
       const heard = decodeMulaw(fromB64(m.media.payload));
@@ -435,6 +476,11 @@ export class Call extends DurableObject {
     const setup = plain ? { ...this.plan, voice: this.env.VOICE } : this.setup();
     const r = await dialVoice(this.env, this.ctx);
     const g = r.webSocket, chosen = await setup, plan = (this.plan = this.prior ? handedPlan(chosen) : chosen);
+    // The rule was only found now, so its shorter time limit is too.
+    if (!this.prior && plan.minutes < this.minutes) {
+      this.minutes = plan.minutes;
+      if (this.answered && !this.over) this.limit();
+    }
     g.accept(); // after the wait, so nothing the voice does is missed
     if (this.over) return g.close(1000, "done"); // the call ended while we were connecting
     this.gemini = g;
