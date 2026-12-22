@@ -8,7 +8,7 @@ A button on consult-matt.com that lets a visitor talk to Matthew from their brow
 
 1. The visitor presses the button and allows the microphone.
 2. The server checks the limits, then the assistant answers right away. It says it's automated and keeps a transcript, like on a phone call.
-3. If the visitor asks for Matthew, any screen where Front Desk is open and signed in rings, and he can answer there.
+3. Matthew can watch the words live and take over. If the visitor asks for him, any screen where Front Desk is open and signed in rings, and he can answer there.
 4. The call lands in the inbox as "Website visitor", with its transcript and message, and Matthew gets the usual email.
 5. If nobody can talk, or the call breaks, the visitor can leave a written message instead.
 
@@ -33,6 +33,14 @@ Every signed-in Front Desk page keeps one connection open that says when a visit
 **The assistant always answers first,** at once and with no ringing, whatever "Who answers" says for phone calls. Matthew chose this on December 22, 2026: he wants the assistant between him and anyone on the website. So a limit, or an assistant that breaks, leads to the message form and never straight to him.
 
 **Asking for Matthew** during the call rings the open screens for the usual ring time. If he doesn't answer, or presses **Can't talk now**, the visitor gets the message form. With no screen open, the assistant says he can't be connected and takes a message. His cell never rings for these, because that takes Twilio.
+
+**Taking over.** A website call shows as a live call with its words, like a phone call, and nothing rings. **Take over the call** connects Matthew from the page he's on, a phone's browser too. There is no cell and no key to press:
+
+1. His browser connects with the microphone. The assistant stops and says he's joining.
+2. Once the visitor has heard that, he's on, and the assistant is off. It takes 5 seconds at most, even if the assistant says nothing.
+3. If he goes away before he's on, the assistant says he couldn't join and carries on. After that, a dropped connection gives the visitor the message form.
+
+The live card can take up to 6 seconds to show a new call, and only shows while the page is in view.
 
 **One winner.** The referee that settles phone calls settles these, so two screens can't both get a visitor and a late tap is told what happened. The server decides when the ringing ends.
 
@@ -82,4 +90,5 @@ These come on top of the limits for every call: the monthly money limit and the 
 - **Caller rules don't apply,** because they go by phone number. A rule for hidden numbers doesn't count either.
 - **No phone charge.** Only the assistant's time is counted.
 - **Asking for Matthew** rings open Front Desk screens, never his cell.
-- **Take over, Hand off and Call back** go through Twilio, so they aren't offered on these calls.
+- **Take over** connects his browser, not his cell. It isn't in the Android app yet for these calls (plan 8.5).
+- **Hand off and Call back** go through Twilio, so they aren't offered.

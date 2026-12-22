@@ -159,6 +159,31 @@ export async function webCallTests({ BASE, ok, emails, sql, seen, script }) {
   script("hold"); r = await press("/web/call", someone()); t = await talk(r, { frames: 3 });
   ok("web call: a page that goes silent is let go", ended(t)?.how === "done" && !t.hung, x(t.said));
 
+  // Taking over from the assistant: he talks from the screen he's on (webring.js).
+  script("hold");
+  const live = async (id) => (await go("GET", "/api/live")).calls.find((c) => c.id === id), take = (id, how) => socket(`/api/calls/${id}/talk?take=1`, how);
+  const going = async () => { const way = await press("/web/call", someone()), v = await talk(way, { hold: true }); await wait(1000); return { way, v }; };
+  const rang = s1.said.length; ({ way, v } = await going());
+  let on = await live(way.id);
+  ok("web take over: a website call shows as live, with its words, and nothing rings", on?.lines.length > 0 && s1.said.length === rang, x(on));
+  ok("web take over: needs a sign-in, on this site", (await take(way.id, { cookie: "" })).status === 401 && (await take(way.id, { origin: "https://example.com" })).status === 403 && !!(await live(way.id)));
+  [o1, o2] = await Promise.all([take(way.id), take(way.id)]);
+  won = (await Promise.race([heard(o1, (m) => m.event === "joined").then((m) => m && o1), heard(o2, (m) => m.event === "joined").then((m) => m && o2)])); lost = won === o1 ? o2 : o1;
+  ok("web take over: the assistant is asked to say he's joining, then he's on, and only one screen gets it", !!won && lost.said[0]?.event === "ended" && seen().msgs.some((m) => /Matthew is joining us now/.test(m.realtimeInput?.text)) && !!(await heard(v, (m) => m.event === "owner")), x([o1.said, o2.said]));
+  await wait(300); const mark = v.bytes; won.w.send(Buffer.alloc(1280)); await wait(300);
+  ok("web take over: they hear each other, and the assistant is off", v.bytes === mark + 1280 && won.bytes > 1280 && !(await live(way.id)), x([v.bytes, mark, won.bytes]));
+  c = await until(`SELECT * FROM calls WHERE id = '${way.id}'`, (c) => c?.outcome === "owner" && c.ended_at === null);
+  ok("web take over: it's saved as a call he's on, with the assistant's part kept", c?.outcome === "owner" && c.ended_at === null && c.assistant_ended === "transfer" && sql(`SELECT count(*) AS n FROM transcript_lines WHERE call_id = '${way.id}'`)[0].n > 0, x(c));
+  won.w.terminate(); await wait(500);
+  c = await until(`SELECT * FROM calls WHERE id = '${way.id}'`, (c) => c?.ended_at);
+  ok("web take over: if he drops, the visitor is told and can leave a message", ended(v)?.how === "failed" && c?.outcome === "owner" && (await press("/web/message", from(visitors), { ...note, id: way.id, key: way.key })).sent, x([v.said, c]));
+  ok("web take over: too late once the call is over", /off that call/.test((await take(way.id).then(async (s) => (await wait(200), s))).said[0]?.why));
+  ({ way, v } = await going());
+  o1 = await take(way.id); o1.w.terminate(); await wait(5500);
+  ok("web take over: if he goes before he's on, the assistant keeps the call", !ended(v) && !v.said.some((m) => m.event === "owner") && !!(await live(way.id)) && seen().msgs.some((m) => /couldn't join after all/.test(m.realtimeInput?.text)), x(v.said));
+  o1 = await take(way.id); v.w.close(); await wait(500);
+  ok("web take over: the visitor leaves as he joins, and he is told", last(o1)?.event === "ended", x(o1.said));
+
   // A device that signs out stops hearing about calls.
   const mine = (await go("GET", "/api/devices")).devices.find((d) => d.thisOne).id;
   sql("DELETE FROM sign_in_codes"); await go("POST", "/api/code"); await go("POST", "/api/session", { code: emails.at(-1).text.match(/^(\d{4} \d{4})\n/)[1] });
