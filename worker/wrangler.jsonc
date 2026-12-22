@@ -5,7 +5,7 @@
   "durable_objects": { "bindings": [{ "name": "CALL", "class_name": "Call" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Call"] }],
   "d1_databases": [{ "binding": "DB", "database_name": "frontdesk", "database_id": "9b683f7d-3639-47c2-b7f4-34615a21c35b" }],
-  "triggers": { "crons": ["17 9 * * *"] }, // deletes old transcripts, about 3 AM Central
+  "triggers": { "crons": ["* * * * *"] }, // every minute: sends due reminders, deletes what is too old to keep
   "observability": { "enabled": true },
   "vars": {
     "GEMINI_MODEL": "gemini-live-1",

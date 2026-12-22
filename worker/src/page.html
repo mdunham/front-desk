@@ -73,6 +73,14 @@ dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 12px
 dt { color: var(--muted) } dd { margin: 0; font-weight: 600 }
 article .tags { margin-top: 12px }
 .who { margin-top: 8px; white-space: normal }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px }
+.actions button, .actions a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; font-size: 15px }
+.actions a { padding: 0 4px; color: inherit; font-weight: 600; text-underline-offset: 3px }
+.actions span { font-size: 14px; font-weight: 600 }
+#calls .line { margin-top: 14px }
+.line .label { display: block }
+.line p { margin: 2px 0 0; font-size: 17px; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere }
+#up { display: inline-flex; min-height: 44px; align-items: center; font-weight: 600; color: inherit }
 @media (max-width: 760px) {
   header { padding: 0 12px; gap: 8px } header .name { display: none } header nav { margin-left: 0 }
   #threads { width: 100%; border: 0 } #thread > div { padding: 8px 14px 32px }
@@ -115,6 +123,7 @@ main.wide #error { position: fixed; bottom: 16px; left: 50%; transform: translat
   <section id="thread" aria-label="Conversation">
     <div>
       <a id="back" href="#">Back to inbox</a>
+      <a id="up" hidden>Back to conversation</a>
       <h1 id="title"></h1>
       <p id="sub"></p>
       <div id="calls"></div>
@@ -153,7 +162,9 @@ async function busy(work) {
 }
 const make = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(Boolean)); return e; };
 let filter = "all", drawn = "", asked = 0;
-const openId = () => (location.hash.match(/^#(p\d+|CA[0-9a-f]{32})$/) || [])[1];
+// "#p3" is a conversation. "#p3/CA..." is one call's transcript inside it.
+const route = () => location.hash.match(/^#(p\d+|CA[0-9a-f]{32})(?:\/(CA[0-9a-f]{32}))?$/) || [];
+const openId = () => route()[1];
 function forget() {
   asked++; drawn = "";
   for (const id of ["rows", "calls", "title", "sub"]) $(id).replaceChildren();
@@ -193,38 +204,72 @@ function row(c) {
 }
 
 const tag = (text, more = "") => make("span", { className: `tag ${more}`, textContent: text });
-function card(call, dated) {
+// A tap is only shown once the server confirms it: the page reloads what the server has.
+const act = (method, path, body) => busy(async () => {
+  const r = await ask(method, path, body);
+  await load();
+  if (!r.ok && r.status !== 401) error(r.error);
+});
+const button = (textContent, onclick, className = "plain") => make("button", { type: "button", className, textContent, onclick });
+// Reminders are at 3 PM Central, wherever the browser is.
+const central = (t) => new Date(t).toLocaleDateString("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric" });
+const threeOn = (t) => (central(t) === central(Date.now()) ? "today at 3" : central(t) === central(Date.now() + 86400e3) ? "tomorrow at 3" : `${central(t)} at 3`);
+function reminder(call, next) {
+  const path = `/api/calls/${call.id}/reminder`;
+  if (call.remindAt) return [make("span", { textContent: `Email reminder ${threeOn(call.remindAt)}` }), button("Cancel reminder", () => act("DELETE", path))];
+  return [button(`Remind me ${threeOn(next).replace("today ", "")}`, () => act("PUT", path, { at: next }))];
+}
+// "link" is where the transcript is, when the card isn't already on it.
+function card(call, next, dated, link) {
   const took = call.messages.some((m) => m.kind === "message");
   const voicemail = call.messages.find((m) => m.kind === "voicemail");
   const [text, color] = label(call, took, voicemail?.seconds);
+  // With one request, Done sits with the other buttons. With two, each has its own, so it's clear which one is finished.
+  const finish = (m) => {
+    const path = `/api/messages/${m.id}/done`;
+    return m.done ? [make("span", { textContent: "Done" }), button("Reopen", () => act("DELETE", path))] : [button("Done", () => act("PUT", path), "")];
+  };
+  const alone = call.messages.length === 1;
   const lines = call.messages.flatMap((m) => {
-    if (m.kind === "voicemail") return [make("p", { textContent: "Listen in the Twilio console." })];
+    const done = !alone && make("div", { className: "actions" }, ...finish(m));
+    if (m.kind === "voicemail") return [make("p", { textContent: "Listen in the Twilio console." }), done].filter(Boolean);
     const facts = [["Call back", m.callback], ["Best time", m.bestTime]].filter(([, v]) => v);
     const who = [m.name, m.company].filter(Boolean).join(", "); // kept per call, since a number can have several callers
     return [make("p", { className: "reason", textContent: m.reason || "No reason given" }),
       facts.length && make("dl", {}, ...facts.flatMap(([k, v]) => [make("dt", { textContent: k }), make("dd", { textContent: v })])),
-      who && make("div", { className: "quiet who", textContent: who })].filter(Boolean);
+      who && make("div", { className: "quiet who", textContent: who }), done].filter(Boolean);
   });
-  const tags = [call.messages.some((m) => m.urgent && !m.done) && tag("Urgent", "urgent"), call.messages.some((m) => !m.done) && tag("Needs you")].filter(Boolean);
+  const open = call.messages.some((m) => !m.done);
+  const tags = [call.messages.some((m) => m.urgent && !m.done) && tag("Urgent", "urgent"), open && tag("Needs you")].filter(Boolean);
+  const more = [...(alone ? finish(call.messages[0]) : []), ...(open ? reminder(call, next) : []), call.transcript && link && make("a", { href: link, textContent: "Transcript" })].filter(Boolean);
   return make("article", { className: color === "blue" ? "blue" : "" },
     make("div", { className: "head" },
       make("div", { className: `label ${color}` }, color === "blue" && make("span", { className: "mark", ariaHidden: "true" }), text),
       make("time", { className: "quiet", textContent: dated ? `${day(call.at)}, ${clock(call.at)}` : clock(call.at) })),
-    ...lines, tags.length && make("div", { className: "tags" }, ...tags));
+    ...lines, tags.length && make("div", { className: "tags" }, ...tags), more.length && make("div", { className: "actions" }, ...more));
+}
+// The message first, then what was said.
+function said(one) {
+  const who = one.name?.split(/\s+/)[0] || "Caller";
+  return [card(one.call, one.nextThree, true), make("h2", { textContent: "What was said" }),
+    ...(one.lines.length ? one.lines.map((l) => make("div", { className: "line" },
+      make("span", { className: `label ${l.who === "Assistant" ? "blue" : ""}`, textContent: l.who === "Caller" ? who : l.who }),
+      make("p", { textContent: l.text })))
+      : [make("p", { textContent: "No transcript is kept for this call." })])];
 }
 // Open requests first, newest on top. Then the rest, under a heading for each day.
-function timeline(calls) {
+function timeline({ calls, nextThree }, id) {
   const open = calls.filter((c) => c.messages.some((m) => !m.done)), rest = calls.filter((c) => !open.includes(c));
-  return [open.length && make("h2", { textContent: "Needs you" }), ...open.reverse().map((c) => card(c, true)),
-    ...rest.flatMap((c, i) => [(!i || day(c.at) !== day(rest[i - 1].at)) && make("h2", { textContent: day(c.at) }), card(c)])].filter(Boolean);
+  return [open.length && make("h2", { textContent: "Needs you" }), ...open.reverse().map((c) => card(c, nextThree, true, `#${id}/${c.id}`)),
+    ...rest.flatMap((c, i) => [(!i || day(c.at) !== day(rest[i - 1].at)) && make("h2", { textContent: day(c.at) }), card(c, nextThree, false, `#${id}/${c.id}`)])].filter(Boolean);
 }
 
 // Fetches the list and the open conversation. Only redraws when something changed, so focus stays put.
 async function load() {
-  const mine = ++asked, id = openId(), devices = location.hash === "#devices";
+  const mine = ++asked, [, id, sid] = route(), devices = location.hash === "#devices";
   const [list, one] = await Promise.all([
     ask("GET", devices ? "/api/devices" : `/api/inbox?filter=${filter}`),
-    !devices && id ? ask("GET", `/api/conversations/${id}`) : null,
+    !devices && id ? ask("GET", sid ? `/api/calls/${sid}` : `/api/conversations/${id}`) : null,
   ]);
   if (mine !== asked) return; // something newer was asked for
   if (list.status === 401 || one?.status === 401) return show(waiting.get() ? "enter" : "start");
@@ -239,7 +284,7 @@ async function load() {
     b.textContent = { all: "All", needs: "Needs you", missed: "Missed" }[b.dataset.filter] + (n ? ` ${n}` : "");
     b.setAttribute("aria-pressed", String(b.dataset.filter === filter));
   }
-  const now = JSON.stringify([filter, id, day(Date.now()), list.conversations, one]);
+  const now = JSON.stringify([filter, id, sid, day(Date.now()), list.conversations, one]);
   if (now === drawn) return;
   drawn = now;
   $("rows").replaceChildren(...(list.conversations.length ? list.conversations.map(row)
@@ -248,8 +293,11 @@ async function load() {
   const first = !id && filter === "all" && !list.conversations.length;
   $("inbox").classList.toggle("first", first);
   $("title").textContent = first ? "No calls yet" : one?.ok ? one.name || phone(one.number) : "";
-  $("sub").textContent = one?.ok ? [one.company, one.name && phone(one.number)].filter(Boolean).join(", ") : id ? "That conversation isn't here any more." : first ? "Calls will appear here after someone calls your business line." : list.conversations.length ? "Select a conversation." : "";
-  $("calls").replaceChildren(...(one?.ok ? timeline(one.calls) : []));
+  $("up").hidden = !sid;
+  $("back").hidden = !!sid;
+  if (sid) $("up").href = `#${id}`;
+  $("sub").textContent = one?.ok ? [one.company || one.call?.messages.findLast((m) => m.company)?.company, one.name && phone(one.number)].filter(Boolean).join(", ") : id ? "That conversation isn't here any more." : first ? "Calls will appear here after someone calls your business line." : list.conversations.length ? "Select a conversation." : "";
+  $("calls").replaceChildren(...(one?.ok ? (sid ? said(one) : timeline(one, id)) : []));
 }
 
 function showDevices(devices) {
