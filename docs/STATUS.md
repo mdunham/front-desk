@@ -7,8 +7,7 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 
 ## Waiting on Matthew
 
-- [ ] Upgrade Twilio (auto-recharge off) and buy one 620 number. Set "A call comes in" to POST `https://fd.consult-matt.com/voice`.
-- [ ] On that number, also set "Call status changes" to POST `https://fd.consult-matt.com/status`, so a caller who hangs up ends the call everywhere.
+- [ ] Upgrade Twilio (auto-recharge off) and buy one 620 number. Set "A call comes in" to POST `https://fd.consult-matt.com/voice`. Also set "Call status changes" to POST `https://fd.consult-matt.com/status`, so a hang-up ends the call everywhere.
 - [ ] Then run the five calls in `docs/phase-1-test.md`.
 - [ ] For 2.7: connect Cloudflare to GitHub once. Unverified whether the GitHub billing lock affects Cloudflare's builds.
 - [ ] Before using collect calls: a prepaid account with the calling service, automatic refill off.
@@ -22,9 +21,8 @@ Nothing here has taken a real call yet.
 - [ ] Describe a rule: it has only met a pretend model. Try one with the real Google key and read the form (`worker/src/describe.js`).
 - [ ] Call back: the cell rings, pressing 1 connects, the other phone shows the business number, and the cell's voicemail never connects anyone.
 - [ ] The cost estimate: after the first real calls, compare the Business line screen with the Twilio and Google bills. How often Google reports usage during a call is a guess until then (`reportedCost` in `worker/src/prices.js`).
-- [ ] Test by typing: with the real Google key, check the three answers read like the assistant.
+- [ ] With the real Google key. Test by typing: the three answers read like the assistant. Fix this answer: it picks the right fact and spots one that disagrees.
 - [ ] Talk to the draft: with the real Google key, on a laptop and on the phone, check you hear it, it hears you, and it doesn't hear itself.
-- [ ] Fix this answer: with the real Google key, check it picks the right fact and spots one that disagrees.
 - [ ] The stall watchdog's timing (nudge after 6 quiet seconds, ring Matthew 5 seconds later).
 
 ## Finished
