@@ -17,6 +17,7 @@ const CHOICES = {
 };
 const MOST_BLOCKED = 500;
 const DESCRIPTIONS_A_DAY = 20; // rules filled in from a description
+const TALKS_A_DAY = 5; // each uses one of the voice connections that calls need too
 const RINGING = 90e3; // long enough to ring the cell and press 1
 
 const days = (now) => { const { year, month, day } = inCentral(now), two = (n) => String(n).padStart(2, "0"); return { month: `${year}-${two(month)}`, day: `${year}-${two(month)}-${two(day)}` }; };
@@ -90,6 +91,15 @@ const methods = {
     const most = Math.max(TEXT_MOST, size);
     const { month, day } = days(now);
     if (sql.exec("SELECT count(*) AS n FROM costs WHERE day = ? AND call_id LIKE 'rule:%'", day).one().n >= DESCRIPTIONS_A_DAY) return { why: "day" };
+    if (costs(sql, env, now).total + most > settings(sql, env).monthlyLimit * 1e6) return { why: "month" };
+    sql.exec("INSERT INTO costs (call_id, month, day, assistant) VALUES (?, ?, ?, ?)", id, month, day, most);
+    return {};
+  },
+  // Room for one talk test (talk.js). The most it could cost is set aside, and settled with spent(). It
+  // counts toward the money, not the day's assistant calls.
+  talk(sql, env, id, most, now = Date.now()) {
+    const { month, day } = days(now);
+    if (sql.exec("SELECT count(*) AS n FROM costs WHERE day = ? AND call_id LIKE 'talk:%'", day).one().n >= TALKS_A_DAY) return { why: "day" };
     if (costs(sql, env, now).total + most > settings(sql, env).monthlyLimit * 1e6) return { why: "month" };
     sql.exec("INSERT INTO costs (call_id, month, day, assistant) VALUES (?, ?, ?, ?)", id, month, day, most);
     return {};

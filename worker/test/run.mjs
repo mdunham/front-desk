@@ -13,6 +13,7 @@ import { setupTests, builtInCall } from "./setup.mjs";
 import { matchingTests, explainTests, rulesTests } from "./rules.mjs";
 import { describeTests } from "./describe.mjs";
 import { topicsTests } from "./topics.mjs";
+import { talkTests } from "./talk.mjs";
 import { collectRuleTests, collectTests } from "./collect.mjs";
 const TOKEN = "test-token", PORT = 8799, BASE = `http://127.0.0.1:${PORT}`, emails = [];
 let script = "ok", fails = 0, seen = {}, usage = null, refused = 0;
@@ -191,6 +192,7 @@ try {
   await setupTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), post, mk, seen: () => seen, refused: () => refused });
   await rulesTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), post, mk, seen: () => seen });
   await describeTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), writer });
+  await talkTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), seen: () => seen, script: (s) => (script = s), refused: () => refused });
   await topicsTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), post, mk, call, seen: () => seen });
   await collectTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), post, mk, seen: () => seen, hold: () => (script = "hold") });
 } catch (e) { fails++; console.log("FAIL crashed", e, log.slice(-2500)); }
