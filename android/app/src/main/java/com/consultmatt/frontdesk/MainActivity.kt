@@ -34,9 +34,10 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val api = Api(PhoneJar(applicationContext))
         val alerts = Alerts(applicationContext)
+        val notes = Notes(getSharedPreferences("notes", Context.MODE_PRIVATE))
         alerts.keepChecking()
         if (savedInstanceState == null) take(intent)
-        setContent { App(api, showing, alerts, opened) { opened = null } }
+        setContent { App(api, showing, alerts, notes, opened) { opened = null } }
     }
 
     override fun onNewIntent(intent: Intent) {

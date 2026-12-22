@@ -35,26 +35,34 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 /** The live words, kept for as long as you're signed in. */
 class Live {
     var calls by mutableStateOf(emptyList<OnAir>())
     var hidden by mutableStateOf(emptySet<String>())
     var behind by mutableStateOf(false)
+    var ended by mutableStateOf(emptyList<Ended>())
+    var nextThree by mutableStateOf(0L)
     val shown get() = calls.firstOrNull { it.id !in hidden }
     val waiting get() = shown == null && calls.any { it.ended == null }
+    fun heard(reply: JSONObject, notes: Notes) {
+        calls = heardLive(calls, reply, hidden, System.currentTimeMillis())
+        nextThree = reply.optLong("nextThree")
+        ended = endedCalls(ended, reply, notes)
+    }
     fun hide(call: OnAir) = if (call.ended == null) hidden = hidden + call.id else calls = calls - call
 }
 
 /** Asks every 2 seconds during a call and every 6 otherwise, only while the app is on screen. */
 @Composable
-fun FollowLive(api: Api, showing: Boolean, live: Live, signedOut: () -> Unit) {
+fun FollowLive(api: Api, showing: Boolean, live: Live, notes: Notes, signedOut: () -> Unit) {
     LaunchedEffect(showing) {
         while (showing) {
             val reply = withContext(Dispatchers.IO) { api.live() }
             if (!api.signedIn) return@LaunchedEffect signedOut()
             live.behind = !reply.ok
-            if (reply.ok) live.calls = heardLive(live.calls, reply.body, live.hidden, System.currentTimeMillis())
+            if (reply.ok) live.heard(reply.body, notes)
             delay(if (live.calls.any { it.ended == null }) 2_000 else 6_000)
         }
     }

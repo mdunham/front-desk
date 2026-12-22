@@ -210,12 +210,12 @@ textarea { display: block; width: 100%; box-sizing: border-box; margin-bottom: 1
 #liveWords b { display: block; font-size: 14px; color: var(--muted) } #liveWords .blue b { color: var(--ai) }
 #liveWords .blue { color: var(--ink) }
 .note { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line) }
-.note p { margin: 2px 0 0; color: var(--ink); white-space: pre-wrap } .note .actions { margin-top: 4px } .note textarea { margin: 6px 0 8px }
+.note p { margin: 2px 0 0; color: var(--ink); white-space: pre-wrap } .note .actions { margin-top: 0 } .note .actions button.link { padding: 0 } .note textarea { margin: 6px 0 8px }
 #ended { position: fixed; z-index: 1; right: 16px; bottom: 16px; width: min(420px, calc(100vw - 32px)); max-height: calc(100dvh - 96px); overflow-y: auto; box-sizing: border-box; padding: 16px; border: 1px solid var(--edge); border-radius: 14px; background: #fff; box-shadow: 0 12px 40px rgba(20,22,26,.18); overflow-wrap: anywhere }
 #ended h2 { margin: 4px 0 0; font-size: 22px; letter-spacing: -.01em; text-transform: none; color: var(--ink) }
 #ended p { margin: 4px 0 0; font-size: 15px } #ended .request { margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: var(--ai-tint) } #ended .request p { color: var(--ink); font-size: 16px }
 #ended .request.own { background: var(--panel) }
-#ended > a { display: inline-flex; align-items: center; min-height: 44px; color: inherit; font-weight: 600; text-underline-offset: 3px }
+#ended > .row { align-items: center; margin-top: 8px } #ended .row button { min-height: 44px; padding: 0 16px; font-size: 15px } #ended .row a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; color: inherit; font-weight: 600; text-underline-offset: 3px }
 #live button, #liveShow { min-height: 44px } #liveTake { margin-bottom: 8px }
 #liveShow { position: fixed; z-index: 2; right: 16px; bottom: 16px; background: var(--ai); border-color: var(--ai) }
 [hidden] { display: none !important }
