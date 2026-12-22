@@ -15,7 +15,7 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 
 ## Finished
 
-- Starter code: 25 of 25 pretend-call tests pass (Dec 21, 2026)
+- Starter code: 30 of 30 pretend-call tests pass on PR #1, including Codex's three findings (Dec 21, 2026)
 
 ## Open problem
 

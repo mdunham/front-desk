@@ -88,13 +88,13 @@ export default {
 };
 
 async function email(env, subject, text) {
-  if (!env.RESEND_API_KEY || !env.OWNER_EMAIL) return console.log("email not set up:", subject);
+  if (!env.RESEND_API_KEY || !env.OWNER_EMAIL) return console.log("email not set up"); // the subject names the caller
   const r = await fetch(env.RESEND_URL || "https://api.resend.com/emails", {
     method: "POST",
     headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, "content-type": "application/json" },
     body: JSON.stringify({ from: env.RESEND_FROM || "Front desk <onboarding@resend.dev>", to: [env.OWNER_EMAIL], subject: subject.replace(/\s+/g, " ").slice(0, 150), text }),
   });
-  if (!r.ok) console.error("email failed", r.status, await r.text());
+  if (!r.ok) console.error("email failed", r.status);
 }
 
 const S = (description) => ({ type: "STRING", description });
@@ -122,6 +122,7 @@ export class Call extends DurableObject {
     if (this.queue) return;
     Object.assign(this, { from, up: new Up2(), down: new Down3(), pending: [], outbox: [], lines: [], messages: [], gaps: [], began: Date.now(), queue: Promise.resolve() });
     this.timers = [setTimeout(() => this.twilio || this.finish("done"), 20e3)]; // the audio line never opened
+    this.playingUntil = 0; // when the caller will have heard everything sent so far
     this.connect().catch((e) => { console.error("voice service", e.message); this.finish("failed"); });
   }
   async warm(from) { this.begin(from); }
@@ -146,13 +147,17 @@ export class Call extends DurableObject {
       for (const o of this.outbox.splice(0)) this.play(o);
       this.timers.push(
         setTimeout(() => this.spoke || this.finish("failed"), 8000),
+        setInterval(() => this.watch(), 1000), // clearTimeout stops this too
         setTimeout(() => this.tell("The call has reached its time limit. Say so kindly, offer that Matthew will call back, say goodbye, then call end_call."), (+this.env.MAX_MINUTES || 6) * 60e3),
         setTimeout(() => this.finish("done"), (+this.env.MAX_MINUTES || 6) * 60e3 + 30e3),
       );
     } else if (m.event === "media" && m.media.track !== "outbound") {
       if (this.over || !this.queue) return;
       const heard = decodeMulaw(fromB64(m.media.payload));
-      if (heard.reduce((a, x) => a + Math.abs(x), 0) / heard.length > 400) this.lastVoice = Date.now();
+      if (heard.reduce((a, x) => a + Math.abs(x), 0) / heard.length > 400) {
+        this.lastVoice = this.callerAt = Date.now();
+        if (Date.now() > this.playingUntil) this.owe();
+      }
       this.pending.push(...pcmBytes(this.up.run(heard)));
       if (this.pending.length >= 1280) { // 40 ms, the most Google suggests for low delay
         const audio = { data: toB64(Uint8Array.from(this.pending)), mimeType: "audio/pcm;rate=16000" };
@@ -167,8 +172,10 @@ export class Call extends DurableObject {
     const base = this.env.GEMINI_URL || "https://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
     const r = await fetch(`${base}?key=${encodeURIComponent(this.env.GEMINI_API_KEY)}`, { headers: { upgrade: "websocket" } });
     if (!r.webSocket) throw new Error("no connection, status " + r.status);
-    const g = (this.gemini = r.webSocket);
+    const g = r.webSocket;
     g.accept();
+    if (this.over) return g.close(1000, "done"); // the call ended while we were connecting
+    this.gemini = g;
     g.addEventListener("message", (e) => {
       // Frames can arrive as text or binary. The queue keeps them in order.
       this.queue = this.queue.then(async () => {
@@ -188,7 +195,21 @@ export class Call extends DurableObject {
   }
 
   send(o) { try { this.gemini?.send(JSON.stringify(o)); } catch (e) { console.error("send", e.message); } }
-  tell(text) { this.send({ realtimeInput: { text } }); }
+  tell(text) { this.owe(); this.send({ realtimeInput: { text } }); }
+  owe() { this.owed ??= Date.now(); } // the assistant should be saying something
+
+  // The voice can stall without closing its connection. Nudge it once, then ring the owner.
+  watch() {
+    const now = Date.now();
+    if (this.talking && now > this.playingUntil + 3000) this.owe(); // a sentence that never finished
+    if (!this.owed || this.leaving || now < this.playingUntil) return;
+    if (this.nudged) return void (now - this.nudged > 5000 && this.finish("failed"));
+    const since = Math.max(this.owed, this.playingUntil, this.heardAt || 0);
+    // Quiet for 6 seconds, or 20 seconds of nothing from the voice on a noisy line.
+    if (now - Math.max(since, this.callerAt || 0) < 6000 && now - since < 20e3) return;
+    this.nudged = now;
+    this.send({ realtimeInput: { text: "The caller is waiting. Answer them now in one short sentence." } });
+  }
   play(o) {
     if (!this.stream) return void this.outbox.push(o);
     try { this.twilio.send(JSON.stringify({ streamSid: this.stream, ...o })); } catch {}
@@ -207,15 +228,27 @@ export class Call extends DurableObject {
     const c = m.serverContent;
     if (c) {
       if (c.interrupted || c.turnComplete) this.talking = false;
-      if (c.interrupted) { this.play({ event: "clear" }); this.down.reset(); }
-      if (c.inputTranscription?.text) this.note("Caller", c.inputTranscription.text);
+      // A finished turn owes nothing. One that was cut off doesn't count: the caller is still waiting.
+      if (c.turnComplete && !this.cut) this.owed = this.nudged = undefined;
+      if (c.interrupted || c.turnComplete) this.cut = !!c.interrupted && !c.turnComplete;
+      if (c.interrupted) { this.play({ event: "clear" }); this.down.reset(); this.playingUntil = 0; }
+      if (c.inputTranscription?.text) {
+        this.note("Caller", c.inputTranscription.text);
+        this.heardAt = Date.now();
+        this.nudged = undefined;
+        // Text can trail the audio. Words that arrive while we're still talking aren't a new question.
+        if (Date.now() >= this.playingUntil) this.owe();
+      }
       if (c.outputTranscription?.text) this.note("Assistant", c.outputTranscription.text);
       for (const part of c.modelTurn?.parts || []) {
         if (!part.inlineData?.data) continue;
         if (!this.talking && this.spoke && this.lastVoice) { this.gaps.push(Date.now() - this.lastVoice); this.lastVoice = 0; }
         this.spoke = this.talking = true;
+        this.owed = this.nudged = undefined;
+        this.heardAt = Date.now();
         const out = this.down.run(bytesPcm(fromB64(part.inlineData.data)));
         if (out.length) this.play({ event: "media", media: { payload: toB64(out) } });
+        this.playingUntil = Math.max(this.playingUntil, Date.now()) + out.length / 8; // 8 bytes a millisecond
       }
     }
     if (m.toolCall) {
@@ -227,6 +260,7 @@ export class Call extends DurableObject {
         else result = "unknown tool";
         return { id: f.id, name: f.name, response: { result } };
       });
+      this.owe();
       this.send({ toolResponse: { functionResponses } });
     }
     if (m.goAway) this.tell("The line is about to drop. Wrap up in one sentence, then call end_call.");
