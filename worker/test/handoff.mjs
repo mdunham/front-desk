@@ -63,6 +63,9 @@ export async function handOffTests({ BASE, ok, sql, post, mk, placed, twilio, ho
   ok("hand off: says it's automated and keeps a transcript", /Matthew asked me to take a message.*automated assistant.*transcript/.test(seen().first), seen().first);
   ok("hand off: told its one job", /HANDED OVER/.test(seen().setup.systemInstruction.parts[0].text));
   ok("hand off: now an assistant call, not yours", !(await yours(p)) && (await api("/api/live")).calls.some((c) => c.id === p.CallSid));
+  n = placed.length;
+  r = await hand(p);
+  ok("hand off: a late tap from another device doesn't move them again", r.status === 409 && placed.length === n, JSON.stringify(r));
   seen().ws.send(Buffer.from(JSON.stringify({ serverContent: { inputTranscription: { text: "Tell him Joe called." } } })));
   await wait(400);
   w.close();

@@ -275,11 +275,13 @@ export class Call extends DurableObject {
     const rec = await this.record();
     if (await this.ctx.storage.get("handed")) return { why: "asked" };
     if (!rec.ownerAt || rec.endedAt) return { why: "gone" };
-    const ring = await this.ctx.storage.get("ring"), { paidSeconds, voiceCost, assistantSeconds } = rec;
-    await this.ctx.storage.put("handed", { paidSeconds, voiceCost, assistantSeconds, ring });
+    const ring = await this.ctx.storage.get("ring"), { paidSeconds, voiceCost, assistantSeconds, ownerAt } = rec;
+    await this.ctx.storage.put("handed", { paidSeconds, voiceCost, assistantSeconds, ownerAt, ring });
     // A ring from before is over: a later one must not think Matthew already took it.
     if (ring) await this.ctx.storage.put("ring", { ...ring, state: "handed", owner: false, key: undefined });
-    await this.save({ voiceCost: undefined }); // so the money just set aside isn't replaced by the old cost
+    // He is off the call, so a later tap is refused until he takes it again. No cost here, so the money just
+    // set aside isn't replaced by the old figure.
+    await this.save({ ownerAt: undefined, voiceCost: undefined });
     await this.copying;
     return {};
   }
@@ -288,7 +290,7 @@ export class Call extends DurableObject {
     if (!h) return;
     await this.ctx.storage.delete("handed");
     if (h.ring) await this.ctx.storage.put("ring", h.ring);
-    await this.save({ voiceCost: h.voiceCost });
+    await this.save({ ownerAt: h.ownerAt, voiceCost: h.voiceCost });
   }
   async handed() { return !!(await this.ctx.storage.get("handed")); }
   async handoffDone() { await this.ctx.storage.delete("handed"); }
