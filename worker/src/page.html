@@ -1430,32 +1430,35 @@ function drawWeb() {
   if (ring && !bell) { ding(); bell = setInterval(() => { ding(); document.title = document.title === plainTitle ? "Website visitor calling" : plainTitle; }, 3e3); }
   if (!ring && bell) { clearInterval(bell); bell = null; document.title = plainTitle; }
   $("webState").textContent = ring ? "Calling now" : on ? "You're on a call" : busy ? "Connecting\u2026" : "Website call";
-  $("webSays").textContent = ring ? ring.why || "They asked your assistant for you. If you don't answer, they can leave a message." : busy ? "This part isn't written down." : onWeb?.over || "";
+  $("webSays").textContent = ring ? ring.why || "They asked your assistant for you. If you don't answer, they can leave a message." : busy ? (onWeb.take && !on ? "The assistant is telling them you're joining." : "This part isn't written down.") : onWeb?.over || "";
   for (const [id, yes] of [["webAnswer", ring], ["webPass", ring], ["webMute", on], ["webHang", busy], ["webClose", onWeb?.over && !ring]]) $(id).hidden = !yes;
   webClock();
+  drawEnded(); // waits its turn under this card
 }
 function webClock() {
   const s = onWeb?.began && !onWeb.over && Math.floor((Date.now() - onWeb.began) / 1000);
   $("webTime").textContent = onWeb?.began && !onWeb.over ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : "";
 }
 setInterval(webClock, 500);
-async function answerWeb() {
-  const ring = rings[0];
-  if (!ring || (onWeb && !onWeb.over)) return;
+const answerWeb = () => rings[0] && joinWeb(rings[0]);
+// Answers a ring, or with `take`, takes the call from the assistant, which tells the visitor he's joining.
+async function joinWeb(ring) {
+  if (onWeb && !onWeb.over) return;
   stopTalk("Stopped.");
-  const t = onWeb = { sound: new (window.AudioContext || window.webkitAudioContext)(), playing: [], until: 0, rate: 16000 };
+  const t = onWeb = { sound: new (window.AudioContext || window.webkitAudioContext)(), playing: [], until: 0, rate: 16000, take: ring.take };
   drawWeb();
   try { t.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
-  catch { if (onWeb === t) { leaveWeb(); ring.why = "The microphone isn't available. Allow it for this site, then answer again."; drawWeb(); } return; }
+  catch { if (onWeb === t && ring.take) leaveWeb("The microphone isn't available. Allow it for this site, then try again. The assistant still has the call."); else if (onWeb === t) { leaveWeb(); ring.why = "The microphone isn't available. Allow it for this site, then answer again."; drawWeb(); } return; }
   if (onWeb !== t) return t.mic.getTracks().forEach((track) => track.stop());
   t.sound.resume();
-  t.ws = new WebSocket(`${location.origin.replace(/^http/, "ws")}/api/calls/${ring.id}/talk?round=${ring.round}`);
+  t.ws = new WebSocket(`${location.origin.replace(/^http/, "ws")}/api/calls/${ring.id}/talk?${ring.take ? "take=1" : `round=${ring.round}`}`);
   t.ws.binaryType = "arraybuffer";
-  t.ws.onclose = () => { if (onWeb === t) leaveWeb("The connection dropped. They can leave a message."); };
+  t.ws.onclose = () => { if (onWeb === t) leaveWeb(ring.take && !t.began ? "The connection dropped. The assistant still has the call." : "The connection dropped. They can leave a message."); };
   t.ws.onmessage = (e) => {
     if (onWeb !== t) return;
     if (typeof e.data !== "string") return talkPlay(t, new Int16Array(e.data));
     const m = JSON.parse(e.data);
+    if (m.event === "joined" && ring.take) { hiddenCalls.add(ring.id); drawLive(); } // this card shows it now
     if (m.event === "joined") { rings = rings.filter((r) => r.id !== ring.id); ring.alert?.close(); t.began = Date.now(); $("webMute").textContent = "Mute"; $("webMute").setAttribute("aria-pressed", "false"); talkListen(t); drawWeb(); }
     if (m.event === "ended") { rings = rings.filter((r) => r.id !== ring.id); leaveWeb(m.why || (m.how === "failed" ? "The connection dropped. They can leave a message." : "They hung up.")); }
   };
@@ -1475,7 +1478,7 @@ function leaveWeb(why) {
   drawWeb();
 }
 $("webAnswer").onclick = answerWeb;
-$("webHang").onclick = () => leaveWeb("You hung up.");
+$("webHang").onclick = () => leaveWeb();
 $("webClose").onclick = () => { onWeb = null; drawWeb(); };
 $("webMute").onclick = () => { onWeb.muted = !onWeb.muted; $("webMute").textContent = onWeb.muted ? "Unmute" : "Mute"; $("webMute").setAttribute("aria-pressed", !!onWeb.muted); };
 $("webPass").onclick = async () => {
@@ -1555,7 +1558,7 @@ function closeEnded(id) {
 }
 function drawEnded() {
   const c = endedNow.find((e) => !closed.has(e.id)), box = $("ended");
-  box.hidden = !c || !$("live").hidden; // a call going on now comes first
+  box.hidden = !c || !$("live").hidden || !$("webCall").hidden; // a call going on now comes first
   if (!c) { box.dataset.drawn = ""; return box.replaceChildren(); }
   const now = JSON.stringify([c, nextThree]);
   if (box.dataset.drawn === now) return;
@@ -1605,7 +1608,7 @@ function drawLive() {
   const state = c.mine ? "You're on a call" : c.ended ? "The assistant is off this call" : "Assistant is on the call";
   if ($("liveState").textContent !== state) $("liveState").textContent = state;
   $("liveWho").textContent = c.name || phone(c.from || "");
-  $("liveTake").hidden = !!c.ended || !!c.from?.startsWith("web:"); // no phone to ring for these
+  $("liveTake").hidden = !!c.ended;
   $("liveTake").disabled = !!c.ringing || taking === c.id;
   $("liveTake").textContent = c.mine ? "Hand off to the assistant" : "Take over the call";
   words.hidden = !!c.mine;
@@ -1865,7 +1868,8 @@ $("liveHide").onclick = () => {
 };
 // The assistant stays on until you press 1, so nothing here can strand the caller.
 $("liveTake").onclick = async () => {
-  const { id, mine } = liveShown();
+  const { id, mine, from } = liveShown();
+  if (from?.startsWith("web:")) return joinWeb({ id, take: true }); // no phone in this: he talks from this screen
   taking = id;
   refused = null;
   drawLive();

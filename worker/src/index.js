@@ -3,7 +3,7 @@ import { livePlan } from "./setup.js";
 import { decodeMulaw, Up2, Down3, fromB64, toB64, pcmBytes, bytesPcm } from "./audio.js";
 import { writeCall, forgetOldTranscripts, isWeb } from "./store.js";
 import { webCallApi } from "./webcall.js";
-import { screens, openScreens, passOn, startAssistant, afterAssistant, leave, joinOwner, tooFast } from "./webring.js";
+import { screens, openScreens, passOn, startAssistant, afterAssistant, leave, joinOwner, joinNow, tooFast } from "./webring.js";
 import { api, webPage, visitorPage, forgetOldSignIns } from "./signin.js";
 import { sendReminders } from "./reminders.js";
 import { callBackTwiml } from "./callback.js";
@@ -436,7 +436,7 @@ export class Call extends DurableObject {
     const { pathname, searchParams } = new URL(request.url);
     if (pathname === "/api/setup/talk") return talk(this, this.env);
     if (pathname === "/api/screen") return screens.open(this.ctx, searchParams.get("by"));
-    if (pathname.startsWith("/api/calls/")) return joinOwner(this, searchParams.get("by"), +searchParams.get("round"));
+    if (pathname.startsWith("/api/calls/")) return joinOwner(this, searchParams.get("by"), +searchParams.get("round"), searchParams.has("take"));
     const minutes = await this.ctx.storage.get("minutes"), { from } = await this.record();
     if (this.twilio) return new Response("busy", { status: 409 });
     // A visitor who was turned away also holds a way in, for a written message. Only a call whose limits were
@@ -501,7 +501,7 @@ export class Call extends DurableObject {
   }
   // Sound from the caller. `up` turns a phone's 8 kHz into the 16 kHz Google hears.
   hear(heard, up) {
-    if (this.over || !this.queue) return;
+    if (this.over || !this.queue || this.joining) return;
     if (heard.reduce((a, x) => a + Math.abs(x), 0) / heard.length > 400) {
       this.lastVoice = this.callerAt = Date.now();
       if (Date.now() > this.playingUntil && !this.listening) this.owe();
@@ -545,6 +545,7 @@ export class Call extends DurableObject {
     } else if (m.event === "dtmf" && m.dtmf?.digit === "0") this.finish("transfer"); // no waiting, even if a goodbye is playing
     else if (m.event === "mark" && m.mark.name === "leave") this.finish(this.leaving);
     else if (m.event === "mark" && m.mark.name === "pressed") this.greet();
+    else if (m.event === "mark" && m.mark.name === "joining") joinNow(this);
     else if (m.event === "stop") this.finish("done");
   }
 
@@ -687,6 +688,7 @@ export class Call extends DurableObject {
       if (c.turnComplete) {
         if (!this.cut) this.owed = this.nudged = undefined;
         this.cut = false;
+        if (this.joining?.said) this.play({ event: "mark", mark: { name: "joining" } }); // once it has been heard, he's on
         if (this.answered) this.keep(); // so a crash loses one turn at most
       }
       if (c.interrupted) { this.play({ event: "clear" }); this.down.reset(); this.playingUntil = 0; this.owe(); }
@@ -706,6 +708,7 @@ export class Call extends DurableObject {
         if (!this.talking && this.spoke && this.lastVoice) { this.gaps.push(Date.now() - this.lastVoice); this.lastVoice = 0; }
         if (!this.spoke && this.answered) this.keep({ outcome: "assistant" });
         this.spoke = this.talking = true;
+        if (this.joining) this.joining.said = true;
         this.owed = this.nudged = undefined;
         this.heardAt = Date.now();
         const sound = fromB64(part.inlineData.data), out = this.web ? sound : this.down.run(bytesPcm(sound));
@@ -743,7 +746,7 @@ export class Call extends DurableObject {
 
   // Twilio echoes the mark once everything already queued has been heard, so goodbyes aren't cut off.
   leave(how) {
-    if (this.leaving) return;
+    if (this.leaving || this.joining) return; // Matthew is on his way
     this.leaving = how;
     this.play({ event: "mark", mark: { name: "leave" } });
     this.timers.push(setTimeout(() => this.finish(how), 8000));

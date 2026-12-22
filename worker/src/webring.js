@@ -1,5 +1,6 @@
 // Ringing Matthew's open Front Desk screens for a call from the website, and joining his browser to the
-// visitor's (PLAN 8.3). It only happens when the visitor asks the assistant for him. Every signed-in page keeps a connection to the line's own Durable Object, which passes
+// visitor's (PLAN 8.3). It rings when the visitor asks the assistant for him,
+// and he can take over a call the assistant is on (8.6). Every signed-in page keeps a connection to the line's own Durable Object, which passes
 // a ring on. The call's object then does the rest: the referee picks one winner, and what happens next is
 // decided here, not on a screen. A visitor always ends up with Matthew, the assistant or the message form.
 import { BUSINESS } from "./store.js";
@@ -89,6 +90,12 @@ export async function startAssistant(call) {
 
 // The assistant is done. If the visitor asked for Matthew, his screens ring. Otherwise the page is told it's over.
 export async function afterAssistant(call, how) {
+  if (call.joining && !call.left) joinNow(call); // it ended while he was joining
+  if (call.owner && !call.gone) { // he took over: from here the call is his
+    const { id } = await call.record(), { ring } = await call.referee({ type: "ring", key: "take", next: "voicemail", secs: 10 });
+    if (!call.gone) await call.referee({ type: "connect", by: call.taken, round: ring.round, id });
+    return;
+  }
   if (how === "transfer" && !call.gone && (await ringScreens(call))) return;
   await leave(call, how === "transfer" ? "missed" : how);
 }
@@ -102,25 +109,37 @@ export async function leave(call, how) {
   clearInterval(call.joined);
   const say = (socket, o) => { try { socket?.send(JSON.stringify(o)); } catch {} try { socket?.close(1000, "done"); } catch {} };
   say(call.twilio, { event: "ended", how, wrote: !!call.messages?.length });
-  say(call.owner, { event: "ended", how });
+  say(call.owner || call.joining?.server, { event: "ended", how });
+  clearTimeout(call.joining?.timer);
+  call.joining = null;
   await call.referee({ type: "hangup" }); // no late tap gets it, and his time on the call is kept
   const { outcome, endedAt } = await call.record();
   // They wanted a person and didn't get one.
   if (outcome !== "owner" && (asked || !endedAt)) await call.save({ endedAt: Date.now(), ...(asked && { outcome: "missed" }) });
 }
 
-// Matthew's browser, connecting because he pressed Answer. The first one here has the call.
-export async function joinOwner(call, by, round) {
-  const [client, server] = Object.values(new WebSocketPair());
+// Matthew's browser, connecting because he pressed Answer or Take over. The first one here has the call.
+export async function joinOwner(call, by, round, take) {
+  const [client, server] = Object.values(new WebSocketPair()), page = new Response(null, { status: 101, webSocket: client });
   server.accept();
   server.binaryType = "arraybuffer";
-  const { id } = await call.record(), mine = () => call.calling?.round === round;
-  const r = mine() ? await call.referee({ type: "connect", by, round, id }) : { why: call.owner ? "Answered on another device." : call.queue && !call.over ? "The assistant has it." : "That call is over." };
-  if (!r.ok || !mine()) {
-    try { server.send(JSON.stringify({ event: "ended", why: r.why || "That call is over." })); server.close(1000, "done"); } catch {}
-    return new Response(null, { status: 101, webSocket: client });
+  const { id } = await call.record(), no = (why) => { try { server.send(JSON.stringify({ event: "ended", why })); server.close(1000, "done"); } catch {} return page; };
+  if (take && !call.calling) {
+    if (!call.gone && (call.owner || call.joining)) return no("Answered on another device.");
+    if (!call.web || !call.answered || call.over || call.leaving || call.gone) return no("The assistant is off that call now.");
+    takeOver(call, server, by);
+    return page;
   }
+  if (take) round = call.calling.round; // it's ringing for him already, so this is an answer
+  const mine = () => call.calling?.round === round;
+  const r = mine() ? await call.referee({ type: "connect", by, round, id }) : { why: call.owner ? "Answered on another device." : call.queue && !call.over ? "The assistant has it." : "That call is over." };
+  if (!r.ok || !mine()) return no(r.why || "That call is over.");
   stopRinging(call, "Answered on another device.");
+  bridge(call, server);
+  return page;
+}
+// Joins the two browsers. From here the visitor's sound goes to him (openWeb in index.js) and his to them.
+function bridge(call, server) {
   call.owner = server;
   const began = (call.frameAt = call.ownerFrameAt = Date.now());
   let bytes = 0;
@@ -137,9 +156,34 @@ export async function joinOwner(call, by, round) {
     if (now - call.ownerFrameAt > SILENT) leave(call, "failed");
     else if (now - call.frameAt > SILENT || now - began > OWNER_MINUTES * 60e3) leave(call, "owner");
   }, 1000);
+  call.toVisitor({ event: "clear" });
   call.toVisitor({ event: "owner" });
-  server.send(JSON.stringify({ event: "joined" }));
-  return new Response(null, { status: 101, webSocket: client });
+  try { server.send(JSON.stringify({ event: "joined" })); } catch {}
+}
+// Taking a call from the assistant. It says he's joining, then he is on, within 5 seconds even if it says
+// nothing. If he goes away before that, the assistant carries on.
+function takeOver(call, server, by) {
+  const joining = (call.joining = { server, by, timer: setTimeout(() => joinNow(call), 5000) });
+  const away = () => {
+    if (call.joining !== joining) return;
+    clearTimeout(joining.timer);
+    call.joining = null;
+    if (!call.over) call.tell("Matthew couldn't join after all. Say so in one short sentence, and carry on helping.");
+  };
+  server.addEventListener("message", (e) => typeof e.data === "string" && /"hangup"/.test(e.data) && away());
+  for (const how of ["close", "error"]) server.addEventListener(how, away);
+  call.toVisitor({ event: "clear" });
+  call.playingUntil = 0;
+  call.tell('Matthew is joining this call himself. Say only this, then stop: "Matthew is joining us now."');
+}
+export function joinNow(call) {
+  const { joining } = call;
+  if (!joining || call.gone) return;
+  clearTimeout(joining.timer);
+  call.joining = null;
+  call.taken = joining.by;
+  bridge(call, joining.server);
+  call.finish("transfer"); // the voice is let go, and its part is saved. Then afterAssistant.
 }
 // Nobody talks faster than time passes. 16 kHz sound is 32,000 bytes a second.
 export const tooFast = (total, piece, ms) => piece > 16000 || total > (ms / 1000 + 5) * 32000;

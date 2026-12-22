@@ -143,7 +143,7 @@ async function signedInApi(request, env, path, me) {
     const { origin, searchParams } = new URL(request.url);
     if (request.headers.get("origin") !== origin) return reply(403, { error: "Not allowed." });
     if (!answering) return screenRequest(env, request, me.id);
-    return env.CALL.get(env.CALL.idFromName(answering[1])).fetch(new Request(`${origin}${path}?by=screen:${me.id}&round=${+searchParams.get("round") || 0}`, request));
+    return env.CALL.get(env.CALL.idFromName(answering[1])).fetch(new Request(`${origin}${path}?by=screen:${me.id}&round=${+searchParams.get("round") || 0}${searchParams.has("take") ? "&take=1" : ""}`, request));
   }
   if (path === "/api/setup" || path.startsWith("/api/setup/")) {
     const done = await setupApi(request, env, path);
