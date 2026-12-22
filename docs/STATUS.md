@@ -15,8 +15,7 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 
 ## Needs a real phone
 Nothing here has taken a real call yet.
-- [ ] Android app (4.1a): install it, sign in with the emailed code, see the inbox, turn the line off and on. So far it has only run on a computer, against a local copy of the server.
-- [ ] Android app (4.1b): open a caller, read a transcript, tap Done, Reopen and the reminder button, and use Android's back gesture.
+- [ ] Android app (4.1a): install it, sign in with the emailed code, see the inbox, turn the line off and on. Then open a caller, read a transcript, tap Done, Reopen and the reminder button, and use Android's back gesture. So far it has only run on a computer.
 - [ ] Android app (4.1c): search; turn alerts on (M circle), leave a message from another phone, and see the alert within 15 minutes or so, with the app closed and after a restart. Samsung may delay it.
 - [ ] Referee: hang up while the cell is still ringing, and check no assistant starts. "Let assistant answer" from an app moves a ringing call (needs the 3.2 app).
 - [ ] Collect calls: whether one reaches a Twilio number at all, whether Google writes down a recording's words while the assistant stays quiet, and whether the service accepts the tone. A listed caller who talks without a 4-second pause hears no greeting for up to 45 seconds.
