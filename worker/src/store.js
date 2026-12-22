@@ -16,6 +16,7 @@ export async function writeCall(env, rec) {
   const messages = (rec.messages || []).map((m, i) => ({
     id: `${rec.id}:${i}`, kind: "message", name: text(m.name), callback: text(m.callback), company: text(m.business),
     reason: text(m.reason), best_time: text(m.best_time), urgent: m.urgent ? 1 : 0, at: m.at,
+    ...(m.answers?.length && { answers: m.answers }),
   }));
   if (rec.voicemail) messages.push({ id: `${rec.id}:voicemail`, kind: "voicemail", urgent: 0, ...rec.voicemail, ...(rec.blocked && { done_at: rec.voicemail.at }) }); // blocked: nothing for Matthew to do
   const lines = (rec.lines || []).map((l, n) => ({ n, who: l.who, text: l.text.trim(), at: l.at }));
@@ -39,9 +40,9 @@ export async function writeCall(env, rec) {
       .bind(rec.id, BUSINESS, person, rec.from || "unknown", rec.to || "", start, rec.endedAt ?? null, rec.outcome || "missed",
         rec.assistantEnded ?? null, rec.assistantSeconds ?? null, rec.ownerSeconds ?? null, rec.updatedAt, rec.blocked ? 1 : 0, rec.version ?? null),
     // Lists go in as one statement each, because the free plan limits queries per request.
-    ...(messages.length ? [db.prepare(`INSERT INTO messages (id, business_id, call_id, kind, name, callback, company, reason, best_time, urgent, recording_url, seconds, created_at, done_at)
+    ...(messages.length ? [db.prepare(`INSERT INTO messages (id, business_id, call_id, kind, name, callback, company, reason, best_time, urgent, recording_url, seconds, created_at, done_at, answers)
       SELECT value->>'id', ?1, ?2, value->>'kind', value->>'name', value->>'callback', value->>'company', value->>'reason', value->>'best_time',
-        value->>'urgent', value->>'url', value->>'seconds', value->>'at', value->>'done_at' FROM json_each(?3) WHERE true ON CONFLICT DO NOTHING`).bind(BUSINESS, rec.id, JSON.stringify(messages))] : []),
+        value->>'urgent', value->>'url', value->>'seconds', value->>'at', value->>'done_at', value->>'answers' FROM json_each(?3) WHERE true ON CONFLICT DO NOTHING`).bind(BUSINESS, rec.id, JSON.stringify(messages))] : []),
     ...(lines.length ? [db.prepare(`INSERT INTO transcript_lines (business_id, call_id, n, who, text, at)
       SELECT ?1, ?2, value->>'n', value->>'who', value->>'text', value->>'at' FROM json_each(?3) WHERE true
       ON CONFLICT DO UPDATE SET text = excluded.text WHERE length(excluded.text) > length(text)`).bind(BUSINESS, rec.id, JSON.stringify(lines))] : []),

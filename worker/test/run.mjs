@@ -41,7 +41,7 @@ mock.on("upgrade", (q, s, h) => script === "down" ? s.end("HTTP/1.1 503 no\r\n\r
         if (script === "stall" || script === "nudge") return; // heard the caller, then never answers
         say({ serverContent: { interrupted: true } });
         if (script === "urgent") say({ serverContent: { inputTranscription: { text: " six two oh five five five oh one four two" } } });
-        say({ toolCall: { functionCalls: [{ id: "1", name: "save_message", args: { name: "Joe Blow", reason: "Wants a phone assistant", callback: "620-555-0100", urgent: script === "urgent" } }] } });
+        say({ toolCall: { functionCalls: [{ id: "1", name: "save_message", args: { name: "Joe Blow", reason: "Wants a phone assistant", callback: "620-555-0100", urgent: script === "urgent", answers: [{ number: 2, answer: "Missed estimate calls" }, { number: 9, answer: "No such question" }, { number: 1, answer: " " }] } }] } });
       }
     }
     if (m.toolResponse?.functionResponses[0].name === "save_message") { speak("Bye."); say({ toolCall: { functionCalls: [{ id: "2", name: "end_call", args: {} }] } }); }
@@ -105,6 +105,8 @@ try {
   ok("stops talking when interrupted", c.got.clear === 1);
   ok("hangs up after goodbye", /<Hangup\/>/.test(c.after) && !/Dial/.test(c.after), c.after);
   ok("emails the message", emails.at(-1)?.subject === "URGENT: Message from Joe Blow" && /Call back: 620-555-0100/.test(emails.at(-1).text) && /Assistant: Hi there/.test(emails.at(-1).text), JSON.stringify(emails.at(-1)));
+  ok("answers go in the email under their question", /What would you most like off your plate\?\n  Missed estimate calls/.test(emails.at(-1).text) && !/No such question|what kind is it/.test(emails.at(-1).text), emails.at(-1).text);
+  ok("asks the built-in questions, in order", /1\. If you have a business, what kind is it\?\n2\. What would/.test(seen.setup.systemInstruction.parts[0].text));
   ok("small audio chunks and a set pause", seen.setup.realtimeInputConfig.automaticActivityDetection.silenceDurationMs === 500 && Buffer.from(seen.msgs.find((m) => m.realtimeInput?.audio).realtimeInput.audio.data, "base64").length === 1280);
   c = await call("warm"); ok("greeting is waiting when the line opens", c.got.first < 120 && Math.abs(c.got.bytes - 16000) < 40, `${c.got.first}ms ${c.got.bytes}`);
   c = await call("slow"); const g = emails.at(-1).text.match(/Reply delay: ([\d.]+)s typical/); ok("measures reply delay", g && +g[1] >= 0.6 && +g[1] <= 1.3, emails.at(-1).text);
@@ -150,6 +152,9 @@ try {
   is("saved: voicemail, and a withheld number has no person", got("voicemail").outcome === "voicemail" && got("voicemail").person_id === null, got("voicemail"));
   let t = rows(DIR, `SELECT * FROM messages WHERE call_id IN ('${sids.message}', '${sids.voicemail}') ORDER BY kind`);
   is("saved: one message and one voicemail", t.length === 2 && t[0].name === "Joe Blow" && t[0].callback === "620-555-0100" && t[0].urgent === 1 && t[1].recording_url === "https://api.twilio.com/x" && t[1].seconds === 7, t);
+  is("saved: the answer, under its question", JSON.stringify(JSON.parse(t[0].answers)) === JSON.stringify([{ question: "What would you most like off your plate?", answer: "Missed estimate calls" }]) && t[1].answers === null, t);
+  t = rows(DIR, `SELECT body FROM search_docs WHERE source = 'message' AND ref = '${sids.message}:0'`);
+  is("saved: search finds the answer", t[0]?.body.includes("Missed estimate calls"), t);
   t = rows(DIR, `SELECT who, text FROM transcript_lines WHERE call_id = '${sids.message}' ORDER BY n`);
   is("saved: the transcript in order", t.length === 3 && t[0].who === "Assistant" && t[1].text.startsWith("My name is Joe <b>") && t[2].text === "Bye.", t);
   t = rows(DIR, `SELECT digits FROM search_docs WHERE call_id = '${sids.message}' AND digits LIKE '%6205550142%'`);

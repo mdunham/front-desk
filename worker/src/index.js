@@ -155,7 +155,7 @@ async function email(env, subject, text) {
 
 const S = (description) => ({ type: "STRING", description });
 const tools = [{ functionDeclarations: [
-  { name: "save_message", description: "Save a message for the owner after reading it back to the caller.", parameters: { type: "OBJECT", required: ["name", "reason"], properties: { name: S("Caller's name"), callback: S("Best callback number"), reason: S("What they need, in one or two sentences"), business: S("Their business, if they have one"), best_time: S("When to reach them"), urgent: { type: "BOOLEAN" } } } },
+  { name: "save_message", description: "Save a message for the owner after reading it back to the caller.", parameters: { type: "OBJECT", required: ["name", "reason"], properties: { name: S("Caller's name"), callback: S("Best callback number"), reason: S("What they need, in one or two sentences"), business: S("Their business, if they have one"), best_time: S("When to reach them"), answers: { type: "ARRAY", description: "Answers to the numbered questions", items: { type: "OBJECT", required: ["number", "answer"], properties: { number: { type: "INTEGER" }, answer: S("What the caller said") } } }, urgent: { type: "BOOLEAN" } } } },
   { name: "transfer_to_owner", description: "Connect the caller to a person. Use whenever they ask for one." },
   { name: "end_call", description: "Hang up. Only after saying goodbye." },
 ] }];
@@ -163,6 +163,13 @@ const tools = [{ functionDeclarations: [
 import { DurableObject } from "cloudflare:workers";
 
 const KEEP = 6 * 3600e3;
+
+// Kept under the question's own words, so a later change to the list doesn't move old answers. A number
+// that isn't on the list, or an empty answer, is dropped.
+const answered = (given, questions = []) => {
+  const said = new Map((Array.isArray(given) ? given : []).map((a) => [a?.number, String(a?.answer ?? "").trim().slice(0, 300)]));
+  return questions.flatMap((question, i) => (said.get(i + 1) ? [{ question, answer: said.get(i + 1) }] : []));
+};
 
 export class Call extends DurableObject {
   // One object of this class isn't a call: it keeps the business line's settings and costs. See line.js.
@@ -372,7 +379,7 @@ export class Call extends DurableObject {
     if (m.toolCall) {
       const functionResponses = m.toolCall.functionCalls.map((f) => {
         let result = "ok";
-        if (f.name === "save_message") { this.messages.push({ ...f.args, at: Date.now() }); this.keep(); result = "Saved. Tell the caller Matthew will get it."; }
+        if (f.name === "save_message") { this.messages.push({ ...f.args, answers: answered(f.args?.answers, this.plan?.questions), at: Date.now() }); this.keep(); result = "Saved. Tell the caller Matthew will get it."; }
         else if (f.name === "transfer_to_owner") this.leave("transfer");
         else if (f.name === "end_call") this.leave("done");
         else result = "unknown tool";
@@ -413,7 +420,7 @@ export class Call extends DurableObject {
     const secs = Math.round((Date.now() - this.answered) / 1000), urgent = this.messages.some((m) => m.urgent);
     const label = { name: "Name", callback: "Call back", business: "Business", reason: "Needs", best_time: "Best time" };
     const body = [
-      ...this.messages.map((m) => (m.urgent ? "URGENT\n" : "") + Object.keys(label).filter((k) => m[k]).map((k) => `${label[k]}: ${m[k]}`).join("\n")),
+      ...this.messages.map((m) => (m.urgent ? "URGENT\n" : "") + Object.keys(label).filter((k) => m[k]).map((k) => `${label[k]}: ${m[k]}`).concat((m.answers || []).map((a) => `${a.question}\n  ${a.answer}`)).join("\n")),
       `Caller ID: ${this.from || "unknown"}\nLength: ${Math.floor(secs / 60)}m ${secs % 60}s\nEnded: ${{ done: "normally", transfer: "asked for you, so it rang your cell", failed: "assistant had a problem, so it rang your cell" }[how]}${gaps.length ? `\nReply delay: ${sec(gaps[gaps.length >> 1])} typical, ${sec(gaps.at(-1))} slowest (add about half a second for the phone network)` : ""}`,
       "TRANSCRIPT\n" + (this.lines.map((l) => `${l.who}: ${l.text.trim()}`).join("\n") || "(nothing said)"),
     ].join("\n\n");

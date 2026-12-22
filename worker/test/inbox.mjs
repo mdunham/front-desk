@@ -40,6 +40,7 @@ export async function inboxTests({ BASE, ok, emails, sql }) {
   ok("inbox: Missed", x(r.conversations.map((c) => c.id)) === x(["p2", id(6), id(7)]), x(r));
 
   r = await go("/api/conversations/p1");
+  ok("conversation: a message with no answers has an empty list", x(r.calls[0].messages[0].answers) === "[]", x(r));
   ok("conversation: its calls oldest first, with their messages", r.name === "Denise Harlan" && r.company === "Harlan Roofing" && x(r.calls.map((c) => [c.outcome, c.messages.length])) === x([["assistant", 1], ["owner", 0]]), x(r));
   r = await go(`/api/conversations/${id(6)}`);
   ok("conversation: a withheld caller sees only that call", r.calls?.length === 1 && r.number === "anonymous", x(r));
