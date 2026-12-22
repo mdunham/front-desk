@@ -1,5 +1,7 @@
 name: test
-on: pull_request
+on:
+  pull_request:
+  workflow_dispatch: # run the tests by hand from the Actions tab
 concurrency:
   group: test-${{ github.ref }}
   cancel-in-progress: true
