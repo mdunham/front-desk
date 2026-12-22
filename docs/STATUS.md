@@ -12,6 +12,7 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 
 ## Needs a real phone
 
+- [ ] Whether a collect-style call reaches a Twilio number at all (plan 5.9).
 - [ ] Everything. Nothing here has taken a real call yet.
 - [ ] Pressing 0 while the assistant talks rings Matthew.
 - [ ] A reminder email arriving at 3 PM from the uploaded Worker.
@@ -21,6 +22,7 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 ## Finished
 
 - 2.6: Business line screen (the "M" circle): this month's estimate, limits, blocked numbers, transcripts kept, data download (`worker/src/line.js`, `prices.js`, `migrations/0004_blocked.sql`). Tested with made-up calls in `npm test` and a local browser (Dec 22, 2026)
+- Plan for the flexible assistant: phase 5 rewritten and moved ahead of Android, design in `docs/ASSISTANT.md`. Matthew picked the voice `en-us-varo`. It is set in `worker/wrangler.jsonc` and needs an upload (Dec 21, 2026)
 - 2.5: search across names, numbers, messages, transcripts and notes (`worker/src/search.js`, `worker/migrations/0003_search.sql`). Numbers read out as words are found by their digits. Texts are a new source in the same index. Tested with made-up calls in `npm test` and a local browser (Dec 22, 2026)
 - 2.4: transcript screen, Done and Reopen per request, and "Remind me at 3" (an email to Matthew at 3 PM Central, `worker/src/reminders.js`). The every-minute cron sends them. Tested with made-up calls in `npm test` and a local browser (Dec 21, 2026)
 - 2.3: the web inbox (All, Needs you, Missed, one conversation per number) in `worker/src/inbox.js` and `page.html`. Look: "Direction" in `docs/DESIGN.md` (Matthew asked for a modern, utilitarian AI product he could sell; ask Codex for design feedback on screens). Tested with made-up calls in a local browser (Dec 21, 2026)
@@ -37,7 +39,7 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 - Address: https://fd.consult-matt.com (Twilio webhook: POST `/voice`). It answers from outside; live audio through it is unproven. Fallback: https://frontdesk.md-inventory.workers.dev.
 - DNS stays at Hostinger. `fd` points at the Pages project `frontdesk-door`, whose only code is `worker/door/_worker.js`.
 - The Worker there runs `main` at 5cbf27b (search included), and the every-minute schedule runs cleanly. Matthew signed in with a real emailed code (Dec 21). Uploads are manual until plan 2.7. Not yet proven there: a call saving to the live database.
-- The next upload needs, in this order: first apply `worker/migrations/0004_blocked.sql` to the database (without it, new code can't save calls or show the inbox), then every file in `worker/src`, including the new `line.js` and `prices.js`, plus the new plain setting `MONTHLY_LIMIT` = `20`. No new Durable Object class.
+- The next upload needs, in this order: first apply `worker/migrations/0004_blocked.sql` to the database (without it, new code can't save calls or show the inbox), then every file in `worker/src`, including the new `line.js` and `prices.js`, plus the plain settings `MONTHLY_LIMIT` = `20` (new) and `VOICE` = `en-us-varo` (changed). No new Durable Object class.
 
 ## Open problem
 
