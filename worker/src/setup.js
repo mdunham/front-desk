@@ -4,6 +4,7 @@ import { BUSINESS } from "./store.js";
 import { validRules, validGroups, matchRule, needsHistory, explain } from "./rules.js";
 import { line, typedNumber } from "./line.js";
 import { describeRule } from "./describe.js";
+import { findFact, changeFact } from "./fix.js";
 import { allTopics } from "./topics.js";
 import { profile, greeting, automated, instructions, TONES, TALK } from "./profile.js";
 
@@ -157,6 +158,21 @@ export async function voiceSample(request, env, id) {
   return new Response(all.slice(+from, end + 1), { status: 206, headers: { ...headers, "content-range": `bytes ${from}-${end}/${all.byteLength}` } });
 }
 
+const stale = [409, { error: "The draft changed somewhere else. Reload to see it." }];
+// Each save is a new row, so its number says which draft the page has. False if another save got there first.
+async function replaceDraft(env, draft, data, now) {
+  try {
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM versions WHERE business_id = ?1 AND state = 'draft' AND id = ?2").bind(BUSINESS, draft?.id ?? 0),
+      insert(env, "draft", JSON.stringify(data), now),
+    ]);
+    return true;
+  } catch (e) {
+    if (/UNIQUE/.test(e.message)) return false; // two first saves at once
+    throw e;
+  }
+}
+
 // What the setup screens ask for. Only reached with a signed-in session.
 export async function setupApi(request, env, path) {
   const method = request.method, old = path.match(/^\/api\/setup\/versions\/(\d{1,15})\/live$/), now = Date.now();
@@ -182,19 +198,23 @@ export async function setupApi(request, env, path) {
     const lost = data.rules?.find((r) => r.who.group && !data.groups?.some((g) => g.name === r.who.group));
     if (lost) return [400, { error: `The rule "${lost.name}" uses a group that isn't there.` }];
     // `base` is the draft the page was showing, so an old tab can't save over newer work.
-    const draft = await one(env, "draft"), stale = [409, { error: "The draft changed somewhere else. Reload to see it." }];
+    const draft = await one(env, "draft");
     if ((draft?.id ?? null) !== (body.base ?? null)) return stale;
-    // Each save is a new row, so its number says which draft the page has.
-    try {
-      await env.DB.batch([
-        env.DB.prepare("DELETE FROM versions WHERE business_id = ?1 AND state = 'draft' AND id = ?2").bind(BUSINESS, draft?.id ?? 0),
-        insert(env, "draft", JSON.stringify(data), now),
-      ]);
-    } catch (e) {
-      if (/UNIQUE/.test(e.message)) return stale; // two first saves at once
-      throw e;
-    }
-    return [200, await show(env)];
+    return (await replaceDraft(env, draft, data, now)) ? [200, await show(env)] : stale;
+  }
+
+  // "Fix this answer": find the one fact to change, then change it in the draft. See fix.js.
+  if ((path === "/api/setup/fix" || path === "/api/setup/fix/save") && method === "POST") {
+    if (+(request.headers.get("content-length") || 0) > 6000) return [413, { error: "Too long." }];
+    const body = await request.json().catch(() => null);
+    const draft = await one(env, "draft"), live = draft ? null : await one(env, "live");
+    const data = clean((draft || live)?.data), topics = await allTopics(env);
+    if (path === "/api/setup/fix") return findFact(env, body, data, builtIn, topics);
+    const [status, changed] = changeFact(body, data, builtIn, topics);
+    if (status !== 200) return [status, changed];
+    // The same checks as any other save, so a fix can't grow the setup past its limits.
+    if (Object.keys(changed.data).length !== Object.keys(clean(changed.data)).length) return [400, { error: "There are too many facts, or they're too long. Shorten one on the Assistant screen." }];
+    return (await replaceDraft(env, draft, changed.data, now)) ? [200, { saved: true }] : stale;
   }
 
   if (path === "/api/setup/publish" && method === "POST") {
