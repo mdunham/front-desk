@@ -29,6 +29,7 @@ class MainActivity : ComponentActivity() {
     // Outlives a turned screen, which starts this activity over while a text may still be on its way.
     private companion object { var texts: Texts? = null }
 
+    private val web by lazy { WebCalls.of(this) }
     private var showing by mutableStateOf(false)
     private var opened by mutableStateOf<String?>(null) // the caller whose notification was tapped
 
@@ -41,7 +42,7 @@ class MainActivity : ComponentActivity() {
         val texts = texts ?: Texts(applicationContext.getSharedPreferences("texts", Context.MODE_PRIVATE)).also { texts = it }
         alerts.keepChecking()
         if (savedInstanceState == null) take(intent)
-        setContent { App(api, showing, alerts, notes, texts, opened) { opened = null } }
+        setContent { App(api, showing, alerts, notes, texts, web, opened) { opened = null } }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -58,10 +59,12 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         showing = true
+        web.standBy()
     }
 
     override fun onStop() {
         showing = false
+        web.standDown()
         super.onStop()
     }
 }

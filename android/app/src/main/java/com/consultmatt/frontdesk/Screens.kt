@@ -92,7 +92,7 @@ internal val Strong = style(16, FontWeight.SemiBold)
 internal val Small = style(14)
 
 @Composable
-fun App(api: Api, showing: Boolean, alerts: Alerts, notes: Notes, texts: Texts, opened: String?, taken: () -> Unit) {
+fun App(api: Api, showing: Boolean, alerts: Alerts, notes: Notes, texts: Texts, web: WebCalls, opened: String?, taken: () -> Unit) {
     var signedIn by remember { mutableStateOf(api.signedIn) }
     var onLine by rememberSaveable { mutableStateOf(false) }
     var onWho by rememberSaveable { mutableStateOf(false) } // "Who answers", inside Business line
@@ -125,16 +125,18 @@ fun App(api: Api, showing: Boolean, alerts: Alerts, notes: Notes, texts: Texts, 
                     alerts.turnOff()
                     notes.forget()
                     texts.forget()
+                    web.signOut()
                     signedIn = false; onLine = false; filter = "all"; person = null; call = null; held = Held()
                     searching = false; fromSearch = false; sought = Sought()
                     assisting = false; editing = null; live = Live()
                 }
+                val joinWeb = joinWith(web)
                 if (signedIn) FollowLive(api, showing, live, notes, signedOut)
                 Column(Modifier.fillMaxSize()) {
-                if (signedIn && live.waiting) LiveBar { live.hidden = emptySet() }
+                if (signedIn && live.waiting && web.talk == null) LiveBar { live.hidden = emptySet() }
                 Box(Modifier.weight(1f)) {
                 when {
-                    !signedIn -> SignIn(api) { signedIn = true }
+                    !signedIn -> SignIn(api) { signedIn = true; web.standBy() }
                     onLine && onWho -> {
                         BackHandler { onWho = false }
                         WhoScreen(api, showing, back = { onWho = false }, signedOut = signedOut)
@@ -153,7 +155,7 @@ fun App(api: Api, showing: Boolean, alerts: Alerts, notes: Notes, texts: Texts, 
                         Box(Modifier.weight(1f)) {
                             if (assisting) {
                                 BackHandler { assisting = false }
-                                AssistantScreen(api, showing, editing, change = { editing = it }, signedOut = signedOut)
+                                AssistantScreen(api, showing, !web.busy, editing, change = { editing = it }, signedOut = signedOut)
                             } else if (searching) {
                                 BackHandler { searching = false }
                                 SearchScreen(api, showing, sought, signedOut = signedOut, open = { hit ->
@@ -168,7 +170,7 @@ fun App(api: Api, showing: Boolean, alerts: Alerts, notes: Notes, texts: Texts, 
                 }
                 }
                 }
-                live.ended.firstOrNull { signedIn && live.shown == null && !notes.isClosed(it.id) }?.let { ended ->
+                live.ended.firstOrNull { signedIn && live.shown == null && web.ring == null && web.talk == null && !notes.isClosed(it.id) }?.let { ended ->
                     key(ended.id) {
                         AfterCall(api, live, ended, notes, signedOut) {
                             person = ended.conversation; call = null; onLine = false; searching = false; assisting = false; fromSearch = false
@@ -176,7 +178,15 @@ fun App(api: Api, showing: Boolean, alerts: Alerts, notes: Notes, texts: Texts, 
                     }
                 }
                 // A live call shows on top of any screen. The screen underneath stays as it was.
-                live.shown?.takeIf { signedIn }?.let { call -> LiveScreen(api, call, live.behind) { live.hide(call) } }
+                live.shown?.takeIf { signedIn }?.let { call -> LiveScreen(api, call, live.behind, joinWeb = { joinWeb(it, null) }) { live.hide(call) } }
+                // A website call is above that. What was said stays readable once the assistant is off.
+                val visitor = web.ring?.id ?: web.talk?.id
+                if (signedIn && visitor != null) {
+                    var said by remember(visitor) { mutableStateOf(emptyList<Said>()) }
+                    LaunchedEffect(visitor, live.calls) { live.calls.firstOrNull { it.id == visitor }?.let { said = it.lines } }
+                    LaunchedEffect(visitor, web.talk?.step) { if (web.talk?.step == Step.ON) live.hidden = live.hidden + visitor }
+                    WebCallScreen(api, web, said, joinWeb)
+                }
             }
         }
     }

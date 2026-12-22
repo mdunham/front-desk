@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -77,7 +78,7 @@ fun LiveBar(show: () -> Unit) = Text(
 )
 
 @Composable
-fun LiveScreen(api: Api, call: OnAir, behind: Boolean, hide: () -> Unit) {
+fun LiveScreen(api: Api, call: OnAir, behind: Boolean, joinWeb: (String) -> Unit, hide: () -> Unit) {
     val scope = rememberCoroutineScope()
     var asking by remember(call.id, call.mine) { mutableStateOf(false) }
     var asked by remember(call.id, call.mine) { mutableStateOf(false) } // until the next answer says it's ringing
@@ -96,26 +97,12 @@ fun LiveScreen(api: Api, call: OnAir, behind: Boolean, hide: () -> Unit) {
                 Text(elapsed(call, now), style = Strong, color = Muted)
             }
             Text(call.who, style = Heading)
-            key(call.id, call.mine) {
-                val list = rememberLazyListState()
-                // Follows the newest words, unless you've scrolled back to read.
-                var follow by remember { mutableStateOf(true) }
-                LaunchedEffect(list.isScrollInProgress) { if (!list.isScrollInProgress && list.layoutInfo.totalItemsCount > 0) follow = !list.canScrollForward }
-                LaunchedEffect(call.lines) { if (follow && call.lines.isNotEmpty()) list.scrollToItem(call.lines.lastIndex, Int.MAX_VALUE / 2) }
-                LazyColumn(Modifier.weight(1f).fillMaxWidth(), list, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    itemsIndexed(call.lines) { _, line ->
-                        val assistant = line.who == "Assistant"
-                        Column(Modifier.semantics(mergeDescendants = true) {}) {
-                            Text(if (assistant) "Assistant" else call.caller, style = Small, color = if (assistant) Blue else Muted)
-                            Text(line.words, style = style(17))
-                        }
-                    }
-                }
-            }
+            Box(Modifier.weight(1f).fillMaxWidth()) { Words(call.id to call.mine, call.lines, call.caller) }
             val shown = call.copy(ringing = call.ringing || asked)
             Text(liveNote(shown, behind, refused), style = Small, color = if (behind && call.ended == null) Red else Muted)
             // The assistant stays on until you press 1 on your cell, so a tap by mistake changes nothing.
             if (call.ended == null) Action(if (call.mine) "Hand off to the assistant" else "Take over the call", !asking && !shown.ringing, Blue) {
+                if (call.web) return@Action joinWeb(call.id) // no phone in this: he talks from this screen
                 asking = true
                 refused = null
                 scope.launch {
@@ -125,6 +112,24 @@ fun LiveScreen(api: Api, call: OnAir, behind: Boolean, hide: () -> Unit) {
                 }
             }
             Action(if (call.ended == null) "Hide" else "Close", true, onClick = hide)
+        }
+    }
+}
+
+/** What was said so far. It follows the newest words, unless you've scrolled back to read. [of] is whose they are. */
+@Composable
+internal fun Words(of: Any, lines: List<Said>, caller: String) = key(of) {
+    val list = rememberLazyListState()
+    var follow by remember { mutableStateOf(true) }
+    LaunchedEffect(list.isScrollInProgress) { if (!list.isScrollInProgress && list.layoutInfo.totalItemsCount > 0) follow = !list.canScrollForward }
+    LaunchedEffect(lines) { if (follow && lines.isNotEmpty()) list.scrollToItem(lines.lastIndex, Int.MAX_VALUE / 2) }
+    LazyColumn(Modifier.fillMaxSize(), list, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        itemsIndexed(lines) { _, line ->
+            val assistant = line.who == "Assistant"
+            Column(Modifier.semantics(mergeDescendants = true) {}) {
+                Text(if (assistant) "Assistant" else caller, style = Small, color = if (assistant) Blue else Muted)
+                Text(line.words, style = style(17))
+            }
         }
     }
 }
