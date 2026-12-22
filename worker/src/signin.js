@@ -4,6 +4,7 @@ import { BUSINESS } from "./store.js";
 import { inbox, conversation, transcript, CONVERSATION, CALL_BACK, SEND_TEXT } from "./inbox.js";
 import { search } from "./search.js";
 import { lineApi, downloadPart, line } from "./line.js";
+import { usageApi } from "./usage.js";
 import { setupApi, voiceSample } from "./setup.js";
 import { topicsApi, allTopics } from "./topics.js";
 import { talkRequest } from "./talk.js";
@@ -122,6 +123,10 @@ async function signedInApi(request, env, path, me) {
   }
   if (path === "/api/line" || path === "/api/line/blocked" || path === "/api/line/favorites") {
     const done = await lineApi(request, env, path);
+    if (done) return reply(...done);
+  }
+  if (path === "/api/usage") {
+    const done = await usageApi(request, env);
     if (done) return reply(...done);
   }
   // A browser opens a WebSocket with a GET, and sends cookies from any site under consult-matt.com, so the

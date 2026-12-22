@@ -389,11 +389,11 @@ private fun LineScreen(api: Api, showing: Boolean, alerts: Alerts, back: () -> U
             busy = false
             if (!api.signedIn) signedOut() else error = reply.error
         }
-    }, alerts = { AlertsCard(alerts, showing) }, openWho = openWho)
+    }, usage = { UsageCard(api, showing) }, alerts = { AlertsCard(alerts, showing) }, openWho = openWho)
 }
 
 @Composable
-fun LinePanel(off: Boolean?, busy: Boolean, error: String, back: () -> Unit, retry: () -> Unit, set: (Boolean) -> Unit, signOut: () -> Unit, alerts: @Composable () -> Unit = {}, updated: Long = 0, openWho: () -> Unit = {}) {
+fun LinePanel(off: Boolean?, busy: Boolean, error: String, back: () -> Unit, retry: () -> Unit, set: (Boolean) -> Unit, signOut: () -> Unit, usage: @Composable () -> Unit = {}, alerts: @Composable () -> Unit = {}, updated: Long = 0, openWho: () -> Unit = {}) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         TextButton(back, Modifier.sizeIn(minHeight = 48.dp)) { Text("Back to inbox") }
         Text("Business line", style = Heading)
@@ -418,10 +418,44 @@ fun LinePanel(off: Boolean?, busy: Boolean, error: String, back: () -> Unit, ret
         if (error.isNotEmpty()) Text(stale(error, if (off != null) updated else 0), style = Strong, color = Red)
         if ((off == null || error.isNotEmpty()) && !busy) Action("Try again", true, onClick = retry)
         Action("Who answers", true, onClick = openWho)
+        usage()
         alerts()
-        Text("Limits, blocked numbers and costs are on the website.", style = Small, color = Muted)
+        Text("Limits, blocked numbers and the cost breakdown are on the website.", style = Small, color = Muted)
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Panel).padding(16.dp)) {
             TextButton(signOut, Modifier.heightIn(min = 48.dp), enabled = !busy) { Text("Sign out of this phone", color = Red) }
+        }
+    }
+}
+
+@Composable
+private fun UsageCard(api: Api, showing: Boolean) {
+    var meters by remember { mutableStateOf(emptyList<Meter>()) }
+    var error by remember { mutableStateOf("") }
+    LaunchedEffect(showing) {
+        if (!showing) return@LaunchedEffect
+        val reply = withContext(Dispatchers.IO) { api.usage() }
+        if (reply.ok) meters = metersOf(reply.body)
+        error = if (reply.ok) "" else usageError(reply)
+    }
+    UsagePanel(meters, error)
+}
+
+@Composable
+fun UsagePanel(meters: List<Meter>, error: String) {
+    Column(Modifier.fillMaxWidth().border(1.dp, Line, RoundedCornerShape(14.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text("Used and left", style = style(20, FontWeight.Bold))
+        if (error.isNotEmpty()) Text(if (meters.isEmpty()) error else "$error These may be out of date.", style = Small, color = Red)
+        else if (meters.isEmpty()) Text("Checking…", style = Small, color = Muted)
+        for (m in meters) Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(m.name, style = style(14, FontWeight.SemiBold), color = Muted)
+            Text(m.figure, style = Strong)
+            // The words above say the same, so the bar is only for the eye.
+            m.share?.let { share ->
+                Box(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)).background(Color(0xFFD9D9D4))) {
+                    Box(Modifier.fillMaxWidth(share).height(10.dp).background(Ink))
+                }
+            }
+            Text(m.note, style = Small, color = Muted)
         }
     }
 }

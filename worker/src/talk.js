@@ -46,7 +46,7 @@ function run(object, env, page, tell, shut) {
   timers.push(setTimeout(() => started || end("idle"), 10e3));
 
   const connect = async (plain) => {
-    const r = await dialVoice(env), v = r.webSocket;
+    const r = await dialVoice(env, object.ctx), v = r.webSocket;
     v.accept();
     if (over) return v.close(1000, "done");
     voice = v;

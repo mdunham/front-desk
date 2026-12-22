@@ -1,10 +1,17 @@
+import { countGoogle } from "./usage.js";
+
 // How the live voice is reached and set up. A call and the talk test (talk.js) use the same, so a test
 // sounds and behaves like a call.
 const LIVE = "https://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
 
-export async function dialVoice(env) {
+export async function dialVoice(env, ctx) {
+  const count = (over) => ctx.waitUntil(countGoogle(env, "voice", over));
+  count(false);
   const r = await fetch(`${env.GEMINI_URL || LIVE}?key=${encodeURIComponent(env.GEMINI_API_KEY)}`, { headers: { upgrade: "websocket" } });
+  if (r.status === 429) count(true);
   if (!r.webSocket) throw new Error("no connection, status " + r.status);
+  // Google says it's over a limit in the words it closes with.
+  r.webSocket.addEventListener("close", (e) => /quota/i.test(e.reason) && count(true));
   return r;
 }
 
