@@ -83,7 +83,10 @@ Nothing here is proven yet. Start phase 3 by building a minimal Kotlin and Compo
 
 Done when both ring together, he answers on either one, and the other stops within two seconds.
 
-- 4.1 **[free]** Android inbox, person, transcript, search, reminders and new-message alerts. Include the line's on/off switch (the web has it: the `off` setting on `/api/line`), with the off state obvious on the main screen.
+- 4.1 is in three parts, one pull request each:
+  - 4.1a **[free]** Android app with sign-in, the inbox, and the line's on/off switch (the `off` setting on `/api/line`), with the off state obvious on the main screen.
+  - 4.1b **[free]** One person's thread and the transcript: message card, done, reminders.
+  - 4.1c **[free]** Search and new-message alerts. Alerts that arrive at once need 3.2's push messages.
 - 4.2 Call screens: ringing, connecting, on a call, and "After your call" with his note.
 - 4.3 Phone check, with a test ring.
 - 4.4 Browser ringing, after he clicks to turn it on. Only one tab rings.

@@ -45,7 +45,7 @@ function visitor(request) {
 function deviceName(request) {
   const ua = request.headers.get("user-agent") || "";
   const pick = (list) => list.find(([, find]) => find.test(ua))?.[0];
-  const browser = pick([["Edge", /Edg/], ["Firefox", /Firefox|FxiOS/], ["Chrome", /Chrome|CriOS/], ["Safari", /Safari/]]) || "Browser";
+  const browser = pick([["Front Desk app", /FrontDeskApp/], ["Edge", /Edg/], ["Firefox", /Firefox|FxiOS/], ["Chrome", /Chrome|CriOS/], ["Safari", /Safari/]]) || "Browser";
   const system = pick([["Android", /Android/], ["iPhone", /iPhone/], ["iPad", /iPad/], ["Windows", /Windows/], ["Chromebook", /CrOS/], ["Mac", /Mac OS/], ["Linux", /Linux/]]);
   return system ? `${browser} on ${system}` : browser;
 }

@@ -2,8 +2,8 @@
 
 Keep this under 60 lines. Replace old lines instead of adding to them.
 
-**Phase:** 5 done except 5.13; 6 started (phase 1 waits on 1.4, which needs Matthew)
-**Next item:** 3.2 (bare Android app; waits on Matthew). Next free: 4.1. 3.1 and 6.1 are built; 5.13 waits for 4.1, so phase 5 isn't finished. 2.7 waits on Matthew
+**Phase:** 4 started (4.1a); 5 done except 5.13; 6 started (phase 1 waits on 1.4, which needs Matthew)
+**Next item:** 3.2 (bare Android app; waits on Matthew). Next free: 4.1b (in `android/`, see its README). 5.13 waits for 4.1, so phase 5 isn't finished. 2.7 waits on Matthew
 
 ## Waiting on Matthew
 
@@ -15,6 +15,7 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 
 ## Needs a real phone
 Nothing here has taken a real call yet.
+- [ ] Android app (4.1a): install it, sign in with the emailed code, see the inbox, turn the line off and on. So far it has only run on a computer, against a local copy of the server.
 - [ ] Referee: hang up while the cell is still ringing, and check no assistant starts. "Let assistant answer" from an app moves a ringing call (needs the 3.2 app).
 - [ ] Collect calls: whether one reaches a Twilio number at all, whether Google writes down a recording's words while the assistant stays quiet, and whether the service accepts the tone. A listed caller who talks without a 4-second pause hears no greeting for up to 45 seconds.
 - [ ] Pressing 0 while the assistant talks rings Matthew, and a 3 PM reminder email arrives from the uploaded Worker.
@@ -29,11 +30,10 @@ Nothing here has taken a real call yet.
 
 ## Finished
 
+- 4.1a: the Android app (`android/`): the web's email-code sign-in, the inbox with its three filters, and the line switch. Throwaway signing key until Matthew makes one. Tested with `./gradlew testDebugUnitTest`, and once by walking the screens against a local Worker (Dec 22, 2026)
 - 6.1: incoming texts (`worker/src/texts.js`, `migrations/0011_texts.sql`). `/sms` saves them into the sender's conversation, the inbox, search and the download. Nothing is texted back; Twilio answers STOP and HELP, and opt-outs are remembered. Their cost isn't in the month's estimate. Tested with pretend texts in `npm test` and a browser (Dec 22, 2026)
 - 3.1: the referee (`worker/src/referee.js`). One winner between the cell, app taps, timeout and hang-up; late taps are told why; `GET`/`POST /api/calls/<sid>/ring` for the app; `/status` for hang-ups. 3.2 rings the app with `<Client>` and reports its pickup as `connect`. Tested with every pair and pretend calls (Dec 22, 2026)
-- 5.12: "Talk to the draft" on the Test tab. The browser's microphone goes through the Worker to the live voice, set up as a call would be (`worker/src/talk.js`, `voice.js`). Nothing is saved or rung. 3 minutes, 5 a day, one at a time, counted in the monthly estimate. Tested with a pretend voice and a browser with a fake microphone (Dec 22, 2026)
-- 5.11: a Test tab on the Assistant screen. A typed question is answered by the draft as any number at any day and time, with two other ways of asking it (`worker/src/typed.js`). One text model request per test, from the same 20 a day. No phone numbers are sent. No migration. Tested with a pretend model and a browser (Dec 22, 2026)
-- 5.10: "Fix this" under an assistant line on a transcript. A text model picks the one fact and names others that disagree; only his Save puts it in the draft (`worker/src/fix.js`). It gets his correction and his facts, not the caller's words, and shares the 20 a day with "Describe a rule"; a long setup sets aside more money first. Tested with a pretend model and a browser (Dec 22, 2026)
+- 5.10 to 5.12: "Fix this" on a transcript (`fix.js`), and the Test tab: typed questions (`typed.js`) and "Talk to the draft" (`talk.js`, `voice.js`; 3 minutes, 5 a day). Tested with pretend models and a browser (Dec 22, 2026)
 - 5.9: a caller rule for exact numbers can press a key to accept a collect call, within daily and monthly limits that count every accepted call (`worker/src/collect.js`, `migrations/0010_collect.sql`). Unlisted collect calls get voicemail. Pretend Twilio receives the key; you read the recording aloud. Tested with pretend calls in `npm test` (Dec 22, 2026)
 - 5.4 to 5.8: caller rules and their screen, "Describe a rule", topics and the topic filter (`rules.js`, `describe.js`, `topics.js`, migrations 0007 to 0009). Whether the real voice tags topics well is unproven (Dec 22, 2026)
 - Off switch on the Business line screen (the `off` setting): callers get voicemail, nothing rings, no assistant time. "Line is off" shows in the header. Tested with pretend calls (Dec 22, 2026)
