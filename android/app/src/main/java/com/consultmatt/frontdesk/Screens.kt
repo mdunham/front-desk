@@ -162,7 +162,7 @@ fun App(api: Api, showing: Boolean, alerts: Alerts, opened: String?, taken: () -
                 }
                 }
                 // A live call shows on top of any screen. The screen underneath stays as it was.
-                live.shown?.takeIf { signedIn }?.let { call -> LiveScreen(call, live.behind) { live.hide(call) } }
+                live.shown?.takeIf { signedIn }?.let { call -> LiveScreen(api, call, live.behind) { live.hide(call) } }
             }
         }
     }

@@ -2,7 +2,7 @@
 // wrangler.jsonc, so an upload never undoes them, and not in D1, so calls don't depend on the database.
 // It handles one request at a time, so calls arriving together can't slip past a limit.
 import { BUSINESS, personNumber, forgetOldTranscripts, oldTranscripts } from "./store.js";
-import { NUMBER, CHECKED, longestCall, CALLBACK_MINUTES, callbackCost, TEXT_MOST } from "./prices.js";
+import { NUMBER, CHECKED, longestCall, CALLBACK_MINUTES, callbackCost, takeoverMost, TEXT_MOST } from "./prices.js";
 import { inCentral } from "./reminders.js";
 
 export const line = (env, method, ...args) => env.CALL.get(env.CALL.idFromName(`line:${BUSINESS}`)).line(method, ...args);
@@ -35,6 +35,7 @@ function costs(sql, env, now) {
   const s = settings(sql, env), { month, day } = days(now);
   // A call back nobody answered and Twilio never reported on (still waiting on its first ring) cost nothing.
   sql.exec("UPDATE costs SET phone = 0 WHERE phone > 0 AND call_id IN (SELECT 'back:' || id FROM callback WHERE until = at + ? AND until <= ?)", RINGING, now);
+  sql.exec("UPDATE costs SET phone = 0 WHERE phone > 0 AND call_id IN (SELECT 'take:' || id FROM takeover WHERE until = at + ? AND until <= ?)", RINGING, now);
   const { assistant, calls } = sql.exec("SELECT coalesce(sum(assistant), 0) AS assistant, coalesce(sum(phone), 0) AS calls FROM costs WHERE month = ?", month).one();
   const { today } = sql.exec("SELECT count(*) AS today FROM costs WHERE day = ? AND started = 1", day).one();
   const { texts } = sql.exec("SELECT coalesce(sum(phone), 0) AS texts FROM costs WHERE month = ? AND call_id LIKE 'text:%'", month).one();
@@ -54,6 +55,9 @@ function refusal(sql, why, now) {
 // Runs inside the Durable Object. None of these wait for anything, so each one happens all at once.
 // The one call back under way, if any.
 const current = (sql, id, now) => sql.exec("SELECT * FROM callback WHERE id = ? AND until > ?", id, now).toArray()[0];
+const takingOver = (sql, id, now) => sql.exec("SELECT * FROM takeover WHERE id = ? AND until > ?", id, now).toArray()[0];
+// Matthew has one cell, so one call back or take-over rings it at a time.
+const cellBusy = (sql, now) => ["callback", "takeover"].some((t) => sql.exec(`SELECT 1 FROM ${t} WHERE until > ?`, now).toArray().length);
 const isBlocked = (sql, number) => !!sql.exec("SELECT 1 FROM blocked WHERE number = ?", number).toArray().length;
 
 const methods = {
@@ -126,7 +130,7 @@ const methods = {
   // until Twilio says how long it really was.
   startCallback(sql, env, number, business, name, now = Date.now()) {
     if (isBlocked(sql, number)) return { why: "blocked" };
-    if (sql.exec("SELECT 1 FROM callback WHERE until > ?", now).toArray().length) return { why: "busy" };
+    if (cellBusy(sql, now)) return { why: "busy" };
     const most = callbackCost(CALLBACK_MINUTES * 60, CALLBACK_MINUTES * 60);
     if (costs(sql, env, now).total + most > settings(sql, env).monthlyLimit * 1e6) return { why: "month" };
     sql.exec("DELETE FROM callback WHERE at < ?", now - 86400e3); // after costs(), which releases lost ones
@@ -158,6 +162,30 @@ const methods = {
     sql.exec("UPDATE callback SET until = 0 WHERE id = ?", id);
     sql.exec("UPDATE costs SET phone = ? WHERE call_id = ?", callbackCost(cellSeconds, c.seconds ?? (c.connected ? cellSeconds : 0)), `back:${id}`);
   },
+  // Taking over from the assistant (takeover.js). Both sides are set aside at their longest until Twilio says
+  // how long it was. Then the caller's own minutes are counted with the call, as always.
+  startTakeover(sql, env, call, now = Date.now()) {
+    if (cellBusy(sql, now)) return { why: "busy" };
+    const most = takeoverMost();
+    if (costs(sql, env, now).total + most > settings(sql, env).monthlyLimit * 1e6) return { why: "month" };
+    sql.exec("DELETE FROM takeover WHERE at < ?", now - 86400e3);
+    const id = crypto.randomUUID(), { month, day } = days(now);
+    const { n } = sql.exec("INSERT INTO takeover (id, call, at, until) VALUES (?, ?, ?, ?) RETURNING rowid % 10 AS n", id, call, now, now + RINGING).one();
+    sql.exec("INSERT INTO costs (call_id, month, day, phone) VALUES (?, ?, ?, ?)", `take:${id}`, month, day, most);
+    return { id, n, until: now + RINGING };
+  },
+  takeover(sql, env, id, now = Date.now()) { const t = takingOver(sql, id, now); return t ? { call: t.call, moved: !!t.moved } : null; },
+  // Matthew pressed 1. True once only, so the caller can't be moved twice.
+  moveTakeover(sql, env, id, now = Date.now()) {
+    const t = takingOver(sql, id, now);
+    if (!t || t.moved) return false;
+    sql.exec("UPDATE takeover SET moved = 1, until = ? WHERE id = ?", now + CALLBACK_MINUTES * 60e3 + RINGING, id);
+    return true;
+  },
+  endTakeover(sql, env, id, seconds) {
+    sql.exec("UPDATE takeover SET until = 0 WHERE id = ?", id);
+    sql.exec("UPDATE costs SET phone = ? WHERE call_id = ?", callbackCost(seconds, 0), `take:${id}`);
+  },
   show(sql, env, now = Date.now()) {
     return { settings: settings(sql, env), costs: costs(sql, env, now), blocked: sql.exec("SELECT number, at FROM blocked ORDER BY at DESC, number").toArray() };
   },
@@ -175,6 +203,7 @@ const methods = {
 export function runLine(sql, env, method, args) {
   sql.exec(`CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS callback (id TEXT PRIMARY KEY, number TEXT NOT NULL, business TEXT NOT NULL, name TEXT, at INTEGER NOT NULL, until INTEGER NOT NULL, connected INTEGER NOT NULL DEFAULT 0, seconds INTEGER);
+    CREATE TABLE IF NOT EXISTS takeover (id TEXT PRIMARY KEY, call TEXT NOT NULL, at INTEGER NOT NULL, until INTEGER NOT NULL, moved INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS accepted (call_id TEXT PRIMARY KEY, month TEXT NOT NULL, day TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS blocked (number TEXT PRIMARY KEY, at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS costs (call_id TEXT PRIMARY KEY, month TEXT NOT NULL, day TEXT NOT NULL, started INTEGER NOT NULL DEFAULT 0, phone INTEGER NOT NULL DEFAULT 0, assistant INTEGER NOT NULL DEFAULT 0);

@@ -27,4 +27,12 @@ class LiveTest {
         assertEquals(over, heardLive(over, none, emptySet(), 108_000))
         assertEquals(emptyList<OnAir>(), heardLive(before, none, setOf("CA1"), 102_000))
     }
+
+    @Test fun saysYourCellIsRingingAndWhyItWasRefused() {
+        val call = heardLive(emptyList(), on, emptySet(), 100_000).single()
+        assertEquals("No room.", liveNote(call, false, "No room."))
+        val ringing = heardLive(emptyList(), JSONObject("""{"calls":[{"id":"CA1","ringing":true}]}"""), emptySet(), 100_000).single()
+        assertEquals("Ringing your cell. Answer and press 1. The assistant stays on until you do.", liveNote(ringing, false, null))
+        assertEquals("The call is in your inbox.", liveNote(ringing.copy(ended = 1), false, null))
+    }
 }
