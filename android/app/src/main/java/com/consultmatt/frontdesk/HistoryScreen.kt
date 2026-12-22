@@ -103,7 +103,7 @@ fun HistoryPanel(
         // Above the list, so it's seen wherever the list is scrolled to.
         if (refused.isNotEmpty()) Text(refused, Modifier.padding(horizontal = 20.dp), style = Strong, color = Red)
         if (error.isNotEmpty()) Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (thread != null) "$error Last updated ${time(updated)}." else error, Modifier.weight(1f), style = Small, color = Red)
+            Text(stale(error, if (thread != null) updated else 0), Modifier.weight(1f), style = Small, color = Red)
             TextButton(retry, Modifier.heightIn(min = 48.dp)) { Text("Try again") }
         }
         if (thread == null) {

@@ -73,6 +73,10 @@ fun inboxOf(body: JSONObject): Inbox {
 /** GET and PUT /api/line keep the switch with the other settings. */
 fun lineOff(body: JSONObject): Boolean = body.getJSONObject("settings").getBoolean("off")
 
+/** Why the last read failed, and how old what's still on screen is. */
+fun stale(error: String, updated: Long, now: Long = System.currentTimeMillis()) =
+    if (updated > 0) "$error Last updated ${time(updated, now)}." else error
+
 /** The time today, "Yesterday", or the date. */
 fun time(at: Long, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String {
     fun date(t: Long) = Instant.ofEpochMilli(t).atZone(zone).toLocalDate()
