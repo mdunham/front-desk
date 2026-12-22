@@ -96,12 +96,14 @@ article .tags { margin-top: 12px }
 main.wide #error { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); margin: 0; padding: 10px 16px; border: 1px solid var(--line); border-radius: 12px; background: #fff }
 main.search { max-width: 680px; padding-top: 28px }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
-#q { height: 52px; border: 2px solid var(--ink); border-radius: 26px; padding: 0 20px; margin: 6px 0 12px; font-size: 17px; letter-spacing: 0 }
+#q { height: 52px; padding: 0 16px; margin: 6px 0 12px; font-size: 17px; letter-spacing: 0 }
+#q:focus-visible { outline-offset: -1px; border-color: var(--ai) }
 #count { font-size: 14px; margin: 0 0 4px }
 #hits a { display: block; padding: 14px 4px; border-top: 1px solid var(--line); color: inherit; text-decoration: none; overflow-wrap: anywhere }
 #hits a:hover { background: #FAFAF9 }
-#hits .top { font-size: 17px }
-#hits .label { display: block; margin: 2px 0 4px }
+#hits .top { font-size: 14px; color: var(--muted) }
+#hits .label { display: block; margin: 6px 0 2px; font-size: 13px }
+#hits .found { display: block; font-size: 18px; line-height: 1.35; font-weight: 600 }
 mark { background: #FFE27A; color: inherit; border-radius: 3px }
 [hidden] { display: none !important }
 </style>
@@ -340,11 +342,12 @@ function hit(r) {
   return make("a", { href: `#${r.conversation}/${r.id}`, onclick: () => (fromSearch = r.id) },
     make("span", { className: "top" }, make("span", { textContent: r.name || phone(r.number) }), make("time", { textContent: day(r.at) === "Today" ? clock(r.at) : day(r.at) })),
     make("span", { className: `label ${color}`, textContent: what }),
-    make("span", {}, ...(r.source === "number" ? [phone(r.number)] : marked(r.text, r.marks))));
+    make("span", { className: "found" }, ...(r.source === "number" ? [phone(r.number)] : marked(r.text, r.marks))));
 }
+const HINT = "Names, numbers, anything said, and notes. Type at least 2 characters.";
 async function find() {
   const mine = ++searched, q = $("q").value.trim();
-  if (q.length < 2) { $("count").textContent = ""; return $("hits").replaceChildren(); }
+  if (q.length < 2) { $("count").textContent = HINT; return $("hits").replaceChildren(); }
   const r = await ask("POST", "/api/search", { q });
   if (mine !== searched) return; // more has been typed since
   if (r.status === 401) return load();
