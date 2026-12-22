@@ -2,7 +2,7 @@
 
 A button on consult-matt.com that lets a visitor talk to Matthew's assistant from their browser, by typing or by voice, with no phone and no Twilio. The code is `worker/src/chat.js` (the text chat), `worker/src/webcall.js` (starting a chat or a call), `worker/src/webring.js` (ringing Matthew and joining the two browsers) and the parts of the `Call` object marked `web`.
 
-**Where it stands:** the server, the page visitors see, the text chat, and answering on the Front Desk website are built, and tested with pretend calls between two real browsers with pretend microphones. Matthew has had one real call with the assistant from his phone's browser (December 22, 2026). The button and the chat went live the same evening, and a test chat with the real model answered well. Answering and taking over haven't been tried for real. "Website calls and chats" is the switch, on the Business line screen.
+**Where it stands:** the server, the page visitors see, the text chat, and answering on the Front Desk website and in the Android app are built, and tested with pretend calls between two real browsers with pretend microphones. Matthew has had one real call with the assistant from his phone's browser (December 22, 2026). The button and the chat went live the same evening, and a test chat with the real model answered well. Answering and taking over haven't been tried for real. "Website calls and chats" is the switch, on the Business line screen.
 
 ## The simple version
 
@@ -33,7 +33,7 @@ Matthew asked on December 22, 2026 for "the same similar type of AI, but with te
 - **It starts with the first message,** so someone who only opens the page isn't counted and costs nothing.
 - **It takes messages** the way it does on a call, up to three in one chat. It reads the details back first, and the same message given twice is saved once. After that the page opens the message form.
 - **Asking for Matthew:** he can't join a chat. The assistant says so and the page offers **Call and ask for Matthew**. On that call, asking for him rings his open screens.
-- **In the inbox** it says "Website chat", with the transcript and any message. The Android app calls it "Assistant answered" for now.
+- **In the inbox** it says "Website chat", with the transcript and any message.
 - **One email** comes when the chat has been quiet for 10 minutes, or a minute after the visitor closes the page or says goodbye. An urgent message is emailed at once. A visitor can carry on after that, and then a second email follows.
 - **When it can't answer,** the page says so and what the visitor wrote is kept for Matthew. When the chat is off or at a limit, the message form opens with their words already in it.
 - A chat isn't shown as a live call, and Matthew can't type in it.
@@ -65,6 +65,18 @@ The live card can take up to 6 seconds to show a new call, and only shows while 
 **While he's on a call** the server passes the sound straight across, both ways. Nothing is written down or sent to Google, and no assistant time is used. It ends when either side hangs up, when one side sends nothing for 15 seconds, or after an hour. If his connection drops, the visitor is offered the message form. Afterwards it's in the inbox as a call he took, and After your call asks for a note.
 
 **Why a connection that stays open?** Asking the server every few seconds only works while the page is in view, and would be too slow to ring. The connection uses Cloudflare's sleeping WebSockets: the server sleeps while nothing happens, so an open page costs next to nothing. A page says hello every 25 seconds, and one that has gone quiet for two and a half minutes doesn't count as open.
+
+## In the Android app
+
+While the app is on screen, it works like an open Front Desk page. A website call shows as live with its words and nothing rings. **Take over the call** connects Matthew with the phone's microphone and speaker. If the visitor asks for him, the phone rings, with **Answer** and **Can't talk now** and what was said so far. The code is `WebCalls.kt`, and it uses the same addresses as the website.
+
+- **The app has to be open.** With it closed or the screen off, it doesn't count as a screen that can ring. Ringing it then needs push messages (plan 3.2).
+- **The ring** is the phone's own ringtone at its ring volume, so a silenced phone only shows it.
+- **Sound** comes from a headset if one is connected, with a button to switch, and from the loudspeaker otherwise. It never uses the earpiece, because a cheek on the screen could hang up.
+- **Leaving the app during a call** doesn't end it. A notice stays up, with **Hang up** on it. Android calls this a foreground service, and without it the microphone goes silent when another app opens. Swiping the app away hangs up.
+- **Answering an ordinary phone call** during one silences the microphone, so the visitor hears nothing until he comes back.
+- **A slow connection** skips sound instead of falling behind.
+- **The microphone comes first.** If it can't be used, the app says so, and the ring or the assistant carries on.
 
 **Blocking.** Open the call in the inbox and press **Block this visitor**.
 
@@ -111,5 +123,5 @@ These come on top of the limits for every call: the monthly money limit and the 
 - **Caller rules don't apply,** because they go by phone number. A rule for hidden numbers doesn't count either.
 - **No phone charge.** Only the assistant's time is counted.
 - **Asking for Matthew** rings open Front Desk screens, never his cell.
-- **Take over** connects his browser, not his cell. It isn't in the Android app yet for these calls (plan 8.5).
+- **Take over** connects his browser or the Android app, not his cell.
 - **Hand off and Call back** go through Twilio, so they aren't offered.

@@ -143,7 +143,7 @@ Done when a visitor on a computer and one on a phone can each press the button a
 - 8.6 **[hard] [free]** (Done.) Take over a website call: it shows as a live call with its words, and one tap connects him from the screen he's on, a phone's browser too.
 - 8.7 **[free]** (Done.) A text chat with the same assistant on the call page, with an option to switch to a call. In the inbox like a call.
 - 8.4 (Done.) The button on consult-matt.com, in that site's own source so a later deploy keeps it. It says "Talk to Matthew's assistant" and opens the chat.
-- 8.5 **[free]** Answer in the Android app while it's open. Ringing it while closed needs 3.2.
+- 8.5 **[free]** (Done.) The Android app does the same while it's open: a website call shows as live with its words and nothing rings, one tap takes it over with the phone's microphone and speaker, and it rings if the visitor asks for him. Chats are named in the inbox. Ringing it while closed needs 3.2.
 
 ## Before selling this to anyone
 

@@ -14,6 +14,7 @@ The website and the app show the same calls and settings, with the same sign-in.
 | Turn the line on and off, and who answers | Yes | Yes |
 | Set up the assistant, test it, talk to it | Yes | Yes |
 | Live words, take over, hand off | Yes | Yes |
+| Website calls: ring when a visitor asks for him, and talk | Yes, while a page is open | Yes, while the app is open |
 | Notes on a call, and "After your call" | Yes | Yes |
 | Call back | Yes | No |
 | Read texts that come in | Yes | Yes |
@@ -23,7 +24,7 @@ The website and the app show the same calls and settings, with the same sign-in.
 | Make a rule from a conversation | Yes | No |
 | Change the topic on a call, or show one topic only | Yes | No |
 | Alerts about new messages | No | Yes, every 15 minutes or so |
-| Ring for a call | Not yet | Not yet |
+| Ring for a phone call | Not yet | Not yet |
 
 ## The addresses they use
 
@@ -82,6 +83,7 @@ Kotlin, with screens made in Jetpack Compose. It is in `android/app/src/main/jav
 | `Setup.kt`, `SetupScreen.kt` | The Assistant tab, drafts and publishing |
 | `Rules.kt`, `RulesScreen.kt`, `Topics.kt`, `TopicsScreen.kt` | Caller rules and topics |
 | `FixScreen.kt`, `Talk.kt`, `TalkScreen.kt`, `PhoneSound.kt` | Fix this, and talking to the draft |
+| `WebCalls.kt`, `WebCallScreen.kt`, `CallSound.kt`, `OnCall.kt` | [Website calls](website-calls.md#in-the-android-app): the connection, the screen, the sound and ringtone, and staying on a call in the background |
 | `Notes.kt`, `NoteScreen.kt` | Notes, half-written ones, and After your call |
 | `Texts.kt`, `TextScreen.kt` | Texts you sent, half-written ones, and the sending box |
 | `Alerts.kt` | Notices about new messages |
@@ -93,6 +95,6 @@ Most features come in pairs. One file reads what the server sent and has no scre
 - **Alerts** use Android's own job scheduler, which won't check more often than every 15 minutes. Samsung may delay it further. A locked screen shows who, and not what they said. Instant alerts need push messages (plan item 3.2).
 - **Texts.** The sending box sits under a conversation, and only while the server says that person can be texted. So it's missing while texting is off, after they text STOP, and for blocked numbers. The app gives each text an id and saves it on the phone before sending. If the answer never comes, pressing Send again uses the same id, and the server sends it once. The app never sends again by itself. Android may repeat a request when the connection drops, and the id covers that too. Half-written texts stay on the phone until you send them or sign out.
 - **An older server.** If the app is newer than what's uploaded, a screen that needs something missing says so instead of crashing.
-- **It has one outside library beyond Android's own:** OkHttp, because Android has no built-in WebSocket and Talk to the draft needs one.
+- **It has one outside library beyond Android's own:** OkHttp, because Android has no built-in WebSocket, and website calls and Talk to the draft need one.
 
 It runs on Android 10 and newer.
