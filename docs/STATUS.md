@@ -31,8 +31,7 @@ Nothing here has taken a real call yet.
 
 ## Finished
 
-- 4.1b: tap a caller in the app for their history (open requests first), each call's transcript, Done, Reopen and the 3 PM reminder. No Call back button in the app yet. Tested with `./gradlew testDebugUnitTest`, and by tapping through the screens against a local Worker (Dec 22, 2026)
-- 4.1a: the Android app (`android/`): the web's email-code sign-in, the inbox with its three filters, and the line switch. Throwaway signing key until Matthew makes one. Tested with `./gradlew testDebugUnitTest`, and once by walking the screens against a local Worker (Dec 22, 2026)
+- 4.1a and b: the Android app (`android/`): email-code sign-in, inbox, line switch, and one caller's history, transcripts, Done and 3 PM reminder. No Call back button yet. Throwaway signing key until Matthew makes one. Tested with `./gradlew testDebugUnitTest` and by walking the screens against a local Worker (Dec 22, 2026)
 - 6.1: incoming texts (`worker/src/texts.js`, `migrations/0011_texts.sql`). `/sms` saves them into the sender's conversation, the inbox, search and the download. Nothing is texted back; Twilio answers STOP and HELP, and opt-outs are remembered. Their cost isn't in the month's estimate. Tested with pretend texts in `npm test` and a browser (Dec 22, 2026)
 - 3.1: the referee (`worker/src/referee.js`). One winner between the cell, app taps, timeout and hang-up; late taps are told why; `GET`/`POST /api/calls/<sid>/ring` for the app; `/status` for hang-ups. 3.2 rings the app with `<Client>` and reports its pickup as `connect`. Tested with every pair and pretend calls (Dec 22, 2026)
 - 5.10 to 5.12: "Fix this" on a transcript (`fix.js`), and the Test tab: typed questions (`typed.js`) and "Talk to the draft" (`talk.js`, `voice.js`; 3 minutes, 5 a day). Tested with pretend models and a browser (Dec 22, 2026)
