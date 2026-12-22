@@ -32,6 +32,7 @@ Nothing here has taken a real call yet.
 
 ## Finished
 
+- Full documentation in `docs/guide/`: why each part was chosen, how the code works, and how to set up the assistant, with pressing 5 for one number as an example. Every pull request keeps it current (AGENTS.md). The rule and call examples were run on a local copy with pretend calls. Known gap found on the way: the website's Download leaves out `sent_texts` (Dec 22, 2026)
 - 4.5: who answers (`worker/src/route.js`): you first, the assistant, or only you; ring time, work hours (off until you turn it on) and favorites, web and Android. A caller rule that picks who answers wins. "Ring on" from the design waits for app and browser ringing (3.2, 4.4). Tested with pretend calls in `npm test`, Android unit tests and a browser (Dec 22, 2026)
 - 7.3: hand a call you're on to the assistant, which takes a message, web and Android (`worker/src/handoff.js`). Calls that came in only, not ones you placed with Call back. Tested with pretend calls in `npm test` and Android unit tests; Codex reviewed it twice and both findings are fixed (Dec 22, 2026)
 - 7.2: take over a call from the assistant, web and Android (`worker/src/takeover.js`). Rings your cell; the assistant stays on until you press 1, then the caller joins you through a Twilio queue. If you drop first, they get voicemail. Tested with pretend calls in `npm test` and Android unit tests; the pretend-Twilio page can't try it (Dec 22, 2026)
