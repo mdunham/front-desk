@@ -3,7 +3,7 @@
 Keep this under 60 lines. Replace old lines instead of adding to them.
 
 **Phase:** 2, the inbox on the web (phase 1 waits on 1.4, which needs Matthew)
-**Next item:** 2.3
+**Next item:** 2.4
 
 ## Waiting on Matthew
 
@@ -19,6 +19,8 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 
 ## Finished
 
+- 2.3: the web inbox (All, Needs you, Missed, one conversation per number) in `worker/src/inbox.js` and `page.html`. Look: "Direction" in `docs/DESIGN.md` (Matthew asked for a modern, utilitarian AI product he could sell; ask Codex for design feedback on screens). Tested with made-up calls in a local browser (Dec 21, 2026)
+
 - Starter code: 1.1: starter merged (PR #1) with Codex's four findings fixed. 31 of 31 pretend-call tests pass (Dec 21, 2026)
 - 1.2: pressing 0 during the assistant's part rings Matthew. 35 of 35 tests pass (Dec 21, 2026)
 - 2.1: every call, message, voicemail and transcript is saved to a D1 database (`worker/migrations`, `worker/src/store.js`). 47 of 47 tests pass (Dec 21, 2026)
@@ -30,8 +32,8 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 
 - Address: https://fd.consult-matt.com (Twilio webhook: POST `/voice`). It answers from outside; live audio through it is unproven. Fallback: https://frontdesk.md-inventory.workers.dev.
 - DNS stays at Hostinger. `fd` points at the Pages project `frontdesk-door`, whose only code is `worker/door/_worker.js`.
-- The Worker there runs `main` at 56ca473 (item 2.1), with the database and the daily cron. All private values are set. Uploads are manual until plan 2.7. Not yet proven there: a call saving to the live database.
-- The next upload needs `worker/migrations/0002_sign_in.sql` applied to `frontdesk` first, and `page.html` included (`npm run deploy` does both; by hand, the page is a text module). Then check that `visitor` in `sign_in_codes` shows a real address and not the same one for everybody, because the limit of 8 codes a day per visitor relies on it.
+- The Worker there runs `main` at 91877c6 (item 2.2), sign-in database change included. Visitor addresses arrive correctly through the forwarder, and Matthew signed in with a real emailed code (Dec 21). Uploads are manual until plan 2.7. Not yet proven there: a call saving to the live database.
+- The next upload needs the inbox code: `src/inbox.js` as a module and the new `page.html` (`npm run deploy` does it). No database change.
 
 ## Open problem
 
