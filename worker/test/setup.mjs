@@ -68,7 +68,7 @@ export async function setupTests({ BASE, ok, emails, sql, post, mk, seen, refuse
   c = await assistant();
   const told = c.setup.systemInstruction.parts[0].text;
   ok("setup: the next call uses it, and still says it's automated", c.heard.includes("Version one here. I'm Matthew's automated assistant, and I keep a transcript for him. How can I help?"), c.heard);
-  ok("setup: its facts, voice and pause are used", told.includes("- Open weekdays.") && !told.includes("500 dollars") && c.setup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName === "en-us-test-1" && c.setup.realtimeInputConfig.automaticActivityDetection.silenceDurationMs === 700, told);
+  ok("setup: its facts, voice and pause are used", told.includes("- Hours: Open weekdays.") && !told.includes("500 dollars") && c.setup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName === "en-us-test-1" && c.setup.realtimeInputConfig.automaticActivityDetection.silenceDurationMs === 700, told);
 
   // Publish again while that call is still going.
   const second = await save({ greetingOpen: "Version two here." });
@@ -98,6 +98,21 @@ export async function setupTests({ BASE, ok, emails, sql, post, mk, seen, refuse
   c = await assistant();
   style = c.setup.systemInstruction.parts[0].text;
   ok("setup: tone, length and his own words are used, with the rules after them", style.includes("Polite and professional.") && style.includes("Be conversational") && style.indexOf("Be upbeat.") > 0 && style.indexOf("Be upbeat.") < style.indexOf("RULES\n"), style);
+  await c.finish();
+
+  // What it knows, asks and his instructions (5.3).
+  ok("setup: too many or empty questions are refused", (await save({ questions: Array(11).fill("Why?") })).status === 400 && (await save({ questions: [""] })).status === 400 && (await save({ own: "x".repeat(2001) })).status === 400);
+  const asks = await save({ questions: ["Which town are you in?"], own: "Offer Thursday visits first." });
+  await publish(asks.draft.id);
+  c = await assistant();
+  style = c.setup.systemInstruction.parts[0].text;
+  ok("setup: his questions replace the built-in ones", style.includes("1. Which town are you in?") && !style.includes("off your plate"), style);
+  ok("setup: his instructions are used, with the rules after them", style.indexOf("Offer Thursday") > 0 && style.indexOf("Offer Thursday") < style.indexOf("RULES\n"), style);
+  await c.finish();
+  const none = await save({ questions: [] });
+  await publish(none.draft.id);
+  c = await assistant();
+  ok("setup: with no questions it asks none", !c.setup.systemInstruction.parts[0].text.includes("QUESTIONS:"));
   await c.finish();
 
   const odd = await save({ voice: "no-such-voice" });

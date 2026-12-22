@@ -72,6 +72,11 @@ article p { margin: 8px 0 0 }
 article p.reason { font-size: 19px; line-height: 1.3; font-weight: 600; letter-spacing: -.01em; color: var(--ink) }
 dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 12px 0 0; padding-top: 12px; border-top: 1px solid var(--line); font-size: 15px }
 dt { color: var(--muted) } dd { margin: 0; font-weight: 600 }
+dl.answers { display: block } .answers dd { margin-bottom: 8px }
+.item { margin-bottom: 14px; padding-bottom: 14px; border-bottom: 1px solid var(--line) }
+.item textarea, .item input { margin-bottom: 8px }
+.item input { height: 44px; font-size: 16px; letter-spacing: 0 }
+.item button, #assistant .add { min-height: 44px; padding: 0 16px; font-size: 15px }
 article .tags { margin-top: 12px }
 .who { margin-top: 8px; white-space: normal }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px }
@@ -235,6 +240,17 @@ textarea { display: block; width: 100%; box-sizing: border-box; margin-bottom: 1
   <b class="label">When a caller pauses</b><div class="filters choices" id="pauseMs" role="group" aria-label="When a caller pauses"></div>
   <label for="manner">In your own words</label><textarea id="manner" rows="4" maxlength="600" placeholder="For example: be upbeat, and use the caller's first name."></textarea>
   <p>Asking for a person or pressing 0 always tries you, whatever you write here.</p>
+  <h2>What it knows</h2>
+  <p>It only answers from these. Anything here can be repeated to any caller.</p>
+  <div id="facts"></div>
+  <button type="button" class="plain add" id="addFact">Add a fact</button>
+  <h2>What it asks</h2>
+  <p>Asked in this order before it takes a message. Answers show on the message.</p>
+  <div id="questions"></div>
+  <button type="button" class="plain add" id="addQuestion">Add a question</button>
+  <h2>Your instructions</h2>
+  <label class="unseen" for="own">Your instructions</label><textarea id="own" rows="5" maxlength="2000" placeholder="For example: offer Thursday visits first."></textarea>
+  <p>Plain sentences. A caller could be told anything written here.</p>
   <div id="publishBar">
     <p id="draftState" role="status"></p>
     <div class="row"><button type="button" class="plain" id="saveDraft">Save draft</button><button type="button" id="publish">Publish</button></div>
@@ -301,8 +317,8 @@ function forget() {
   asked++; drawn = "";
   for (const id of ["rows", "callBack", "calls", "title", "sub", "hits", "count", "blocked", "lineNumber", "total", "parts"]) $(id).replaceChildren();
   setup = null; dirty = false; audio.pause();
-  for (const id of ["voices", "past", "heardText", "draftState"]) $(id).replaceChildren();
-  for (const id of ["greetingOpen", "greetingClose", "manner"]) $(id).value = "";
+  for (const id of ["voices", "past", "heardText", "draftState", "facts", "questions"]) $(id).replaceChildren();
+  for (const id of ["greetingOpen", "greetingClose", "manner", "own"]) $(id).value = "";
   $("blockNumber").value = ""; asking = null; $("confirm").hidden = true;
   $("q").value = ""; fromSearch = null; searched++; clearTimeout(typing);
 }
@@ -376,6 +392,7 @@ function card(call, next, head, { dated, link, tagged } = {}) {
     const who = [m.name !== head.name && m.name, m.company !== head.company && m.company].filter(Boolean).join(", ");
     return [make("p", { className: "reason", textContent: m.reason || "No reason given" }),
       facts.length && make("dl", {}, ...facts.flatMap(([k, v]) => [make("dt", { textContent: k }), make("dd", { textContent: v })])),
+      m.answers.length && make("dl", { className: "answers" }, ...m.answers.flatMap((a) => [make("dt", { textContent: a.question }), make("dd", { textContent: a.answer })])),
       who && make("div", { className: "quiet who", textContent: who }), done].filter(Boolean);
   });
   const open = call.messages.some((m) => !m.done);
@@ -516,12 +533,37 @@ function fill(r) {
   form = { ...(r.draft || r.live)?.data };
   for (const id of ["greetingOpen", "greetingClose"]) $(id).value = form[id] ?? r.builtIn[id];
   $("manner").value = form.manner || "";
+  $("own").value = form.own || "";
+  $("facts").replaceChildren(...(form.facts ?? r.builtIn.facts).map(factRow));
+  $("questions").replaceChildren(...(form.questions ?? r.builtIn.questions).map(questionRow));
   draw();
   const when = (v) => v.publishedAt ? `Published ${day(v.publishedAt).replace(/^[TY]/, (c) => c.toLowerCase())}, ${clock(v.publishedAt)}` : "Built-in setup";
   $("past").replaceChildren(...r.past.map((v) => make("li", {}, make("div", {}, make("b", { textContent: when(v) })),
     make("button", { type: "button", className: "plain", textContent: "Use again", ariaLabel: `Use again: ${when(v)}`, onclick: () => goBack(v.id) }))));
   $("pastTitle").hidden = !r.past.length;
 }
+const edited = () => { dirty = true; words(); };
+// One fact or question being edited. What's typed stays in the boxes until it's saved.
+const small = (textContent, ariaLabel, onclick) => make("button", { type: "button", className: "plain", textContent, ariaLabel, onclick });
+function factRow(f) {
+  const item = make("div", { className: "item" },
+    make("input", { value: f.title, maxLength: 80, ariaLabel: "Fact name", placeholder: "Name, such as Hours" }),
+    make("textarea", { value: f.text, rows: 3, maxLength: 1000, ariaLabel: "What it says", placeholder: "What it can tell callers" }),
+    small("Remove", `Remove fact ${f.title}`, () => { item.remove(); edited(); }));
+  return item;
+}
+function questionRow(q) {
+  const item = make("div", { className: "item" },
+    make("textarea", { value: q, rows: 2, maxLength: 200, ariaLabel: "Question" }),
+    make("div", { className: "row" },
+      small("Move up", "Move this question up", () => { if (item.previousElementSibling) { item.previousElementSibling.before(item); edited(); } }),
+      small("Remove", "Remove this question", () => { item.remove(); edited(); })));
+  return item;
+}
+const addRow = (id, row) => { $(id).append(row); row.querySelector("input, textarea").focus(); edited(); };
+// Rows left completely empty are dropped.
+const typedFacts = () => [...$("facts").children].map((i) => ({ title: i.querySelector("input").value.trim(), text: i.querySelector("textarea").value.trim() })).filter((f) => f.title || f.text);
+const typedQuestions = () => [...$("questions").children].map((i) => i.querySelector("textarea").value.trim()).filter(Boolean);
 const pick = (key, value) => { form[key] = value; dirty = true; draw(); };
 // The parts that follow what's picked and typed. The text boxes are left alone.
 function draw() {
@@ -561,8 +603,10 @@ function listen(id) {
 audio.onplay = audio.onpause = audio.onended = () => setup && draw();
 // Saves what's on the screen as the draft. Says whether it worked.
 async function saveDraft() {
-  const data = { ...form, greetingOpen: $("greetingOpen").value, greetingClose: $("greetingClose").value, manner: $("manner").value.trim() };
+  const data = { ...form, greetingOpen: $("greetingOpen").value, greetingClose: $("greetingClose").value, manner: $("manner").value.trim(), own: $("own").value.trim(), facts: typedFacts(), questions: typedQuestions() };
   if (!data.manner) delete data.manner;
+  if (!data.own) delete data.own;
+  if (data.facts.some((f) => !f.title || !f.text)) { error("Each fact needs a name and what it says."); return false; }
   if (!data.greetingOpen.trim() || !data.greetingClose.trim()) { error("The greeting needs both its opening and closing words."); return false; }
   const r = await ask("PUT", "/api/setup/draft", { data, base: setup.draft?.id ?? null });
   return settle(r);
@@ -725,7 +769,9 @@ $("block").onsubmit = (e) => {
 };
 $("saveDraft").onclick = () => busy(saveDraft);
 $("publish").onclick = publish;
-for (const id of ["greetingOpen", "greetingClose", "manner"]) $(id).oninput = () => { dirty = true; words(); };
+for (const id of ["greetingOpen", "greetingClose", "manner", "own", "facts", "questions"]) $(id).oninput = edited;
+$("addFact").onclick = () => addRow("facts", factRow({ title: "", text: "" }));
+$("addQuestion").onclick = () => addRow("questions", questionRow(""));
 $("q").oninput = () => { clearTimeout(typing); typing = setTimeout(find, 300); };
 for (const b of document.querySelectorAll("[data-filter]")) b.onclick = () => { filter = b.dataset.filter; load(); };
 onhashchange = () => { audio.pause(); closeConfirm(); error(); load(); };

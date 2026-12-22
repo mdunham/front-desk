@@ -4,8 +4,8 @@ import { BUSINESS } from "./store.js";
 import { profile, greeting, automated, instructions, TONES, TALK } from "./profile.js";
 
 // The parts of the setup a version holds. Owner, business name and the demo stay in code.
-const { greetingOpen, greetingClose, facts } = profile;
-export const builtIn = { greetingOpen, greetingClose, facts };
+const { greetingOpen, greetingClose, facts, questions } = profile;
+export const builtIn = { greetingOpen, greetingClose, facts, questions };
 
 // The voices the screen offers, all tried on the live model. Each has a saved sample in worker/voices.
 export const VOICES = [
@@ -21,10 +21,12 @@ const FIELDS = {
   greetingOpen: (v) => short(v, 300),
   greetingClose: (v) => short(v, 300),
   facts: (v) => Array.isArray(v) && v.length <= 60 && v.every((f) => f && short(f.title, 80) && short(f.text, 1000)) && JSON.stringify(v).length <= 12000,
+  questions: (v) => Array.isArray(v) && v.length <= 10 && v.every((q) => short(q, 200)),
   // All the rest are optional. Empty means the built-in way, and the Worker's own VOICE and PAUSE_MS.
   tone: (v) => Object.hasOwn(TONES, v),
   talk: (v) => Object.hasOwn(TALK, v),
   manner: (v) => short(v, 600),
+  own: (v) => short(v, 2000),
   voice: (v) => typeof v === "string" && /^[A-Za-z0-9_-]{1,60}$/.test(v),
   pauseMs: (v) => Number.isInteger(v) && v >= 200 && v <= 2000,
 };
@@ -39,6 +41,7 @@ export function planFor(env, version, number, now = Date.now()) {
     version: version?.id ?? null,
     greeting: greeting(p),
     instructions: instructions(p, number),
+    questions: p.questions,
     voice: p.voice || env.VOICE,
     pauseMs: p.pauseMs || +env.PAUSE_MS || 500,
   };
@@ -96,7 +99,7 @@ export async function setupApi(request, env, path) {
   if (path === "/api/setup" && method === "GET") return [200, await show(env)];
 
   if (path === "/api/setup/draft" && method === "PUT") {
-    if (+(request.headers.get("content-length") || 0) > 20000) return [413, { error: "Too long." }];
+    if (+(request.headers.get("content-length") || 0) > 60000) return [413, { error: "Too long." }];
     const body = await request.json().catch(() => null), data = clean(body?.data);
     const bad = Object.keys(body?.data || {}).filter((k) => !Object.hasOwn(data, k));
     if (!body?.data || bad.length) return [400, { error: `Check this and try again: ${bad.join(", ") || "nothing was sent"}.` }];
