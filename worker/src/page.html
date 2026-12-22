@@ -88,6 +88,9 @@ article .tags { margin-top: 12px }
 .actions button.link { padding: 0 4px; border: 0; background: none; color: var(--muted); text-decoration: underline; text-underline-offset: 3px }
 #calls .line { margin-top: 22px }
 .line .label { display: block }
+.line button.link { padding: 0; min-height: 44px; border: 0; background: none; color: var(--muted); font-size: 14px; text-decoration: underline; text-underline-offset: 3px }
+#fix select { max-width: 100%; width: 100%; margin-bottom: 8px } #fix input { height: 44px; font-size: 16px; letter-spacing: 0 }
+#fix label { display: block; margin-top: 12px } #fix .warn { border-color: var(--missed) }
 .line p { margin: 0; font-size: 17px; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere }
 #up, #toLine { display: inline-flex; min-height: 44px; align-items: center; font-weight: 600; color: inherit }
 @media (max-width: 760px) {
@@ -329,6 +332,7 @@ textarea { display: block; width: 100%; box-sizing: border-box; margin-bottom: 1
       <div id="callBack" role="status"></div>
       <div id="makeRule"></div>
       <div id="calls"></div>
+      <div id="fix" aria-live="polite"></div>
     </div>
   </section>
 </div>
@@ -374,7 +378,7 @@ function forget() {
   offFlag(false);
   asked++; drawn = ""; about = ""; $("about").hidden = true;
   ruleFor = null; $("tryNumber").value = "";
-  for (const id of ["rules", "groups", "tried", "filled", "makeRule", "about", "rows", "callBack", "calls", "title", "sub", "hits", "count", "blocked", "lineNumber", "total", "parts"]) $(id).replaceChildren();
+  for (const id of ["fix", "rules", "groups", "tried", "filled", "makeRule", "about", "rows", "callBack", "calls", "title", "sub", "hits", "count", "blocked", "lineNumber", "total", "parts"]) $(id).replaceChildren();
   setup = null; dirty = false; audio.pause();
   for (const id of ["voices", "past", "heardText", "draftState", "facts", "questions", "topicList"]) $(id).replaceChildren();
   for (const id of ["greetingOpen", "greetingClose", "manner", "own", "words"]) $(id).value = "";
@@ -485,10 +489,65 @@ function topicRow(call, topics) {
 function said(one, head) {
   const who = one.name?.split(/\s+/)[0] || "Caller";
   return [card(one.call, one.nextThree, head, { dated: true, tagged: true, topics: one.topics }), make("h2", { textContent: "What was said" }),
-    ...(one.lines.length ? one.lines.map((l) => make("div", { className: "line" },
+    ...(one.lines.length ? one.lines.map((l, i) => make("div", { className: "line" },
       make("span", { className: `label ${l.who === "Assistant" ? "blue" : ""}`, textContent: l.who === "Caller" ? who : l.who }),
-      make("p", { textContent: l.text })))
+      make("p", { textContent: l.text }),
+        l.who === "Assistant" && make("div", {}, button("Fix this", () => fixAnswer(l.text, one.lines.slice(0, i).findLast((x) => x.who !== "Assistant")?.text, who), "link"))))
       : [make("p", { textContent: "No transcript is kept for this call." })])];
+}
+// "Fix this answer". It changes one fact in the draft, and nothing callers hear until he publishes.
+function fixAnswer(answer, asked, who) {
+  const right = make("textarea", { id: "right", rows: 3, maxLength: 600 }), next = make("div", {});
+  $("fix").replaceChildren(make("article", {},
+    make("div", { className: "head" }, make("b", { textContent: "Fix this answer" }), button("Close", () => $("fix").replaceChildren(), "plain")),
+    asked && make("p", { textContent: `${who} said: ${asked}` }), make("p", { className: "blue", textContent: `Assistant: ${answer}` }),
+    make("label", { htmlFor: "right", textContent: "What\u2019s the right answer?" }), right,
+    button("Find the fact", () => busy(async () => {
+      next.replaceChildren();
+      const r = await ask("POST", "/api/setup/fix", { right: right.value });
+      if (r.status === 401) return load();
+      if (!r.ok) return error(r.error);
+      next.replaceChildren(fixForm(r));
+    }), ""), next));
+  $("fix").scrollIntoView({ block: "nearest" });
+  right.focus({ preventScroll: true });
+}
+function fixForm(r) {
+  const label = (f) => (f.where ? `${f.title} (${f.where})` : f.title);
+  const which = select([["", "Pick the fact to change"], ...r.facts.map((f) => [f.key, label(f)]), ["new", "Add a new fact"]], r.pick || "");
+  which.ariaLabel = "Fact to change";
+  const title = make("input", { maxLength: 80, ariaLabel: "Fact name", placeholder: "Name, such as Hours" });
+  const text = make("textarea", { rows: 4, maxLength: 1000, ariaLabel: "What it says" });
+  const old = make("p", {}), status = make("p", { role: "status" });
+  const save = button("Save to draft", () => busy(async () => {
+    if (dirty) return error("You have unsaved changes on the Assistant screen. Save them there first.");
+    const f = r.facts.find((x) => x.key === which.value);
+    const done = await ask("POST", "/api/setup/fix/save", { key: which.value, was: f && { title: f.title, text: f.text }, title: title.value, text: text.value });
+    if (done.status === 401) return load();
+    if (!done.ok) return error(done.error);
+    if (f) Object.assign(f, { title: title.value.trim(), text: text.value.trim() });
+    save.hidden = true;
+    status.replaceChildren(`Saved to your draft: ${title.value.trim()}. Callers hear the old answer until you publish. `, make("a", { href: "#assistant", textContent: "Open the draft" }));
+  }), "");
+  const choose = () => {
+    const f = r.facts.find((x) => x.key === which.value), picked = which.value === r.pick;
+    title.hidden = which.value !== "new";
+    title.value = picked ? r.title : f?.title || "";
+    text.value = picked ? r.text : f ? f.text : r.right;
+    old.textContent = f ? `Now: ${f.text}` : "";
+    text.hidden = save.hidden = !which.value;
+    status.replaceChildren();
+  };
+  which.onchange = choose;
+  const warnings = r.conflicts.map((c) => {
+    const f = r.facts.find((x) => x.key === c.key);
+    return make("article", { className: "warn" }, make("b", { className: "red", textContent: `${label(f)} also disagrees` }), make("p", { textContent: c.why }),
+      button("Change this one too", () => { which.value = c.key; choose(); which.focus(); }));
+  });
+  choose();
+  return make("div", {}, make("label", { textContent: "Changes one fact" }), which, title, old, text,
+    !r.checked && make("p", { textContent: "Couldn\u2019t check your other facts. Read them through for anything that disagrees." }),
+    ...warnings, make("div", { className: "actions" }, save), status);
 }
 // Open requests first, newest on top. Then the rest, under a heading for each day.
 function timeline({ calls, nextThree, topics }, head, id) {
@@ -1160,7 +1219,7 @@ $("addQuestion").onclick = () => addRow("questions", questionRow(""));
 $("q").oninput = () => { clearTimeout(typing); typing = setTimeout(find, 300); };
 for (const b of document.querySelectorAll("[data-filter]")) b.onclick = () => { filter = b.dataset.filter; load(); };
 $("about").onchange = () => { about = $("about").value; load(); };
-onhashchange = () => { audio.pause(); closeConfirm(); error(); load(); };
+onhashchange = () => { audio.pause(); closeConfirm(); error(); $("fix").replaceChildren(); load(); };
 // New calls show up by themselves while the tab is in view.
 const refresh = () => { if (!document.hidden && !$("nav").hidden) load(); };
 setInterval(refresh, 30e3);

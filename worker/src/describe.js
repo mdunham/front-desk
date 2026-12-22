@@ -92,40 +92,52 @@ const FIELDS = (voices) => ({
   questions: (v) => Array.isArray(v) && v.length <= 10 && v.every((q) => words(200)(q) && q.trim()),
 });
 
-// Asks the model. It costs a little, so room is set aside under the monthly limit first.
-export async function describeRule(env, body, voices) {
-  const text = typeof body?.text === "string" ? body.text.trim() : "";
-  if (!text) return [400, { error: "Say what the rule should do." }];
-  if (text.length > LONGEST) return [400, { error: `Keep it under ${LONGEST} letters.` }];
-  const groups = (Array.isArray(body.groups) ? body.groups : []).filter((g) => typeof g === "string" && g.trim() && g.length <= 60).slice(0, 20);
-  const { hidden, numbers, notes } = hide(text);
-  const id = `rule:${crypto.randomUUID()}`, room = await line(env, "describe", id);
-  if (room.why) return [409, { error: room.why === "month" ? "This month's limit has no room left for this. Fill the form in by hand." : "That's enough descriptions for today. Fill the form in by hand." }];
-  const failed = [502, { error: "Couldn't fill in the form. Try again, or fill it in by hand." }];
-  let out;
+// One question to the text model, answered as a form. It costs a little, so room is set aside under the monthly
+// limit first, and at most 20 are asked a day. Gives { out }, or { why: "day" | "month" | "failed" }.
+export async function askModel(env, text, shape, label) {
+  // Set aside by size: a token is never less than a byte, and the answer is capped.
+  const bytes = new TextEncoder().encode(text + JSON.stringify(shape)).length;
+  const id = `rule:${crypto.randomUUID()}`, room = await line(env, "describe", id, textCost({ promptTokenCount: bytes, candidatesTokenCount: MOST_TOKENS }));
+  if (room.why) return { why: room.why };
   try {
     const base = env.GEMINI_TEXT_URL || "https://generativelanguage.googleapis.com/v1beta/models";
     const r = await fetch(`${base}/${env.TEXT_MODEL || TEXT_MODEL}:generateContent`, {
       method: "POST", signal: AbortSignal.timeout(15000),
       headers: { "content-type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },
       body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: prompt(hidden, groups, voices) }] }],
-        generationConfig: { maxOutputTokens: MOST_TOKENS, responseFormat: { text: { mimeType: "APPLICATION_JSON", schema: schema(voices) } } },
+        contents: [{ role: "user", parts: [{ text }] }],
+        generationConfig: { maxOutputTokens: MOST_TOKENS, responseFormat: { text: { mimeType: "APPLICATION_JSON", schema: shape } } },
       }),
     });
     if (!r.ok) {
       await line(env, "spent", id, Date.now(), 0, 0); // a refused request isn't billed
-      console.error("describe", r.status);
-      return failed;
+      console.error(label, r.status);
+      return { why: "failed" };
     }
     const answer = await r.json();
     if (answer.usageMetadata) await line(env, "spent", id, Date.now(), 0, textCost(answer.usageMetadata));
-    out = JSON.parse(answer.candidates[0].content.parts.filter((p) => !p.thought).map((p) => p.text || "").join(""));
+    const out = JSON.parse(answer.candidates[0].content.parts.filter((p) => !p.thought).map((p) => p.text || "").join(""));
     if (!out || typeof out !== "object") throw new Error("not a form");
+    return { out };
   } catch (e) {
-    console.error("describe", e.name); // not the message, which could quote what was typed
-    return failed;
+    console.error(label, e.name); // not the message, which could quote what was typed
+    return { why: "failed" };
   }
+}
+
+// "Describe a rule" itself.
+export async function describeRule(env, body, voices) {
+  const text = typeof body?.text === "string" ? body.text.trim() : "";
+  if (!text) return [400, { error: "Say what the rule should do." }];
+  if (text.length > LONGEST) return [400, { error: `Keep it under ${LONGEST} letters.` }];
+  const groups = (Array.isArray(body.groups) ? body.groups : []).filter((g) => typeof g === "string" && g.trim() && g.length <= 60).slice(0, 20);
+  const { hidden, numbers, notes } = hide(text);
+  const asked = await askModel(env, prompt(hidden, groups, voices), schema(voices), "describe");
+  if (asked.why) {
+    if (asked.why === "failed") return [502, { error: "Couldn't fill in the form. Try again, or fill it in by hand." }];
+    return [409, { error: asked.why === "month" ? "This month's limit has no room left for this. Fill the form in by hand." : "That's enough descriptions for today. Fill the form in by hand." }];
+  }
+  const out = asked.out;
   if (typeof out.cannot === "string" && out.cannot.trim()) notes.push(out.cannot.trim().slice(0, 200));
   if (/\bcollect\b|accept (the )?(charges|call)/i.test(text)) notes.push("Accepting a collect call can't be set up from a description.");
   return [200, { rule: form(out, numbers, groups, voices, notes), notes }];

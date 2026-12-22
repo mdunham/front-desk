@@ -1,4 +1,5 @@
 // "Describe a rule". Run by run.mjs, with a pretend text model.
+import { fixTests } from "./fix.mjs";
 const MOM = "+16205550142";
 
 export async function describeTests({ BASE, ok, emails, sql, writer }) {
@@ -40,8 +41,10 @@ export async function describeTests({ BASE, ok, emails, sql, writer }) {
   writer.status = 200; writer.reply = "not a form";
   ok("describe: an answer that isn't a form says so", (await say("Anyone")).status === 502);
 
+  const atLimit = await fixTests({ BASE, ok, emails, sql, writer });
   writer.reply = { name: "Anyone", kind: "first" };
   const made = writer.asked.length;
   const all = await Promise.all(Array.from({ length: 20 }, () => say("First-time callers")));
   ok("describe: at most 20 a day, even all at once", all.filter((a) => a.status === 200).length === 20 - made && writer.asked.length === 20 && all.some((a) => a.status === 409), x([made, writer.asked.length, all.map((a) => a.status)]));
+  await atLimit();
 }
