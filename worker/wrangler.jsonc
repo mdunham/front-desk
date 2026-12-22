@@ -7,6 +7,7 @@
   "d1_databases": [{ "binding": "DB", "database_name": "frontdesk", "database_id": "9b683f7d-3639-47c2-b7f4-34615a21c35b" }],
   "triggers": { "crons": ["* * * * *"] }, // every minute: sends due reminders, deletes what is too old to keep
   "observability": { "enabled": true },
+  "preview_urls": false, // uploading would otherwise put older versions at public addresses
   "vars": {
     "GEMINI_MODEL": "gemini-live-1",
     "TEXT_MODEL": "gemini-3.5-flash-lite", // fills in a caller rule from a description
