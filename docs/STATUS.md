@@ -41,7 +41,6 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 - Off switch on the Business line screen (the `off` setting): callers get voicemail, nothing rings, no assistant time. "Line is off" shows in the header. Tested with pretend calls (Dec 22, 2026)
 - 5.1: the setup is saved in versions (one draft, one live, all past ones), with server requests to save, publish and go back under `/api/setup` (`worker/src/setup.js`, `migrations/0005_versions.sql`). A call reads the live one once; with no database it uses `profile.js`. Also fixed issue #15. Tested with pretend calls in `npm test` (Dec 22, 2026)
 - 1.1, 1.2, 2.1 to 2.6 and 2.8: starter, pressing 0, saved calls, sign-in, inbox, transcripts and reminders, search, Business line screen, call back. Git history has the details. Look: "Direction" in `docs/DESIGN.md` (Matthew asked for a modern, utilitarian AI product he could sell) (Dec 21 and 22, 2026)
-- Plan for the flexible assistant: phase 5 rewritten and moved ahead of Android, design in `docs/ASSISTANT.md`. Matthew picked the voice `en-us-varo`. It is set in `worker/wrangler.jsonc` and needs an upload (Dec 21, 2026)
 ## Cloudflare
 
 - Address: https://fd.consult-matt.com (Twilio webhook: POST `/voice`). It answers from outside; live audio through it is unproven. Fallback: https://frontdesk.md-inventory.workers.dev.
