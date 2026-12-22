@@ -2,8 +2,8 @@
 
 Keep this under 60 lines. Replace old lines instead of adding to them.
 
-**Phase:** 4 started (4.1); 5 done except 5.13c and d; 6 started (phase 1 waits on 1.4, which needs Matthew)
-**Next item:** 3.2 (bare Android app; waits on Matthew). Next free: 5.13c (topics, Fix this and typed test in `android/`; then 5.13d talk to the draft). 2.7 waits on Matthew
+**Phase:** 4 started (4.1); 5 done except 5.13d; 6 started (phase 1 waits on 1.4, which needs Matthew)
+**Next item:** 3.2 (bare Android app; waits on Matthew). Next free: 5.13d (talk to the draft in `android/`). 2.7 waits on Matthew
 
 ## Waiting on Matthew
 
@@ -17,7 +17,7 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 Nothing here has taken a real call yet.
 - [ ] Android app (4.1a): install it, sign in with the emailed code, see the inbox, turn the line off and on. Then open a caller, read a transcript, tap Done, Reopen and the reminder button, and use Android's back gesture. So far it has only run on a computer.
 - [ ] Android app (4.1c): search; turn alerts on (M circle), leave a message from another phone, and see the alert within 15 minutes or so, with the app closed and after a restart. Samsung may delay it.
-- [ ] Android app (5.13a, b): Assistant tab. Add a rule with a time window and check the clock picker. Change the greeting, publish, and check the website shows it. Tap Hear on a voice (playing sound has not been tried). Turn the phone with unsaved typing and check it stays.
+- [ ] Android app (5.13a, b): Assistant tab. Add a rule with a time window and check the clock picker. Add a topic, and use Fix this on a real transcript. Change the greeting, publish, and check the website shows it. Tap Hear on a voice (playing sound has not been tried). Turn the phone with unsaved typing and check it stays.
 - [ ] Referee: hang up while the cell is still ringing, and check no assistant starts. "Let assistant answer" from an app moves a ringing call (needs the 3.2 app).
 - [ ] Collect calls: whether one reaches a Twilio number at all, whether Google writes down a recording's words while the assistant stays quiet, and whether the service accepts the tone. A listed caller who talks without a 4-second pause hears no greeting for up to 45 seconds.
 - [ ] Pressing 0 while the assistant talks rings Matthew, and a 3 PM reminder email arrives from the uploaded Worker. Off switch: turn the line off, call, and hear voicemail with no ring on your cell.
@@ -30,7 +30,7 @@ Nothing here has taken a real call yet.
 
 ## Finished
 
-- 5.13a: the app's Assistant tab (voice, greeting, personality, facts, questions, draft, publish, earlier versions); 5.13b: caller rules, groups, Describe a rule (not tried from the app), Try a number. Uses the web page's requests. Tested with unit tests and by publishing from the screen against a local Worker (Dec 22, 2026)
+- 5.13a: the app's Assistant tab (voice, greeting, personality, facts, questions, draft, publish, earlier versions); 5.13b: caller rules, groups, Describe a rule (not tried from the app), Try a number; 5.13c: topics, Test by typing, Fix this (no real model yet). Uses the web page's requests. Tested with unit tests and by publishing from the screen against a local Worker (Dec 22, 2026)
 - 4.6, the part that can work today: on a bad connection the inbox, history and line screens say when they were last updated, web and Android. A web read gives up after 20 seconds and tries again when the signal is back. Saved drafts go with 4.2 (notes) and 6.2 (texts), and "answered on your laptop" with 4.4. Tested in `npm test`, Android unit tests and a browser (Dec 22, 2026)
 - 4.1: the Android app (`android/`): email-code sign-in, inbox, line switch, one caller's history, transcripts, Done, 3 PM reminder, search, and message alerts (a check every 15 minutes; instant ones need 3.2's push). No Call back button yet. Throwaway signing key until Matthew makes one. Tested with `./gradlew testDebugUnitTest` and by walking the screens against a local Worker (Dec 22, 2026)
 - 6.1: incoming texts (`worker/src/texts.js`, `migrations/0011_texts.sql`). `/sms` saves them into the sender's conversation, the inbox, search and the download. Nothing is texted back; Twilio answers STOP and HELP, and opt-outs are remembered. Their cost isn't in the month's estimate. Tested with pretend texts in `npm test` and a browser (Dec 22, 2026)
