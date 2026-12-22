@@ -56,6 +56,7 @@ const error = (text) => { $("error").textContent = text || ""; $("error").hidden
 // One thing on screen at a time. The heading takes the focus, so a screen reader says what changed.
 function show(part, title, note) {
   for (const id of ["before", "during", "message"]) $(id).hidden = id !== part;
+  $("call").disabled = false; // only once the screen changes, so a second tap can't start a second call
   $("again").hidden = part === "before" || part === "during";
   $("title").textContent = title;
   $("note").textContent = note;
@@ -86,6 +87,7 @@ function stop() {
   t.sound.close();
 }
 async function call() {
+  if (now) return;
   error();
   // Made during the tap, before anything is waited for, or some phones won't play it.
   const t = now = { sound: new (window.AudioContext || window.webkitAudioContext)(), playing: [], until: 0, muted: false, last: null };
@@ -104,7 +106,6 @@ async function call() {
   $("note").textContent = "Connecting\u2026";
   const r = await post("/web/call", {});
   if (now !== t) return; // nobody comes for this call, so the server ends it
-  $("call").disabled = false;
   if (!r.ok) { stop(); show("before", "Call Matt", ""); return error(r.error); }
   way = { id: r.id, key: r.key };
   if (r.why) { stop(); return writeTo("Leave a message", WHY[r.why] || WHY.away); }
