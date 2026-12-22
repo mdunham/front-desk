@@ -24,7 +24,7 @@ Everything else on that connection uses the same messages Twilio uses ("clear", 
 | Address | What it does |
 |---|---|
 | `POST /web/call` | Counts the visitor, saves the call, checks everything below, and starts the voice. Gives back the way in, or why nobody can talk |
-| `/media/<call>/<code>` | The live sound. The code is made the same way as for a phone call, and works only for that call |
+| `/media/<call>/<code>` | The live sound. The code is made the same way as for a phone call, and works only for that call. It is refused unless the checks passed and the voice was started, so a visitor who may only leave a message can't talk |
 | `POST /web/message` | A written message, one for each call |
 
 Only a page served by Front Desk can use these. That stops other websites, not someone writing their own program, so the limits are what protect the bill.

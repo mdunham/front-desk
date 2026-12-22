@@ -434,6 +434,9 @@ export class Call extends DurableObject {
     if (new URL(request.url).pathname === "/api/setup/talk") return talk(this, this.env);
     const minutes = await this.ctx.storage.get("minutes"), { from } = await this.record();
     if (this.twilio) return new Response("busy", { status: 409 });
+    // A visitor who was turned away also holds a way in, for a written message. Only a call whose limits were
+    // checked has a voice started, so without one no sound is taken.
+    if (isWeb(from) && !this.queue) return new Response("no", { status: 409 });
     this.minutes ??= minutes;
     const [client, server] = Object.values(new WebSocketPair());
     server.accept();

@@ -44,6 +44,8 @@ export async function webCallTests({ BASE, ok, emails, sql, seen, script }) {
   ok("web call: another site can't start one", (await press("/web/call", someone(), {}, "https://example.com")).status === 403);
   let was = seen(), r = await press("/web/call", someone());
   ok("web call: off until Matthew turns it on, and no voice starts", r.why === "away" && r.key && seen() === was, x(r));
+  const sneaked = await talk(r, { hold: true }); sneaked.w.close(); await wait(300);
+  ok("web call: a way in for a written message never starts the voice", sneaked.status === 409 && seen() === was, x([sneaked.status, sneaked.said]));
   await set("web", true);
 
   // A whole call: it greets, takes a message and says goodbye.
