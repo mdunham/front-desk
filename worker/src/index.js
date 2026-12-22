@@ -10,6 +10,7 @@ import { phoneCost, reportedCost, guessedCost } from "./prices.js";
 import { says, isCollect, LISTEN_MS, QUIET_MS } from "./collect.js";
 import { dialVoice, voiceSetup } from "./voice.js";
 import { talk } from "./talk.js";
+import { decide } from "./referee.js";
 
 const enc = new TextEncoder();
 const xml = (s) => String(s).replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -48,10 +49,16 @@ const voicemail = (blocked) =>
 // When a rule sends a caller straight to voicemail, nobody has tried Matthew yet, so 0 still has to.
 const ruleVoicemail = () =>
   `<Gather numDigits="1" timeout="1" action="/zero"><Say>Sorry, no one can pick up right now. Press 0 to try ${xml(profile.owner)}, or leave your name, number and what you need after the tone.</Say></Gather><Record maxLength="120" playBeep="true" action="/recorded?rule=1" /><Hangup/>`;
-const dialOwner = (env, to, sid, next, secs) =>
-  `<Dial timeout="${Math.max(5, secs - 5)}" callerId="${xml(to)}" action="${next}"><Number url="${xml(`/screen?c=${sid}${next === "/dialed" ? "&next=voicemail" : ""}`)}">${xml(env.OWNER_CELL)}</Number></Dial>`;
-const ringOwner = (env, to, sid, say) =>
-  env.OWNER_CELL ? `<Say>${xml(say)}</Say>${dialOwner(env, to, sid, "/dialed", 20)}` : voicemail();
+const dialOwner = (env, to, sid, next, secs, round) =>
+  `<Dial timeout="${Math.max(5, secs - 5)}" callerId="${xml(to)}" action="${next}"><Number url="${xml(`/screen?c=${sid}${next === "/dialed" ? "&next=voicemail" : ""}${round ? `&r=${round}` : ""}`)}">${xml(env.OWNER_CELL)}</Number></Dial>`;
+// Tells the referee the phones are ringing. If that can't be done, they ring anyway.
+const referee = (env, sid, event) =>
+  within(2000, env.CALL.get(env.CALL.idFromName(sid)).referee(event)).catch((e) => (console.error("referee", e.message), {}));
+// `from` is the request that started this ringing, so Twilio asking twice doesn't start a second one.
+const ring = async (env, to, sid, from, next, secs) =>
+  dialOwner(env, to, sid, next, secs, (await referee(env, sid, { type: "ring", key: from, next: next === "/ai" ? "assistant" : "voicemail", secs })).ring?.round);
+const ringOwner = async (env, to, sid, from, say) =>
+  env.OWNER_CELL ? `<Say>${xml(say)}</Say>${await ring(env, to, sid, from, "/dialed", 20)}` : voicemail();
 
 export default {
   async scheduled(event, env) {
@@ -89,6 +96,8 @@ export default {
       if (r.tell) ctx.waitUntil(email(env, ...pausedEmail(env, r.why)).catch((e) => console.error("email", e.message)));
       return r;
     };
+    const ringCell = (say) => ringOwner(env, to, sid, url.pathname, say);
+    const gone = () => p.get("CallStatus") === "completed";
     const dialed = () => ({ endedAt: Date.now(), ownerSeconds: +p.get("DialCallDuration") || 0 });
 
     if (url.pathname === "/voice") {
@@ -107,29 +116,47 @@ export default {
       if (plan?.version) save({ version: plan.version, rule: plan.rule, ...(plan.topic && { ruleTopic: plan.topic }) });
       if (plan?.answer === "voicemail") return twiml(ruleVoicemail());
       // At a limit there is no assistant to follow, so ring Matthew once, then voicemail.
-      if (caller.why) return twiml(ringOwner(env, to, sid, "One moment while I connect you."));
+      if (caller.why) return twiml(await ringCell("One moment while I connect you."));
       const secs = plan?.answer === "assistant" ? 0 : +env.RING_ME_SECONDS || (plan?.answer === "ring" ? 18 : 0);
-      if (secs && env.OWNER_CELL) return twiml(dialOwner(env, to, sid, "/ai", secs));
+      if (secs && env.OWNER_CELL) return twiml(await ring(env, to, sid, "/voice", "/ai", secs));
     }
     if (url.pathname === "/screen" || url.pathname === "/screened") {
       const parent = url.searchParams.get("c") || "";
       if (!/^CA[0-9a-f]{32}$/.test(parent)) return twiml("<Hangup/>");
       if (url.pathname === "/screen")
-        return twiml(`<Gather numDigits="1" timeout="8" action="/screened?c=${parent}"><Say>${xml(profile.business)} call. Press 1 to take it, or 2 to send it to ${url.searchParams.get("next") === "voicemail" ? "voicemail" : "your assistant"}.</Say></Gather><Hangup/>`);
-      if (p.get("Digits") !== "1") return twiml("<Hangup/>");
-      await env.CALL.get(env.CALL.idFromName(parent)).accept(parent);
-      return twiml("<Say>Connected.</Say>");
+        return twiml(`<Gather numDigits="1" timeout="8" action="/screened?c=${parent}${/^\d{1,6}$/.test(url.searchParams.get("r")) ? `&#38;r=${url.searchParams.get("r")}` : ""}"><Say>${xml(profile.business)} call. Press 1 to take it, or 2 to send it to ${url.searchParams.get("next") === "voicemail" ? "voicemail" : "your assistant"}.</Say></Gather><Hangup/>`);
+      // 1 takes the call, 2 passes it on. A key that comes too late is told what happened.
+      const type = { 1: "connect", 2: "pass" }[p.get("Digits")];
+      if (!type) return twiml("<Hangup/>");
+      const round = +url.searchParams.get("r") || undefined;
+      const r = await env.CALL.get(env.CALL.idFromName(parent)).referee({ type, by: "cell", round, id: parent });
+      if (!r.ok) return twiml(`<Say>${xml(r.why)}</Say><Hangup/>`);
+      return twiml(type === "connect" ? "<Say>Connected.</Say>" : "<Hangup/>");
+    }
+    // Twilio's "call status changes" address on the number: the only sure word that a caller hung up.
+    if (url.pathname === "/status") {
+      if (["completed", "busy", "failed", "no-answer", "canceled"].includes(p.get("CallStatus")) && (await referee(env, sid, { type: "hangup" })).open)
+        save({ endedAt: Date.now() });
+      return twiml("");
     }
     if (url.pathname === "/voice" || url.pathname === "/ai") {
-      if (url.pathname === "/ai" && (await env.CALL.get(env.CALL.idFromName(sid)).accepted())) {
-        save({ cellFirst: +p.get("DialCallDuration") || 0, ...dialed() });
-        return twiml("<Hangup/>");
+      if (url.pathname === "/ai") {
+        const { ring } = await referee(env, sid, { type: "timeout", next: "assistant" });
+        // Matthew took it, or the caller left while it rang: no assistant, and nothing to pay for.
+        if (ring?.owner || ring?.state === "gone" || gone()) {
+          save({ cellFirst: +p.get("DialCallDuration") || 0, ...dialed() });
+          return twiml("<Hangup/>");
+        }
+        // An app passed the call and Twilio is still being told to move it. Starting the assistant now would
+        // have the move restart it and cut the caller off, so wait for the move to land. It comes here either way.
+        if (ring?.state === "passed" && ring.by !== "cell" && !url.searchParams.has("moved"))
+          return twiml(`<Say>One moment.</Say><Pause length="8"/><Redirect>/ai?moved=1</Redirect>`);
       }
       save(url.pathname === "/ai" ? { cellFirst: +p.get("DialCallDuration") || 0 } : {});
       const { minutes, off } = await ask("claim", sid);
       // No assistant time: the limit was reached while this call rang, or the settings can't be read.
       // Matthew's cell has already rung if this is /ai, so don't make the caller sit through it twice.
-      if (!minutes) return twiml(off || url.pathname === "/ai" ? voicemail() : ringOwner(env, to, sid, "One moment while I connect you."));
+      if (!minutes) return twiml(off || url.pathname === "/ai" ? voicemail() : await ringCell("One moment while I connect you."));
       // Start waking the voice now, while Twilio is still opening the audio line.
       ctx.waitUntil(env.CALL.get(env.CALL.idFromName(sid)).warm(from, minutes));
       const wss = (env.PUBLIC_URL || url.origin).replace(/^http/, "ws") + `/media/${sid}/${await ticket(env, sid)}`;
@@ -140,21 +167,21 @@ export default {
       if (how === "done") return twiml("<Hangup/>");
       // A collect call that wasn't accepted. 0 still tries Matthew.
       if (how === "collect" || how === "limit") return twiml(ruleVoicemail());
-      return twiml(ringOwner(env, to, sid, how === "transfer" ? "Connecting you now." : "Sorry, I'm having trouble. Let me ring Matthew."));
+      return twiml(await ringCell(how === "transfer" ? "Connecting you now." : "Sorry, I'm having trouble. Let me ring Matthew."));
     }
     if (url.pathname === "/dialed") {
-      const took = await env.CALL.get(env.CALL.idFromName(sid)).accepted();
+      const { ring } = await referee(env, sid, { type: "timeout", next: "voicemail" }), took = ring?.owner;
       save({ cellLast: +p.get("DialCallDuration") || 0, ...(took ? dialed() : { outcome: "missed" }) }); // they wanted a person and didn't get one
-      return twiml(took ? "<Hangup/>" : voicemail());
+      return twiml(took || ring?.state === "gone" || gone() ? "<Hangup/>" : voicemail());
     }
     if (url.pathname === "/zero")
-      return twiml(p.get("Digits") === "0" ? ringOwner(env, to, sid, "One moment while I connect you.") : voicemail());
+      return twiml(p.get("Digits") === "0" ? await ringCell("One moment while I connect you.") : voicemail());
     if (url.pathname === "/recorded") {
       const at = Date.now(), link = p.get("RecordingUrl"), rule = url.searchParams.has("rule");
       const urgent = rule && (await within(2000, env.CALL.get(env.CALL.idFromName(sid)).keptPlan()).catch((e) => void console.error("setup", e.message)))?.urgent;
       await save({ endedAt: at, ...(link && { outcome: "voicemail", voicemail: { url: link, seconds: +p.get("RecordingDuration") || 0, at, ...(urgent && { urgent: 1 }) } }) });
       if (!url.searchParams.has("blocked")) await email(env, `${urgent ? "URGENT: " : ""}Voicemail from ${from}`, `New voicemail from ${from}.\n\nListen in the Twilio console, or here:\n${p.get("RecordingUrl") || "(no recording)"}`);
-      if (rule && p.get("Digits") === "0") return twiml(ringOwner(env, to, sid, "One moment while I connect you."));
+      if (rule && p.get("Digits") === "0") return twiml(await ringCell("One moment while I connect you."));
       return twiml("<Say>Thanks. Goodbye.</Say><Hangup/>");
     }
     return new Response("not found", { status: 404 });
@@ -186,12 +213,18 @@ const answered = (given, questions = []) => {
 export class Call extends DurableObject {
   // One object of this class isn't a call: it keeps the business line's settings and costs. See line.js.
   line(method, ...args) { return runLine(this.ctx.storage.sql, this.env, method, args); }
-  async accept(id) {
-    await this.ctx.storage.put("accepted", true);
-    await this.ctx.storage.setAlarm(Date.now() + KEEP);
-    await this.save({ id, outcome: "owner" }).catch((e) => console.error("call not saved", e.message));
+  // Who gets a ringing call (referee.js). Nothing but storage is awaited between reading and writing, so
+  // choices that arrive together are taken one at a time.
+  async referee(event) {
+    const before = await this.ctx.storage.get("ring"), r = decide(before, event, Date.now());
+    if (r.ring) await this.ctx.storage.put("ring", r.ring);
+    if (!(await this.ctx.storage.getAlarm())) await this.ctx.storage.setAlarm(Date.now() + KEEP);
+    // A caller who hung up before the audio line opened leaves no voice running.
+    if (event.type === "hangup" && this.queue && !this.twilio) this.finish("done");
+    if (event.type === "connect" && r.ok) await this.save({ id: event.id, outcome: "owner" }).catch((e) => console.error("call not saved", e.message));
+    return r;
   }
-  async accepted() { return !!(await this.ctx.storage.get("accepted")); }
+  async ringing() { return this.ctx.storage.get("ring"); }
   async outcome() { return (await this.ctx.storage.get("outcome")) || "failed"; }
 
   // The first plan made for a call is the one it keeps.
