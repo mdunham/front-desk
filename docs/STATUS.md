@@ -3,7 +3,7 @@
 Keep this under 60 lines. Replace old lines instead of adding to them.
 
 **Phase:** 1, one real call
-**Next item:** 1.2
+**Next item:** 1.4 (needs Matthew)
 
 ## Waiting on Matthew
 
@@ -17,6 +17,7 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 ## Finished
 
 - Starter code: 1.1: starter merged (PR #1) with Codex's four findings fixed. 31 of 31 pretend-call tests pass (Dec 21, 2026)
+- 1.3: phone test script in `docs/phase-1-test.md` (Dec 21, 2026)
 
 ## Open problem
 
