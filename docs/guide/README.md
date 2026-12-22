@@ -48,7 +48,7 @@ flowchart LR
 
 | Folder | What is in it |
 |---|---|
-| `worker/src/` | The server. 27 small JavaScript files, plus `page.html`, which is the whole website |
+| `worker/src/` | The server. 29 small JavaScript files, plus `page.html`, which is the whole website |
 | `worker/migrations/` | The database's structure, as numbered steps |
 | `worker/test/` | Pretend Twilio, Gemini and email, and the tests that use them |
 | `worker/pretend-twilio/` | A page for calling the assistant from a laptop with no phone account |
@@ -71,6 +71,7 @@ Inside `worker/src/`:
 | `describe.js`, `fix.js`, `typed.js`, `talk.js` | Describe a rule, Fix this answer, Test by typing, Talk to the draft |
 | `callback.js`, `takeover.js`, `handoff.js`, `live.js` | Call back, take over, hand off, and the live words |
 | `line.js`, `prices.js` | Settings, blocked numbers, limits and the cost estimate |
+| `notes.js` | Notes on calls, and which calls just ended |
 | `usage.js` | The Used and left meters: Twilio's balance and the count of requests to Google |
 | `store.js`, `inbox.js`, `search.js`, `reminders.js` | Saving calls, the inbox, search, and "Remind me at 3" |
 | `texts.js`, `send.js` | Texts that come in, and texts Matthew sends (off for now) |

@@ -87,11 +87,11 @@ Done when both ring together, he answers on either one, and the other stops with
   - 4.1a **[free]** Android app with sign-in, the inbox, and the line's on/off switch (the `off` setting on `/api/line`), with the off state obvious on the main screen.
   - 4.1b **[free]** One person's thread and the transcript: message card, done, reminders.
   - 4.1c **[free]** Search and new-message alerts. Alerts that arrive at once need 3.2's push messages.
-- 4.2 Call screens: ringing, connecting, on a call, and "After your call" with his note.
+- 4.2 Call screens: ringing, connecting, on a call, and "After your call" with his note. ("After your call" and notes are done for calls he takes on his cell. The rest needs 3.2.)
 - 4.3 Phone check, with a test ring.
 - 4.4 Browser ringing, after he clicks to turn it on. Only one tab rings.
 - 4.5 **[free]** Who answers: three choices, work hours, favorites, ring time. This is the default, and a caller rule (5.4) can override it.
-- 4.6 **[free]** Poor-signal states: last updated time, saved drafts, "answered on your laptop". (Last updated time is done. Drafts come with 4.2 and 6.2, and the laptop note with 4.4.)
+- 4.6 **[free]** Poor-signal states: last updated time, saved drafts, "answered on your laptop". (Last updated time is done. Drafts are done for notes (4.2) and texts (6.2), and the laptop note with 4.4.)
 
 ## Phase 5: teach the assistant
 

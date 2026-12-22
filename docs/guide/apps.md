@@ -14,6 +14,7 @@ The website and the app show the same calls and settings, with the same sign-in.
 | Turn the line on and off, and who answers | Yes | Yes |
 | Set up the assistant, test it, talk to it | Yes | Yes |
 | Live words, take over, hand off | Yes | Yes |
+| Notes on a call, and "After your call" | Yes | Yes |
 | Call back | Yes | No |
 | Read texts that come in | Yes | Yes |
 | Send texts (off for now) | Yes | No |
@@ -33,13 +34,28 @@ Both use the same ones, all in `signin.js`.
 | `/api/code`, `/api/session`, `/api/devices` | Signing in and out |
 | `/api/inbox`, `/api/conversations/...`, `/api/calls/...`, `/api/messages/.../done` | Reading and finishing calls |
 | `/api/search` | Search |
-| `/api/live` | Calls going on now |
-| `/api/calls/.../takeover`, `/handoff`, `/ring`, `/reminder` | Acting on a call |
+| `/api/live` | Calls going on now, and calls Matthew just finished |
+| `/api/calls/.../takeover`, `/handoff`, `/ring`, `/reminder`, `/note` | Acting on a call |
 | `/api/line`, `/api/line/blocked`, `/api/line/favorites` | The Business line screen |
 | `/api/usage` | The Used and left meters, and Google's daily limits. The server writes the words, so both screens say the same |
 | `/api/setup/...`, `/api/topics` | The Assistant screen |
 | `/api/setup/talk` | A WebSocket for Talk to the draft |
 | `/api/voices/...`, `/api/download/...` | Voice samples, and your data |
+
+## After your call, and notes
+
+The calls Matthew takes himself aren't transcribed. His own note is the only record of what was said.
+
+When he hangs up, "After your call" comes up by itself on the website, and in the app the next time he opens it. It shows what that caller still has open, each with **Done** and **Email me at 3 PM**, and a box for a note. It goes away when he saves a note or closes it. Any call in a conversation also has **Add a note**.
+
+How it works (`notes.js`):
+
+- **The server says which calls just ended**, in the answer to `/api/live`: calls Matthew took, ended in the last 30 minutes, with no note yet. The screens don't have to be open during the call to know about it, which matters because he is on his phone at the time. A call he handed to the assistant isn't included.
+- **An old screen can't wipe out a newer note.** Each save says which note it started from. If the note has changed since, the server refuses, the screen shows what it says now, and pressing Save again replaces it.
+- **Half-written notes are kept** through a dropped connection, a reload or closing the app, and are cleared at sign-out. The app keeps them in its private storage. The website keeps them until the tab closes.
+- **Notes are searchable**, phone numbers included, and can be up to 2,000 letters.
+
+It doesn't come up after a **Call back**, because those calls aren't saved in the call list yet. Use Add a note on the call you were returning. The design also had a "Couldn't reach her" choice, which only makes sense after a call back, so it is left out for now.
 
 ## The website
 
@@ -66,6 +82,7 @@ Kotlin, with screens made in Jetpack Compose. It is in `android/app/src/main/jav
 | `Setup.kt`, `SetupScreen.kt` | The Assistant tab, drafts and publishing |
 | `Rules.kt`, `RulesScreen.kt`, `Topics.kt`, `TopicsScreen.kt` | Caller rules and topics |
 | `FixScreen.kt`, `Talk.kt`, `TalkScreen.kt`, `PhoneSound.kt` | Fix this, and talking to the draft |
+| `Notes.kt`, `NoteScreen.kt` | Notes, half-written ones, and After your call |
 | `Alerts.kt` | Notices about new messages |
 | `Usage.kt` | Reads the Used and left meters. `Screens.kt` draws them |
 

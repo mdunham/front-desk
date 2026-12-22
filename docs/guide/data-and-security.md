@@ -25,7 +25,7 @@ What is kept, who can get at it, and what stops a surprise bill.
 | Table | One row for each |
 |---|---|
 | `people` | Phone number. Hidden callers don't get one, because they can't be told apart |
-| `calls` | Call: who, when, who took it, which version and rule were used |
+| `calls` | Call: who, when, who took it, which version and rule were used, and Matthew's note |
 | `messages` | Message or voicemail, with the answers to the questions |
 | `transcript_lines` | Turn in a conversation |
 | `reminders` | "Remind me at 3" that was pressed |
@@ -46,7 +46,7 @@ Database triggers copy anything searchable into `search_docs` as it is saved, an
 
 ### How long things are kept
 
-Transcripts are deleted after a year. The Business line screen can change that to anything from 30 days to 2 years. Messages and the list of calls stay. Deleting one call isn't built yet.
+Transcripts are deleted after a year. The Business line screen can change that to anything from 30 days to 2 years. Messages, notes and the list of calls stay. Deleting one call isn't built yet.
 
 **Download** on the Business line screen saves everything as one file. One known gap: the file leaves out texts Matthew sent. Sending is off today, so nothing is missing yet.
 
