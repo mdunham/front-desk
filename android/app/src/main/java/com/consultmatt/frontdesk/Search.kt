@@ -67,7 +67,7 @@ fun hitsOf(query: String, body: JSONObject): Hits {
                 "line" -> if (said == "Caller" || said == "Assistant") "$said said" else "${said.orEmpty()} said"
                 "topic" -> "Topic"
                 "message" -> "Message"
-                "text" -> "Text"
+                "text" -> if (said != null) "You texted" else "Text"
                 "note" -> "Your note"
                 "number" -> "Phone number"
                 else -> "Name"
@@ -132,7 +132,7 @@ private fun Found(hit: Hit, open: () -> Unit) {
             Text(hit.who, Modifier.weight(1f), style = style(17, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(time(hit.at), style = Small, color = Muted)
         }
-        Text(hit.where, style = style(14, FontWeight.SemiBold), color = if (hit.assistant) Blue else Muted)
+        Text(hit.where, style = style(14, FontWeight.SemiBold), color = if (hit.assistant) Blue else if (hit.where == "You texted") Ink else Muted)
         Text(buildAnnotatedString {
             append(hit.text)
             for (mark in hit.marks) if (!mark.isEmpty()) addStyle(SpanStyle(background = Color(0xFFFFE9A8), fontWeight = FontWeight.SemiBold), mark.first, mark.last + 1)

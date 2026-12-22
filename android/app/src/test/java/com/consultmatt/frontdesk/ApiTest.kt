@@ -53,6 +53,12 @@ class ApiTest {
         assertEquals("off", JSONObject(seen.last().substringAfter("def ")).getString("name"))
     }
 
+    @Test fun sendsATextWithItsId() {
+        api.sendText("p1", "abc", "On my way")
+        assertTrue(seen.last().startsWith("POST /api/conversations/p1/text origin=$home "))
+        assertEquals("abc" to "On my way", JSONObject(seen.last().substring(seen.last().indexOf("{"))).let { it.getString("id") to it.getString("body") })
+    }
+
     @Test fun forgetsASignInTheServerNoLongerAccepts() {
         jar.kept[SESSION] = "old"
         answer = { Triple(401, """{"error":"Sign in first."}""", emptyList()) }

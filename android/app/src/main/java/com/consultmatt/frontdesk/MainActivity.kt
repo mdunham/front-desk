@@ -26,6 +26,9 @@ class PhoneJar(context: Context) : Jar {
 }
 
 class MainActivity : ComponentActivity() {
+    // Outlives a turned screen, which starts this activity over while a text may still be on its way.
+    private companion object { var texts: Texts? = null }
+
     private var showing by mutableStateOf(false)
     private var opened by mutableStateOf<String?>(null) // the caller whose notification was tapped
 
@@ -35,9 +38,10 @@ class MainActivity : ComponentActivity() {
         val api = Api(PhoneJar(applicationContext))
         val alerts = Alerts(applicationContext)
         val notes = Notes(getSharedPreferences("notes", Context.MODE_PRIVATE))
+        val texts = texts ?: Texts(applicationContext.getSharedPreferences("texts", Context.MODE_PRIVATE)).also { texts = it }
         alerts.keepChecking()
         if (savedInstanceState == null) take(intent)
-        setContent { App(api, showing, alerts, notes, opened) { opened = null } }
+        setContent { App(api, showing, alerts, notes, texts, opened) { opened = null } }
     }
 
     override fun onNewIntent(intent: Intent) {

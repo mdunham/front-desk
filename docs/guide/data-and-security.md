@@ -134,4 +134,4 @@ The Business line screen and the app show meters (`usage.js`). They only inform.
 
 Texts to the business number are saved to the inbox. The server never answers one by itself.
 
-Sending works but is switched off (`TEXTING` in `wrangler.jsonc`) until Twilio approves the business for texting. When it's on, one tap sends one text. Nothing retries itself, and it refuses blocked numbers and people who texted STOP.
+Sending works but is switched off (`TEXTING` in `wrangler.jsonc`) until Twilio approves the business for texting. When it's on, one tap sends one text. Nothing retries itself, and it refuses blocked numbers and people who texted STOP. The website and the app follow the same rules, because the server checks each one.
