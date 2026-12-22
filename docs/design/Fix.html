@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fix an answer</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}
+*{scrollbar-width:none}
+a{color:#14161A;text-decoration:none}a:hover{color:#1F4FE0}
+</style>
+</helmet>
+<div style="box-sizing: border-box; background: #FFFFFF; color: #14161A; font-family: Figtree, system-ui, sans-serif; font-size: 16px; line-height: 1.35; width: 390px; height: 844px; overflow: hidden; display: flex; flex-direction: column; position: relative">
+<div style="flex: none; padding: 24px 16px 6px 8px; display: flex; align-items: center; gap: 4px"><a href="Transcript.html" aria-label="Close" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#14161A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></a><h1 style="margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -0.015em">Fix this answer</h1></div>
+<div style="flex: 1; min-height: 0; overflow-y: auto; padding: 8px 20px 16px">
+<div style="padding: 14px 16px; border-radius: 16px; background: #F4F4F2"><div><div style="font-size: 14px; font-weight: 600; color: #5C616B">Denise asked</div><div style="font-size: 17px">Is there a setup fee, or just the monthly?</div></div><div style="height: 10px"></div><div><div style="font-size: 14px; font-weight: 600; color: #1F4FE0">Assistant</div><div style="font-size: 17px">It’s 149 a month, and setup is free.</div></div></div>
+<h2 style="margin: 20px 0 10px; font-size: 17px; font-weight: 700">What was wrong?</h2>
+<div style="display: flex; flex-wrap: wrap; gap: 8px"><sc-for list="{{ kinds }}" as="k" hint-placeholder-count="4"><button onClick="{{ k.pick }}" aria-pressed="{{ k.on }}" style="height: 44px; padding: 0 15px; border-radius: 22px; border: 1px solid {{ k.line }}; background: {{ k.bg }}; color: {{ k.ink }}; font: 600 15px Figtree, system-ui, sans-serif; cursor: pointer">{{ k.label }}</button></sc-for></div>
+<label for="right" style="display: block; margin: 20px 0 8px; font-size: 17px; font-weight: 700">{{ ask }}</label>
+<textarea id="right" rows="2" style="width: 100%; box-sizing: border-box; border: 1px solid #A9ABA6; border-radius: 16px; padding: 12px 14px; font: 400 16px/1.35 Figtree, system-ui, sans-serif; color: #14161A; resize: none">Setup is $500, one time. Never say it’s free.</textarea>
+<div style="margin-top: 14px; font-size: 15px; color: #454A53">Changes one fact: <b>Prices</b>. Callers still get version 6 until you publish.</div>
+<div style="margin-top: 20px; padding: 14px 16px; border-radius: 16px; border: 1px solid #E6E6E2; display: flex; align-items: center; gap: 14px"><span style="flex: 1"><span style="font-weight: 600">Denise heard the wrong price</span><span style="display: block; font-size: 15px; color: #5C616B">Remind me to correct it with her</span></span><input type="checkbox" checked aria-label="Remind me to correct it with Denise" style="width: 26px; height: 26px; accent-color: #14161A"></div></div>
+<div style="flex: none; padding: 12px 20px 30px; border-top: 1px solid #E6E6E2"><a href="Test.html" style="min-height: 52px; padding: 0 20px; border-radius: 26px; border: 0; box-sizing: border-box; background: #14161A; color: #FFFFFF; font: 600 16px Figtree, system-ui, sans-serif; display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; width: 100%">Test it</a></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { k: 0 }; }
+  renderVals() { const K = [['Wrong fact', 'What’s the right answer?'], ['Wrong tone', 'How should it sound?'], ['Forgot to ask', 'What should it ask?'], ['Shouldn’t say that', 'What should it do instead?']];
+return { ask: K[this.state.k][1], kinds: K.map((x, i) => { const on = i === this.state.k; return { label: x[0], on, bg: on ? '#14161A' : '#FFFFFF', ink: on ? '#FFFFFF' : '#14161A', line: on ? '#14161A' : '#CFCFCA', pick: () => this.setState({ k: i }) }; }) }; }
+}
+</script>
+</body>
+</html>

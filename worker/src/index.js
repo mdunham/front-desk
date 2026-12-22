@@ -1,0 +1,268 @@
+import { profile, instructions } from "./profile.js";
+import { decodeMulaw, Up2, Down3, fromB64, toB64, pcmBytes, bytesPcm } from "./audio.js";
+
+const enc = new TextEncoder();
+const xml = (s) => String(s).replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const twiml = (body) =>
+  new Response(`<?xml version="1.0" encoding="UTF-8"?><Response>${body}</Response>`, { headers: { "content-type": "text/xml" } });
+
+async function hmac(hash, secret, text) {
+  const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash }, false, ["sign"]);
+  return new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(text)));
+}
+const same = (a, b) => {
+  if (a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+};
+const ticket = async (env, sid) =>
+  [...(await hmac("SHA-256", env.TWILIO_AUTH_TOKEN, `media:${sid}`))].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 40);
+
+// Only Twilio can sign requests with your auth token, so strangers can't run up your bill.
+async function fromTwilio(request, env, params) {
+  const base = env.PUBLIC_URL ? env.PUBLIC_URL + new URL(request.url).pathname + new URL(request.url).search : request.url;
+  const text = base + [...params.keys()].sort().map((k) => k + params.get(k)).join("");
+  return same(toB64(await hmac("SHA-1", env.TWILIO_AUTH_TOKEN, text)), request.headers.get("x-twilio-signature") || "");
+}
+
+const voicemail = () =>
+  `<Say>Sorry, no one can pick up right now. Please leave your name, number and what you need after the tone.</Say><Record maxLength="120" playBeep="true" action="/recorded" /><Hangup/>`;
+// Your cell must press 1 to take the call, so your own carrier voicemail can never swallow a customer.
+// Twilio always waits about 5 seconds longer than the timeout it is given, so ask for 5 less.
+const dialOwner = (env, to, sid, next, secs) =>
+  `<Dial timeout="${Math.max(5, secs - 5)}" callerId="${xml(to)}" action="${next}"><Number url="/screen?c=${xml(sid)}">${xml(env.OWNER_CELL)}</Number></Dial>`;
+const ringOwner = (env, to, sid, say) =>
+  env.OWNER_CELL ? `<Say>${xml(say)}</Say>${dialOwner(env, to, sid, "/dialed", 20)}` : voicemail();
+
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    const media = url.pathname.match(/^\/media\/(CA[0-9a-f]{32})\/([0-9a-f]{40})$/);
+    if (media) {
+      if (request.headers.get("upgrade") !== "websocket" || !same(await ticket(env, media[1]), media[2]))
+        return new Response("no", { status: 403 });
+      return env.CALL.get(env.CALL.idFromName(media[1])).fetch(request);
+    }
+    if (request.method !== "POST") return new Response("Front desk is running.");
+    const p = new URLSearchParams(await request.text());
+    if (!(await fromTwilio(request, env, p))) return new Response("no", { status: 403 });
+    const sid = p.get("CallSid") || "", to = p.get("To") || "", from = p.get("From") || "";
+
+    if (url.pathname === "/voice") {
+      // A transferred call that your cell forwards straight back would loop forever. Send it to voicemail.
+      if (from === to) return twiml(voicemail());
+      const secs = +env.RING_ME_SECONDS || 0;
+      if (secs && env.OWNER_CELL) return twiml(dialOwner(env, to, sid, "/ai", secs));
+    }
+    if (url.pathname === "/screen" || url.pathname === "/screened") {
+      const parent = url.searchParams.get("c") || "";
+      if (!/^CA[0-9a-f]{32}$/.test(parent)) return twiml("<Hangup/>");
+      if (url.pathname === "/screen")
+        return twiml(`<Gather numDigits="1" timeout="8" action="/screened?c=${parent}"><Say>${xml(profile.business)} call. Press 1 to take it, or 2 to send it to your assistant.</Say></Gather><Hangup/>`);
+      if (p.get("Digits") !== "1") return twiml("<Hangup/>");
+      await env.CALL.get(env.CALL.idFromName(parent)).accept();
+      return twiml("<Say>Connected.</Say>");
+    }
+    if (url.pathname === "/voice" || url.pathname === "/ai") {
+      if (url.pathname === "/ai" && (await env.CALL.get(env.CALL.idFromName(sid)).accepted())) return twiml("<Hangup/>");
+      const meter = env.CALL.get(env.CALL.idFromName("meter:" + new Date().toISOString().slice(0, 10)));
+      if (!(await meter.countCall(+env.MAX_CALLS_PER_DAY || 60))) return twiml(ringOwner(env, to, sid, "One moment while I connect you."));
+      // Start waking the voice now, while Twilio is still opening the audio line.
+      ctx.waitUntil(env.CALL.get(env.CALL.idFromName(sid)).warm(from));
+      const wss = (env.PUBLIC_URL || url.origin).replace(/^http/, "ws") + `/media/${sid}/${await ticket(env, sid)}`;
+      return twiml(`<Connect><Stream url="${xml(wss)}"><Parameter name="from" value="${xml(from)}"/></Stream></Connect><Redirect>/after</Redirect>`);
+    }
+    if (url.pathname === "/after") {
+      const how = await env.CALL.get(env.CALL.idFromName(sid)).outcome();
+      if (how === "done") return twiml("<Hangup/>");
+      return twiml(ringOwner(env, to, sid, how === "transfer" ? "Connecting you now." : "Sorry, I'm having trouble. Let me ring Matthew."));
+    }
+    if (url.pathname === "/dialed") return twiml((await env.CALL.get(env.CALL.idFromName(sid)).accepted()) ? "<Hangup/>" : voicemail());
+    if (url.pathname === "/recorded") {
+      await email(env, `Voicemail from ${from}`, `New voicemail from ${from}.\n\nListen in the Twilio console, or here:\n${p.get("RecordingUrl") || "(no recording)"}`);
+      return twiml("<Say>Thanks. Goodbye.</Say><Hangup/>");
+    }
+    return new Response("not found", { status: 404 });
+  },
+};
+
+async function email(env, subject, text) {
+  if (!env.RESEND_API_KEY || !env.OWNER_EMAIL) return console.log("email not set up:", subject);
+  const r = await fetch(env.RESEND_URL || "https://api.resend.com/emails", {
+    method: "POST",
+    headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, "content-type": "application/json" },
+    body: JSON.stringify({ from: env.RESEND_FROM || "Front desk <onboarding@resend.dev>", to: [env.OWNER_EMAIL], subject: subject.replace(/\s+/g, " ").slice(0, 150), text }),
+  });
+  if (!r.ok) console.error("email failed", r.status, await r.text());
+}
+
+const S = (description) => ({ type: "STRING", description });
+const tools = [{ functionDeclarations: [
+  { name: "save_message", description: "Save a message for the owner after reading it back to the caller.", parameters: { type: "OBJECT", required: ["name", "reason"], properties: { name: S("Caller's name"), callback: S("Best callback number"), reason: S("What they need, in one or two sentences"), business: S("Their business, if they have one"), best_time: S("When to reach them"), urgent: { type: "BOOLEAN" } } } },
+  { name: "transfer_to_owner", description: "Connect the caller to a person. Use whenever they ask for one." },
+  { name: "end_call", description: "Hang up. Only after saying goodbye." },
+] }];
+
+import { DurableObject } from "cloudflare:workers";
+
+export class Call extends DurableObject {
+  async countCall(max) {
+    const n = ((await this.ctx.storage.get("n")) || 0) + 1;
+    await this.ctx.storage.put("n", n);
+    await this.ctx.storage.setAlarm(Date.now() + 48 * 3600e3);
+    return n <= max;
+  }
+  async accept() { await this.ctx.storage.put("accepted", true); await this.ctx.storage.setAlarm(Date.now() + 6 * 3600e3); }
+  async accepted() { return !!(await this.ctx.storage.get("accepted")); }
+  async outcome() { return (await this.ctx.storage.get("outcome")) || "failed"; }
+  async alarm() { await this.ctx.storage.deleteAll(); }
+
+  begin(from) {
+    if (this.queue) return;
+    Object.assign(this, { from, up: new Up2(), down: new Down3(), pending: [], outbox: [], lines: [], messages: [], gaps: [], began: Date.now(), queue: Promise.resolve() });
+    this.timers = [setTimeout(() => this.twilio || this.finish("done"), 20e3)]; // the audio line never opened
+    this.connect().catch((e) => { console.error("voice service", e.message); this.finish("failed"); });
+  }
+  async warm(from) { this.begin(from); }
+
+  async fetch() {
+    if (this.twilio) return new Response("busy", { status: 409 });
+    const [client, server] = Object.values(new WebSocketPair());
+    server.accept();
+    this.twilio = server;
+    server.addEventListener("message", (e) => this.fromTwilio(JSON.parse(e.data)));
+    server.addEventListener("close", () => this.finish("done"));
+    server.addEventListener("error", () => this.finish("done"));
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  fromTwilio(m) {
+    if (m.event === "start") {
+      this.stream = m.start.streamSid || m.streamSid;
+      this.begin(m.start.customParameters?.from || "");
+      this.answered = Date.now();
+      if (this.over) return this.twilio.close(1000, "done"); // the voice already failed, so ring the owner
+      for (const o of this.outbox.splice(0)) this.play(o);
+      this.timers.push(
+        setTimeout(() => this.spoke || this.finish("failed"), 8000),
+        setTimeout(() => this.tell("The call has reached its time limit. Say so kindly, offer that Matthew will call back, say goodbye, then call end_call."), (+this.env.MAX_MINUTES || 6) * 60e3),
+        setTimeout(() => this.finish("done"), (+this.env.MAX_MINUTES || 6) * 60e3 + 30e3),
+      );
+    } else if (m.event === "media" && m.media.track !== "outbound") {
+      if (this.over || !this.queue) return;
+      const heard = decodeMulaw(fromB64(m.media.payload));
+      if (heard.reduce((a, x) => a + Math.abs(x), 0) / heard.length > 400) this.lastVoice = Date.now();
+      this.pending.push(...pcmBytes(this.up.run(heard)));
+      if (this.pending.length >= 1280) { // 40 ms, the most Google suggests for low delay
+        const audio = { data: toB64(Uint8Array.from(this.pending)), mimeType: "audio/pcm;rate=16000" };
+        this.pending = [];
+        if (this.ready) this.send({ realtimeInput: { audio } });
+      }
+    } else if (m.event === "mark" && m.mark.name === "leave") this.finish(this.leaving);
+    else if (m.event === "stop") this.finish("done");
+  }
+
+  async connect() {
+    const base = this.env.GEMINI_URL || "https://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
+    const r = await fetch(`${base}?key=${encodeURIComponent(this.env.GEMINI_API_KEY)}`, { headers: { upgrade: "websocket" } });
+    if (!r.webSocket) throw new Error("no connection, status " + r.status);
+    const g = (this.gemini = r.webSocket);
+    g.accept();
+    g.addEventListener("message", (e) => {
+      // Frames can arrive as text or binary. The queue keeps them in order.
+      this.queue = this.queue.then(async () => {
+        const d = e.data;
+        this.fromGemini(JSON.parse(typeof d === "string" ? d : d instanceof ArrayBuffer ? new TextDecoder().decode(d) : await d.text()));
+      }).catch((err) => console.error("voice message", err.message));
+    });
+    g.addEventListener("close", (e) => { if (!this.over) { console.error("voice closed", e.code, e.reason); this.finish(this.leaving || "failed"); } });
+    this.send({ setup: {
+      model: "models/" + this.env.GEMINI_MODEL,
+      generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: this.env.VOICE } } } },
+      systemInstruction: { parts: [{ text: instructions(profile, this.from) }] },
+      // How long a caller must pause before it's the assistant's turn. Lower is faster but cuts people off.
+      realtimeInputConfig: { automaticActivityDetection: { silenceDurationMs: +this.env.PAUSE_MS || 500 } },
+      tools, inputAudioTranscription: {}, outputAudioTranscription: {},
+    } });
+  }
+
+  send(o) { try { this.gemini?.send(JSON.stringify(o)); } catch (e) { console.error("send", e.message); } }
+  tell(text) { this.send({ realtimeInput: { text } }); }
+  play(o) {
+    if (!this.stream) return void this.outbox.push(o);
+    try { this.twilio.send(JSON.stringify({ streamSid: this.stream, ...o })); } catch {}
+  }
+  note(who, text) {
+    const last = this.lines.at(-1);
+    if (last?.who === who) last.text += text; else this.lines.push({ who, text });
+  }
+
+  fromGemini(m) {
+    if (this.over) return;
+    if (m.setupComplete) {
+      this.ready = true;
+      this.tell(`A caller just connected. Greet them with exactly: "${profile.greeting}"`);
+    }
+    const c = m.serverContent;
+    if (c) {
+      if (c.interrupted || c.turnComplete) this.talking = false;
+      if (c.interrupted) { this.play({ event: "clear" }); this.down.reset(); }
+      if (c.inputTranscription?.text) this.note("Caller", c.inputTranscription.text);
+      if (c.outputTranscription?.text) this.note("Assistant", c.outputTranscription.text);
+      for (const part of c.modelTurn?.parts || []) {
+        if (!part.inlineData?.data) continue;
+        if (!this.talking && this.spoke && this.lastVoice) { this.gaps.push(Date.now() - this.lastVoice); this.lastVoice = 0; }
+        this.spoke = this.talking = true;
+        const out = this.down.run(bytesPcm(fromB64(part.inlineData.data)));
+        if (out.length) this.play({ event: "media", media: { payload: toB64(out) } });
+      }
+    }
+    if (m.toolCall) {
+      const functionResponses = m.toolCall.functionCalls.map((f) => {
+        let result = "ok";
+        if (f.name === "save_message") { this.messages.push(f.args || {}); result = "Saved. Tell the caller Matthew will get it."; }
+        else if (f.name === "transfer_to_owner") this.leave("transfer");
+        else if (f.name === "end_call") this.leave("done");
+        else result = "unknown tool";
+        return { id: f.id, name: f.name, response: { result } };
+      });
+      this.send({ toolResponse: { functionResponses } });
+    }
+    if (m.goAway) this.tell("The line is about to drop. Wrap up in one sentence, then call end_call.");
+  }
+
+  // Twilio echoes the mark once everything already queued has been heard, so goodbyes aren't cut off.
+  leave(how) {
+    if (this.leaving) return;
+    this.leaving = how;
+    this.play({ event: "mark", mark: { name: "leave" } });
+    this.timers.push(setTimeout(() => this.finish(how), 8000));
+  }
+
+  finish(how) {
+    if (this.over) return;
+    this.over = true;
+    (this.timers || []).forEach(clearTimeout);
+    this.ctx.waitUntil((async () => {
+      await this.ctx.storage.put("outcome", how); // saved before the line closes, because /after reads it
+      await this.ctx.storage.setAlarm(Date.now() + 3600e3); // then forgotten after an hour
+      try { this.twilio?.close(1000, "done"); } catch {}
+      try { this.gemini?.close(1000, "done"); } catch {}
+      if (this.answered) await this.report(how);
+    })());
+  }
+
+  async report(how) {
+    const gaps = this.gaps.filter((g) => g < 10e3).sort((a, b) => a - b), sec = (ms) => (ms / 1000).toFixed(1) + "s";
+    const secs = Math.round((Date.now() - this.answered) / 1000), urgent = this.messages.some((m) => m.urgent);
+    const label = { name: "Name", callback: "Call back", business: "Business", reason: "Needs", best_time: "Best time" };
+    const body = [
+      ...this.messages.map((m) => (m.urgent ? "URGENT\n" : "") + Object.keys(label).filter((k) => m[k]).map((k) => `${label[k]}: ${m[k]}`).join("\n")),
+      `Caller ID: ${this.from || "unknown"}\nLength: ${Math.floor(secs / 60)}m ${secs % 60}s\nEnded: ${{ done: "normally", transfer: "asked for you, so it rang your cell", failed: "assistant had a problem, so it rang your cell" }[how]}${gaps.length ? `\nReply delay: ${sec(gaps[gaps.length >> 1])} typical, ${sec(gaps.at(-1))} slowest (add about half a second for the phone network)` : ""}`,
+      "TRANSCRIPT\n" + (this.lines.map((l) => `${l.who}: ${l.text.trim()}`).join("\n") || "(nothing said)"),
+    ].join("\n\n");
+    const who = this.messages[0]?.name || this.from || "unknown caller";
+    await email(this.env, `${urgent ? "URGENT: " : ""}${this.messages.length ? "Message" : how === "failed" ? "Problem on a call" : "Call"} from ${who}`, body);
+  }
+}

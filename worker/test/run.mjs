@@ -1,0 +1,94 @@
+// Plays pretend Twilio, Gemini and Resend against the real program. No accounts or money needed.
+import { spawn } from "node:child_process";
+import { createServer } from "node:http";
+import { createHmac, randomBytes } from "node:crypto";
+import { WebSocketServer, WebSocket } from "ws";
+const TOKEN = "test-token", PORT = 8799, BASE = `http://127.0.0.1:${PORT}`, emails = [];
+let script = "ok", fails = 0, seen = {};
+const ok = (n, c, x = "") => { console.log(c ? "PASS" : "FAIL", n, c ? "" : x); if (!c) fails++; };
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const mock = createServer((q, r) => { let b = ""; q.on("data", (d) => (b += d)); q.on("end", () => { emails.push(JSON.parse(b)); r.end("{}"); }); });
+const wss = new WebSocketServer({ noServer: true });
+mock.on("upgrade", (q, s, h) => script === "down" ? s.end("HTTP/1.1 503 no\r\n\r\n") : wss.handleUpgrade(q, s, h, (w) => {
+  seen = { url: q.url, audio: 0, msgs: [] };
+  const say = (o) => w.send(Buffer.from(JSON.stringify(o))); // binary frames, like the real service
+  const tone = Int16Array.from({ length: 24000 }, (_, i) => 9000 * Math.sin((2 * Math.PI * 440 * i) / 24000));
+  const speak = (t) => { say({ serverContent: { outputTranscription: { text: t } } }); for (let i = 0; i < 10; i++) say({ serverContent: { modelTurn: { parts: [{ inlineData: { mimeType: "audio/pcm;rate=24000", data: Buffer.from(tone.buffer, i * 4800, 4800).toString("base64") } }] } } }); };
+  w.on("message", async (d) => {
+    const m = JSON.parse(d); seen.msgs.push(m);
+    if (m.setup) { seen.setup = m.setup; if (script !== "mute") say({ setupComplete: {} }); }
+    if (m.realtimeInput?.text) { seen.first ??= m.realtimeInput.text; speak("Hi there."); }
+    if (m.realtimeInput?.audio) {
+      seen.audio++; seen.mime = m.realtimeInput.audio.mimeType;
+      if (seen.audio === 5) {
+        if (script === "slow") await wait(700);
+        say({ serverContent: { inputTranscription: { text: "My name is Joe <b>" } } });
+        if (script === "transfer") return say({ toolCall: { functionCalls: [{ id: "1", name: "transfer_to_owner", args: {} }] } });
+        if (script === "drop") return w.close(1011, "boom");
+        say({ serverContent: { interrupted: true } });
+        say({ toolCall: { functionCalls: [{ id: "1", name: "save_message", args: { name: "Joe Blow", reason: "Wants a phone assistant", callback: "620-555-0100", urgent: script === "urgent" } }] } });
+      }
+    }
+    if (m.toolResponse?.functionResponses[0].name === "save_message") { speak("Bye."); say({ toolCall: { functionCalls: [{ id: "2", name: "end_call", args: {} }] } }); }
+  });
+}));
+await new Promise((r) => mock.listen(9133, r));
+const V = { TWILIO_AUTH_TOKEN: TOKEN, GEMINI_API_KEY: "k", OWNER_CELL: "+16205550123", OWNER_EMAIL: "me@example.com", RESEND_API_KEY: "r", RESEND_URL: "http://127.0.0.1:9133/emails", GEMINI_URL: "http://127.0.0.1:9133/live", MAX_CALLS_PER_DAY: "11", RING_ME_SECONDS: "18" };
+const srv = spawn("npx", ["wrangler", "dev", "--port", PORT, "--ip", "127.0.0.1", "--persist-to", `/tmp/fd-${Date.now()}`, ...Object.entries(V).flatMap(([k, v]) => ["--var", `${k}:${v}`])], { env: { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" }, detached: true });
+let log = ""; srv.stdout.on("data", (d) => (log += d)); srv.stderr.on("data", (d) => (log += d));
+for (let i = 0; i < 80; i++) { try { await fetch(BASE); break; } catch { await wait(500); } }
+const post = async (path, p, sign = true) => {
+  const sig = createHmac("sha1", TOKEN).update(BASE + path + Object.keys(p).sort().map((k) => k + p[k]).join("")).digest("base64");
+  const r = await fetch(BASE + path, { method: "POST", body: new URLSearchParams(p), headers: { "x-twilio-signature": sign ? sig : "bad" } });
+  return { status: r.status, text: await r.text() };
+};
+const mk = () => ({ CallSid: "CA" + randomBytes(16).toString("hex"), From: "+16205550111", To: "+16205550999" });
+async function call(kind, { hangup } = {}) {
+  script = kind; const p = mk(), v = await post("/ai", { ...p, DialCallStatus: "no-answer" }), url = v.text.match(/url="([^"]+)"/)[1];
+  if (kind === "warm" || kind === "down") await wait(600);
+  const w = new WebSocket(url), got = { media: 0, bytes: 0, clear: 0 }, t0 = Date.now();
+  await new Promise((r, j) => { w.on("open", r); w.on("error", j); });
+  w.send(JSON.stringify({ event: "connected" }));
+  w.send(JSON.stringify({ event: "start", streamSid: "MZ1", start: { streamSid: "MZ1", callSid: p.CallSid, customParameters: { from: p.From } } }));
+  let n = 0; const tick = setInterval(() => w.readyState === 1 && w.send(JSON.stringify({ event: "media", media: { track: "inbound", payload: Buffer.alloc(160, kind === "slow" && n++ < 9 ? 0x20 : 0xff).toString("base64") } })), 20);
+  w.on("message", (d) => { const m = JSON.parse(d); if (m.event === "media") { got.first ??= Date.now() - t0; got.media++; got.bytes += Buffer.from(m.media.payload, "base64").length; got.sid = m.streamSid; } if (m.event === "clear") got.clear++; if (m.event === "mark") w.send(JSON.stringify({ event: "mark", mark: m.mark })); });
+  if (hangup) setTimeout(() => w.close(), 900);
+  const guard = setTimeout(() => w.terminate(), 15000);
+  await new Promise((r) => w.on("close", r)); clearTimeout(guard); clearInterval(tick); got.ms = Date.now() - t0;
+  const after = await post("/after", p); await wait(400);
+  return { got, after: after.text, url, p };
+}
+try {
+  ok("unsigned request refused", (await post("/voice", mk(), false)).status === 403);
+  ok("made-up audio link refused", await new Promise((r) => { const w = new WebSocket(`ws://127.0.0.1:${PORT}/media/CA${"a".repeat(32)}/${"b".repeat(40)}`); w.on("open", () => r(false)); w.on("error", () => r(true)); }));
+  let q = mk(), v = await post("/voice", q);
+  ok("rings your cell first, about 18 seconds", /<Dial timeout="13" callerId="\+16205550999" action="\/ai"><Number url="\/screen\?c=CA/.test(v.text), v.text);
+  v = await post(`/screen?c=${q.CallSid}`, mk()); ok("asks you to press 1 or 2", /Press 1 to take it, or 2/.test(v.text), v.text);
+  await post(`/screened?c=${q.CallSid}`, { ...mk(), Digits: "1" }); v = await post("/ai", { ...q, DialCallStatus: "completed" });
+  ok("press 1: you talk, assistant stays out", /<Hangup/.test(v.text) && !/Stream/.test(v.text), v.text);
+  q = mk(); await post(`/screened?c=${q.CallSid}`, { ...mk(), Digits: "2" }); v = await post("/ai", { ...q, DialCallStatus: "completed" });
+  ok("press 2: assistant takes it", /<Stream/.test(v.text), v.text);
+  let c = await call("urgent");
+  ok("greets first", /exactly: "Hi, thanks for calling/.test(seen.first), seen.first);
+  ok("setup names model and tools", seen.setup.model === "models/gemini-live-1" && seen.setup.tools[0].functionDeclarations.length === 3);
+  ok("caller audio sent at 16 kHz", seen.mime === "audio/pcm;rate=16000" && seen.audio >= 5);
+  ok("two seconds of speech arrive as two seconds", Math.abs(c.got.bytes - 16000) < 40, c.got.bytes);
+  ok("stops talking when interrupted", c.got.clear === 1);
+  ok("hangs up after goodbye", /<Hangup\/>/.test(c.after) && !/Dial/.test(c.after), c.after);
+  ok("emails the message", emails.at(-1)?.subject === "URGENT: Message from Joe Blow" && /Call back: 620-555-0100/.test(emails.at(-1).text) && /Assistant: Hi there/.test(emails.at(-1).text), JSON.stringify(emails.at(-1)));
+  ok("small audio chunks and a set pause", seen.setup.realtimeInputConfig.automaticActivityDetection.silenceDurationMs === 500 && Buffer.from(seen.msgs.find((m) => m.realtimeInput?.audio).realtimeInput.audio.data, "base64").length === 1280);
+  c = await call("warm"); ok("greeting is waiting when the line opens", c.got.first < 120 && Math.abs(c.got.bytes - 16000) < 40, `${c.got.first}ms ${c.got.bytes}`);
+  c = await call("slow"); const g = emails.at(-1).text.match(/Reply delay: ([\d.]+)s typical/); ok("measures reply delay", g && +g[1] >= 0.6 && +g[1] <= 1.3, emails.at(-1).text);
+  c = await call("transfer"); ok("asks for a person: rings your cell", /Connecting you now.*<Dial[^>]*><Number[^>]*>\+16205550123/.test(c.after), c.after);
+  c = await call("down"); ok("voice service down: rings your cell", /<Dial/.test(c.after) && c.got.ms < 3000, c.got.ms + c.after);
+  c = await call("drop"); ok("voice drops mid-call: rings your cell", /<Dial/.test(c.after), c.after);
+  c = await call("mute"); ok("voice silent 8 seconds: rings your cell", /<Dial/.test(c.after) && c.got.ms > 7000 && c.got.ms < 10000, c.got.ms);
+  const n = emails.length; c = await call("ok", { hangup: true }); await wait(300); ok("caller hangs up: one email", emails.length === n + 1, emails.length - n);
+  ok("forwarding loop goes to voicemail", /<Record/.test((await post("/voice", { ...mk(), From: "+16205550999" })).text));
+  ok("no answer on your cell: voicemail", /<Record/.test((await post("/dialed", { ...mk(), DialCallStatus: "no-answer" })).text));
+  await post("/recorded", { ...mk(), RecordingUrl: "https://api.twilio.com/x" }); ok("voicemail emailed", /Voicemail from/.test(emails.at(-1).subject));
+  let last; for (let i = 0; i < 5; i++) last = await post("/ai", mk());
+  ok("daily limit rings your cell instead", /<Dial/.test(last.text) && !/<Stream/.test(last.text), last.text);
+} catch (e) { fails++; console.log("FAIL crashed", e, log.slice(-2500)); }
+try { process.kill(-srv.pid); } catch {}
+console.log(fails ? `\n${fails} failed\n${log.slice(-1500)}` : "\nAll passed"); process.exit(fails ? 1 : 0);

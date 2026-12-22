@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Inbox</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}
+*{scrollbar-width:none}
+a{color:#14161A;text-decoration:none}a:hover{color:#1F4FE0}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #FFFFFF; color: #14161A; font-family: Figtree, system-ui, sans-serif; font-size: 16px; line-height: 1.35; display: flex; flex-direction: column; position: relative; overflow: hidden">
+  <div style="padding: 28px 20px 0; display: flex; justify-content: space-between; align-items: center">
+    <h1 style="margin: 0; font-size: 34px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1">Inbox</h1>
+    <a href="Settings.html" aria-label="Business line settings" style="width: 44px; height: 44px; border-radius: 22px; background: #14161A; color: #FFFFFF; font-weight: 600; display: flex; align-items: center; justify-content: center">M</a>
+  </div>
+
+  <a href="WhoAnswers.html" style="margin: 18px 20px 0; padding: 12px 14px; border-radius: 14px; background: #F4F4F2; display: flex; align-items: center; gap: 12px">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#14161A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 0 0 4 0"></path></svg>
+    <span style="flex: 1; display: flex; flex-direction: column"><span style="font-weight: 600">Ringing you first</span><span style="font-size: 14px; color: #5C616B">Then the assistant, in about 18 seconds</span></span>
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5C616B" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"></path></svg>
+  </a>
+
+  <div style="padding: 16px 20px 6px; display: flex; gap: 8px">
+    <sc-for list="{{ chips }}" as="chip" hint-placeholder-count="3">
+      <button onClick="{{ chip.pick }}" aria-pressed="{{ chip.on }}" style="height: 44px; padding: 0 14px; border-radius: 22px; border: 1px solid {{ chip.line }}; background: {{ chip.bg }}; color: {{ chip.ink }}; font: 600 15px Figtree, system-ui, sans-serif; cursor: pointer; white-space: nowrap">{{ chip.label }}</button>
+    </sc-for>
+  </div>
+
+  <div style="flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 90px">
+    <sc-for list="{{ rows }}" as="row" hint-placeholder-count="5">
+      <a href="{{ row.href }}" style="display: flex; gap: 14px; padding: 13px 20px; align-items: flex-start">
+        <span style="position: relative; flex: none; width: 48px; height: 48px; border-radius: 24px; background: #ECECE8; display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 16px">{{ row.initials }}
+          <sc-if value="{{ row.ai }}" hint-placeholder-val="{{ true }}"><span style="position: absolute; right: -4px; bottom: -4px; width: 22px; height: 22px; border-radius: 7px; border: 2px solid #FFFFFF; box-sizing: border-box; background: #1F4FE0; display: flex; align-items: center; justify-content: center"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="3.4" stroke-linecap="round" aria-hidden="true"><path d="M5 10v4M12 5v14M19 9v6"></path></svg></span></sc-if>
+        </span>
+        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+          <span style="display: flex; justify-content: space-between; gap: 10px; align-items: baseline"><span style="font-weight: {{ row.weight }}; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ row.name }}</span><span style="font-size: 14px; color: #5C616B; white-space: nowrap">{{ row.time }}</span></span>
+          <span style="font-size: 14px; font-weight: 600; color: {{ row.kindColor }}">{{ row.kind }}</span>
+          <span style="font-size: 15px; color: #454A53">{{ row.text }}</span>
+        </span>
+      </a>
+    </sc-for>
+  </div>
+
+  <button aria-label="New text or call" style="position: absolute; right: 20px; bottom: 100px; width: 60px; height: 60px; border-radius: 20px; border: 0; background: #14161A; box-shadow: 0 8px 20px rgba(20,22,26,0.24); display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></button>
+
+  <nav aria-label="Main" style="position: absolute; left: 0; right: 0; bottom: 0; height: 80px; background: #FFFFFF; border-top: 1px solid #E6E6E2; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); font-size: 13px; font-weight: 600">
+    <a href="Main.html" aria-current="page" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px"><svg width="24" height="24" viewBox="0 0 24 24" fill="#14161A" stroke="#14161A" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"></path></svg>Inbox</a>
+    <a href="Search.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: #5C616B"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#5C616B" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="m16 16 4.5 4.5"></path></svg>Search</a>
+    <a href="Assistant.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: #5C616B"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#5C616B" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 10v4"></path></svg>Assistant</a>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { tab: 0 }; }
+  renderVals() {
+    const blue = '#1F4FE0', red = '#B3261E', grey = '#5C616B';
+    const all = [
+      { initials: 'DH', name: 'Denise Harlan', time: '1:42 PM', kind: 'Assistant took a message', kindColor: blue, ai: true, text: 'Call after 3. Wants to see it work.', href: 'Thread.html', weight: 700, in: [1] },
+      { initials: '?', name: '(620) 555-0118', time: '11:20 AM', kind: 'Missed call', kindColor: red, ai: false, text: 'Hung up before the assistant answered.', href: 'Main.html', weight: 700, in: [1, 2] },
+      { initials: 'CW', name: 'Carl Whitmore', time: '10:05 AM', kind: 'Text', kindColor: grey, ai: false, text: 'Thursday at 10 works. See you then.', href: 'Main.html', weight: 600, in: [3] },
+      { initials: 'LO', name: 'Luis Ortega', time: 'Yesterday', kind: 'You talked, 12 min', kindColor: grey, ai: false, text: 'Garage door company. Sending him a price.', href: 'Main.html', weight: 600, in: [] },
+      { initials: 'RD', name: 'Ray Dobbins', time: 'Yesterday', kind: 'Assistant answered, 4 min', kindColor: blue, ai: true, text: 'Tried the heating company demo.', href: 'Main.html', weight: 600, in: [] }
+    ];
+    const labels = ['All', 'Needs you 2', 'Missed 1'];
+    const t = this.state.tab;
+    return {
+      chips: labels.map((label, i) => ({ label, on: i === t, bg: i === t ? '#14161A' : '#FFFFFF', ink: i === t ? '#FFFFFF' : '#14161A', line: i === t ? '#14161A' : '#CFCFCA', pick: () => this.setState({ tab: i }) })),
+      rows: t === 0 ? all : all.filter((r) => r.in.includes(t))
+    };
+  }
+}
+</script>
+</body>
+</html>

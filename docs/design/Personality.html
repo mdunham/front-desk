@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Personality</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}
+*{scrollbar-width:none}
+a{color:#14161A;text-decoration:none}a:hover{color:#1F4FE0}
+</style>
+</helmet>
+<div style="box-sizing: border-box; background: #FFFFFF; color: #14161A; font-family: Figtree, system-ui, sans-serif; font-size: 16px; line-height: 1.35; width: 390px; height: 844px; overflow: hidden; display: flex; flex-direction: column; position: relative">
+<div style="flex: none; padding: 24px 16px 10px 8px; display: flex; align-items: center; gap: 4px"><a href="Assistant.html" aria-label="Back" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#14161A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"></path></svg></a><h1 style="margin: 0; flex: 1; font-size: 24px; font-weight: 700; letter-spacing: -0.015em">Personality</h1></div><div style="flex: 1; min-height: 0; overflow-y: auto; padding: 6px 20px 16px">
+<div style="padding: 18px; border-radius: 20px; background: #E9EFFF"><div style="display: flex; align-items: center; gap: 10px; font-weight: 600; color: #1F4FE0"><span style="flex: none; width: 28px; height: 28px; border-radius: 8px; background: #1F4FE0; display: flex; align-items: center; justify-content: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 10v4M12 5v14M19 9v6"></path></svg></span>How it answers</div><div aria-live="polite" style="font-size: 19px; font-weight: 500; line-height: 1.35; margin-top: 12px; min-height: 104px">“{{ line }}”</div><button type="button" style="margin: 6px 0 -6px -10px; min-height: 44px; padding: 0 10px; border: 0; background: none; color: #1F4FE0; font: 600 16px Figtree, system-ui, sans-serif; display: flex; align-items: center; gap: 8px; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="#1F4FE0" stroke="#1F4FE0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"></path></svg>Hear it</button></div>
+<div style="margin-top: 16px"><div style="font-weight: 600; margin-bottom: 8px">Voice</div><div role="group" aria-label="Voice" style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px"><sc-for list="{{ voice }}" as="v" hint-placeholder-count="3"><button onClick="{{ v.pick }}" aria-pressed="{{ v.on }}" style="height: 46px; border-radius: 23px; border: 1px solid {{ v.line }}; background: {{ v.bg }}; color: {{ v.ink }}; font: 600 15px Figtree, system-ui, sans-serif; cursor: pointer">{{ v.label }}</button></sc-for></div></div><div style="margin-top: 16px"><div style="font-weight: 600; margin-bottom: 8px">How much it says</div><div role="group" aria-label="How much it says" style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px"><sc-for list="{{ len }}" as="v" hint-placeholder-count="3"><button onClick="{{ v.pick }}" aria-pressed="{{ v.on }}" style="height: 46px; border-radius: 23px; border: 1px solid {{ v.line }}; background: {{ v.bg }}; color: {{ v.ink }}; font: 600 15px Figtree, system-ui, sans-serif; cursor: pointer">{{ v.label }}</button></sc-for></div></div><div style="margin-top: 16px"><div style="font-weight: 600; margin-bottom: 8px">How it sounds</div><div role="group" aria-label="How it sounds" style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px"><sc-for list="{{ tone }}" as="v" hint-placeholder-count="3"><button onClick="{{ v.pick }}" aria-pressed="{{ v.on }}" style="height: 46px; border-radius: 23px; border: 1px solid {{ v.line }}; background: {{ v.bg }}; color: {{ v.ink }}; font: 600 15px Figtree, system-ui, sans-serif; cursor: pointer">{{ v.label }}</button></sc-for></div></div><div style="margin-top: 16px"><div style="font-weight: 600; margin-bottom: 8px">When you pause</div><div role="group" aria-label="When you pause" style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px"><sc-for list="{{ pace }}" as="v" hint-placeholder-count="3"><button onClick="{{ v.pick }}" aria-pressed="{{ v.on }}" style="height: 46px; border-radius: 23px; border: 1px solid {{ v.line }}; background: {{ v.bg }}; color: {{ v.ink }}; font: 600 15px Figtree, system-ui, sans-serif; cursor: pointer">{{ v.label }}</button></sc-for></div></div>
+<div style="margin-top: 18px; padding-top: 14px; border-top: 1px solid #E6E6E2; color: #454A53; font-size: 15px"><b>Always on:</b> it says it’s automated and keeps a transcript, and “talk to a person” always works.</div></div>
+<div style="flex: none; padding: 12px 20px 30px; border-top: 1px solid #E6E6E2; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px"><a href="Assistant.html" style="min-height: 52px; padding: 0 20px; border-radius: 26px; border: 1px solid #A9ABA6; box-sizing: border-box; background: #FFFFFF; color: #14161A; font: 600 16px Figtree, system-ui, sans-serif; display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; padding: 0">Save draft</a><a href="Test.html" style="min-height: 52px; padding: 0 20px; border-radius: 26px; border: 0; box-sizing: border-box; background: #14161A; color: #FFFFFF; font: 600 16px Figtree, system-ui, sans-serif; display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; padding: 0">Test it</a></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { voice: 0, len: 0, tone: 1, pace: 1 }; }
+  renderVals() { const s = this.state;
+const seg = (k, L) => L.map((label, i) => { const o = i === s[k]; return { label, on: o, bg: o ? '#14161A' : '#FFFFFF', ink: o ? '#FFFFFF' : '#14161A', line: o ? '#14161A' : '#CFCFCA', pick: () => this.setState({ [k]: i }) }; });
+const hi = ['Hey, thanks for calling Consult Matt.', 'Hi, thanks for calling Consult Matt.', 'Good afternoon, you’ve reached Consult Matt.'][s.tone];
+const end = ['How can I help?', 'I’ll get your notes to him. How can I help?', 'I’ll get your notes to him so he can call back with real answers. What’s going on?'][s.len];
+return { line: hi + ' I’m Matthew’s automated assistant, and I keep a transcript. ' + end, voice: seg('voice', ['Warm', 'Bright', 'Calm']), len: seg('len', ['Brief', 'Normal', 'Chatty']), tone: seg('tone', ['Casual', 'Friendly', 'Formal']), pace: seg('pace', ['Waits', 'Normal', 'Jumps in']) }; }
+}
+</script>
+</body>
+</html>
