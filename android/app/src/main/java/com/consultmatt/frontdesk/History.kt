@@ -15,6 +15,7 @@ data class Message(
 data class Call(
     val id: String, val at: Long, val words: String, val tone: Tone, val messages: List<Message>,
     val transcript: Boolean, val remindAt: Long?, val isText: Boolean, val topics: List<String>,
+    val note: String? = null, val canNote: Boolean = false, // an older server has no notes
 ) {
     val open get() = messages.any { !it.done }
 }
@@ -45,6 +46,7 @@ private fun callOf(c: JSONObject): Call {
         id = c.getString("id"), at = c.getLong("at"), words = words, tone = tone, messages = messages,
         transcript = c.optBoolean("transcript"), remindAt = if (c.isNull("remindAt")) null else c.getLong("remindAt"),
         isText = c.optString("outcome") == "text", topics = c.optJSONArray("topics").each { it.optString("name") },
+        note = c.text("note"), canNote = c.has("note"),
     )
 }
 

@@ -45,7 +45,7 @@ import kotlinx.coroutines.withContext
  * so one person's history is never shown under another's.
  */
 @Composable
-fun HistoryScreen(api: Api, showing: Boolean, id: String, call: String?, backTo: String, back: () -> Unit, openCall: (String) -> Unit, signedOut: () -> Unit, unsaved: Boolean = false) {
+fun HistoryScreen(api: Api, showing: Boolean, notes: Notes, id: String, call: String?, backTo: String, back: () -> Unit, openCall: (String) -> Unit, signedOut: () -> Unit, unsaved: Boolean = false) {
     var thread by remember { mutableStateOf<History?>(null) } // only what the server has said
     var updated by remember { mutableStateOf(0L) }
     var error by remember { mutableStateOf("") }
@@ -87,13 +87,14 @@ fun HistoryScreen(api: Api, showing: Boolean, id: String, call: String?, backTo:
         done = { message, done -> act { api.setDone(message, done) } },
         remind = { sid, at -> act { if (at == null) api.cancelReminder(sid) else api.remind(sid, at) } },
         fix = { fixing = it },
+        note = { NoteBox(api, it.id, it.note, notes) { again++ } },
     )
 }
 
 @Composable
 fun HistoryPanel(
     thread: History?, one: Boolean, backTo: String, error: String, refused: String, updated: Long, busy: Boolean, back: () -> Unit, retry: () -> Unit,
-    openCall: (String) -> Unit, done: (String, Boolean) -> Unit, remind: (String, Long?) -> Unit, fix: (String) -> Unit = {},
+    openCall: (String) -> Unit, done: (String, Boolean) -> Unit, remind: (String, Long?) -> Unit, fix: (String) -> Unit = {}, note: @Composable (Call) -> Unit = {},
 ) {
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 8.dp)) {
@@ -114,7 +115,7 @@ fun HistoryPanel(
             if (error.isEmpty()) Text("Loading…", Modifier.padding(20.dp), style = Body, color = Muted)
         } else LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (one) {
-                items(thread.calls) { CallCard(it, thread, dated = true, link = null, busy, done, remind) }
+                items(thread.calls) { CallCard(it, thread, dated = true, link = null, busy, done, remind, note) }
                 item { Text("What was said", style = style(18, FontWeight.Bold)) }
                 if (thread.lines.isEmpty()) item { Text("No transcript is kept for this call.", style = Body, color = Muted) }
                 items(thread.lines) { line ->
@@ -127,7 +128,7 @@ fun HistoryPanel(
             } else for ((heading, calls) in timeline(thread.calls)) {
                 item(key = heading) { Text(heading, style = Strong, color = Muted) }
                 items(calls, key = { it.id }) { c ->
-                    CallCard(c, thread, dated = heading == "Needs you", link = { openCall(c.id) }.takeIf { c.transcript }, busy, done, remind)
+                    CallCard(c, thread, dated = heading == "Needs you", link = { openCall(c.id) }.takeIf { c.transcript }, busy, done, remind, note)
                 }
             }
             item { Box(Modifier.size(8.dp)) }
@@ -137,12 +138,12 @@ fun HistoryPanel(
 
 // The default is grey, which looks switched off.
 @Composable
-private fun outlined() = ButtonDefaults.outlinedButtonColors(contentColor = Ink)
+internal fun outlined() = ButtonDefaults.outlinedButtonColors(contentColor = Ink)
 
 @Composable
 private fun CallCard(
     call: Call, thread: History, dated: Boolean, link: (() -> Unit)?, busy: Boolean,
-    done: (String, Boolean) -> Unit, remind: (String, Long?) -> Unit,
+    done: (String, Boolean) -> Unit, remind: (String, Long?) -> Unit, note: @Composable (Call) -> Unit,
 ) {
     val shape = RoundedCornerShape(14.dp)
     val assistant = call.tone == Tone.ASSISTANT
@@ -189,6 +190,7 @@ private fun CallCard(
             }
         }
         if (call.topics.isNotEmpty()) Text(call.topics.joinToString(", "), style = Small, color = Muted)
+        if (call.canNote) note(call)
         if (call.open && !call.isText) {
             if (call.remindAt == null) OutlinedButton({ remind(call.id, thread.nextThree) }, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !busy, shape = RoundedCornerShape(12.dp), colors = outlined()) {
                 Text("Email me ${threeOn(thread.nextThree)}")

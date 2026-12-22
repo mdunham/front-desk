@@ -92,7 +92,7 @@ internal val Strong = style(16, FontWeight.SemiBold)
 internal val Small = style(14)
 
 @Composable
-fun App(api: Api, showing: Boolean, alerts: Alerts, opened: String?, taken: () -> Unit) {
+fun App(api: Api, showing: Boolean, alerts: Alerts, notes: Notes, opened: String?, taken: () -> Unit) {
     var signedIn by remember { mutableStateOf(api.signedIn) }
     var onLine by rememberSaveable { mutableStateOf(false) }
     var onWho by rememberSaveable { mutableStateOf(false) } // "Who answers", inside Business line
@@ -123,11 +123,12 @@ fun App(api: Api, showing: Boolean, alerts: Alerts, opened: String?, taken: () -
             Box(Modifier.safeDrawingPadding().imePadding()) {
                 val signedOut = {
                     alerts.turnOff()
+                    notes.forget()
                     signedIn = false; onLine = false; filter = "all"; person = null; call = null; held = Held()
                     searching = false; fromSearch = false; sought = Sought()
                     assisting = false; editing = null; live = Live()
                 }
-                if (signedIn) FollowLive(api, showing, live, signedOut)
+                if (signedIn) FollowLive(api, showing, live, notes, signedOut)
                 Column(Modifier.fillMaxSize()) {
                 if (signedIn && live.waiting) LiveBar { live.hidden = emptySet() }
                 Box(Modifier.weight(1f)) {
@@ -145,7 +146,7 @@ fun App(api: Api, showing: Boolean, alerts: Alerts, opened: String?, taken: () -
                         val back = { if (call != null && !fromSearch) call = null else { person = null; call = null; fromSearch = false } }
                         BackHandler(onBack = back)
                         val backTo = if (fromSearch) "search" else if (call != null) "conversation" else "inbox"
-                        key(person, call) { HistoryScreen(api, showing, person!!, call, backTo, back, openCall = { call = it }, signedOut = signedOut, unsaved = editing?.dirty == true) }
+                        key(person, call) { HistoryScreen(api, showing, notes, person!!, call, backTo, back, openCall = { call = it }, signedOut = signedOut, unsaved = editing?.dirty == true) }
                     }
                     else -> Column(Modifier.fillMaxSize()) {
                         Box(Modifier.weight(1f)) {
@@ -166,11 +167,38 @@ fun App(api: Api, showing: Boolean, alerts: Alerts, opened: String?, taken: () -
                 }
                 }
                 }
+                live.ended.firstOrNull { signedIn && live.shown == null && !notes.isClosed(it.id) }?.let { ended ->
+                    key(ended.id) {
+                        AfterCall(api, live, ended, notes, signedOut) {
+                            person = ended.conversation; call = null; onLine = false; searching = false; assisting = false; fromSearch = false
+                        }
+                    }
+                }
                 // A live call shows on top of any screen. The screen underneath stays as it was.
                 live.shown?.takeIf { signedIn }?.let { call -> LiveScreen(api, call, live.behind) { live.hide(call) } }
             }
         }
     }
+}
+
+/** Comes up by itself when you hang up, until you save a note or close it. */
+@Composable
+private fun AfterCall(api: Api, live: Live, ended: Ended, notes: Notes, signedOut: () -> Unit, open: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var refused by remember { mutableStateOf("") }
+    val close = { notes.close(ended.id) }
+    EndedScreen(ended, live.nextThree, refused, busy, act = { request ->
+        busy = true
+        refused = ""
+        scope.launch {
+            val (reply, now) = withContext(Dispatchers.IO) { request(api) to api.live() }
+            busy = false
+            if (!api.signedIn) return@launch signedOut()
+            if (!reply.ok) refused = reply.error
+            if (now.ok) live.heard(now.body, notes)
+        }
+    }, open = { close(); open() }, close = close) { NoteBox(api, ended.id, null, notes, always = true, saved = close) }
 }
 
 @Composable

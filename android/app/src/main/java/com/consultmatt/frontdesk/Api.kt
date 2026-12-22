@@ -40,6 +40,8 @@ class Api(private val jar: Jar, internal val server: String = SERVER) {
     fun handOff(sid: String) = ask("POST", "/api/calls/$sid/handoff")
     fun conversation(id: String) = ask("GET", "/api/conversations/$id")
     fun call(sid: String) = ask("GET", "/api/calls/$sid")
+    /** [was] is the note this one started from, so an old screen can't replace a newer one unseen. */
+    fun saveNote(sid: String, note: String, was: String?) = ask("PUT", "/api/calls/$sid/note", JSONObject().put("note", note).put("was", was ?: JSONObject.NULL))
     fun setDone(message: String, done: Boolean) = ask(if (done) "PUT" else "DELETE", "/api/messages/$message/done")
 
     /** Sends the time on the button, so a tap on an old screen can't set a different day. */

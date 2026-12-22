@@ -53,4 +53,22 @@ on = heardLive(on, []);
 ok("page: a call that ended stays, marked over", on.length === 1 && on[0].ended > 0);
 hidden.add("a");
 ok("page: unless it was hidden", heardLive(on, []).length === 0);
+// After your call: a note he has started isn't taken off the screen.
+const after = new Function(`${page.slice(page.indexOf("function heardEnded("), page.indexOf("function closeEnded("))}; return heardEnded;`)();
+ok("page: a finished call goes when the server drops it", after([{ id: "a" }], [], {}).length === 0);
+ok("page: unless a note on it was started", after([{ id: "a" }], [{ id: "b" }], { a: { text: "Demo" } }).map((c) => c.id).join() === "b,a");
+ok("page: no answer about finished calls changes nothing", after([{ id: "a" }], undefined, {}).length === 1);
+// Saving a note: nothing typed is lost to a dropped connection, another device, or words typed meanwhile.
+const noting = page.slice(page.indexOf("async function saveNote("), page.indexOf("// A call's tags, each"));
+const notes = {}, words = { value: "Demo" }, call = { id: "a", note: null };
+let said = { status: 0, ok: false, error: "offline" }, meanwhile;
+const saveNote = new Function("ask", "noteDrafts", "keepNotes", "error", "load", `${noting}; return saveNote;`)(async (m, p, body) => { posted.push(body); if (meanwhile) words.value = meanwhile; return said; }, notes, () => {}, (t) => (shown = t), () => {});
+notes.a = { was: null, text: "Demo" };
+ok("page: a note that didn't go stays", !(await saveNote(call, words)) && notes.a.text === "Demo");
+said = { status: 409, ok: false, error: "Changed.", note: "Theirs" };
+ok("page: a note changed elsewhere is shown, and mine is kept", !(await saveNote(call, words)) && /Theirs/.test(shown) && notes.a.text === "Demo" && notes.a.was === "Theirs");
+said = { status: 200, ok: true, note: "Demo" }; meanwhile = "Demo at 8";
+ok("page: words typed while saving are a new draft", !(await saveNote(call, words)) && posted.at(-1).was === "Theirs" && notes.a.text === "Demo at 8" && notes.a.was === "Demo");
+said.note = "Demo at 8";
+ok("page: then a saved note leaves no draft", (await saveNote(call, words)) && !notes.a && call.note === "Demo at 8");
 process.exit(fails ? 1 : 0);
