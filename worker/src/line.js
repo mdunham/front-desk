@@ -173,6 +173,8 @@ const methods = {
     return { number: c.number, business: c.business };
   },
   dialedCallback(sql, env, id, seconds) { sql.exec("UPDATE callback SET seconds = ? WHERE id = ?", seconds, id); },
+  // For the call's place in history. Nothing if he never pressed 1, because then nobody was called.
+  calledBack(sql, env, id) { return sql.exec("SELECT number, business, at FROM callback WHERE id = ? AND connected = 1", id).toArray()[0] ?? null; },
   // Matthew's side of the call ended. With no word on how long the other side lasted, count it as just as long.
   endCallback(sql, env, id, cellSeconds) {
     const c = sql.exec("SELECT connected, seconds FROM callback WHERE id = ?", id).toArray()[0];

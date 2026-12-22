@@ -513,6 +513,8 @@ const long = (s) => (s ? `, ${s < 60 ? `${s} sec` : `${Math.round(s / 60)} min`}
 function label(c, tookMessage, voicemailSeconds) {
   if (c.blocked) return [`Blocked caller${voicemailSeconds ? `, voicemail${long(voicemailSeconds)}` : ""}`, ""];
   if (c.outcome === "text") return [c.blocked ? "Text from a blocked number" : "Text", ""];
+  // A call back. Their voicemail picking up counts as an answer, so it doesn't say "You talked".
+  if (c.outgoing) return c.outcome === "owner" ? [`You called${long(c.ownerSeconds)}`, "black"] : [c.ownerSeconds === 0 ? "You called, no answer" : "You called", ""];
   if (c.fresh) return ["Just called", ""];
   if (c.collect === "accepted") return [`Collect call accepted${tookMessage ? ", message taken" : ""}${long(c.assistantSeconds)}`, "blue"];
   if (c.collect) return [`Collect call, not accepted${c.collect === "limit" ? " (limit used up)" : ""}`, "red"];
@@ -1413,7 +1415,7 @@ function drawEnded() {
   const same = box.dataset.call === c.id && box.querySelector(".note"); // the box he may be typing in stays put
   box.dataset.drawn = now;
   box.dataset.call = c.id;
-  const parts = [make("span", { className: "label", textContent: `You talked${long(c.seconds)}` }), make("h2", { textContent: c.name || phone(c.from) }),
+  const parts = [make("span", { className: "label", textContent: label({ outcome: "owner", ownerSeconds: c.seconds, outgoing: c.outgoing })[0] }), make("h2", { textContent: c.name || phone(c.from) }),
     c.requests.length && make("p", { textContent: c.requests.length > 1 ? "Which of these are taken care of?" : "Is this taken care of?" }),
     ...c.requests.map((m) => make("div", { className: `request ${m.kind === "message" ? "" : "own"}` },
       make("p", { textContent: m.reason || { voicemail: "Left a voicemail", text: "Sent an attachment" }[m.kind] || "No reason given" }),

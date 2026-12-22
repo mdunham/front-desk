@@ -72,7 +72,7 @@ fun endedCalls(before: List<Ended>, reply: JSONObject, notes: Notes): List<Ended
         val requests = c.getJSONArray("requests")
         Ended(
             c.getString("id"), c.getString("conversation"), c.text("name") ?: phone(c.optString("from")),
-            outcome(JSONObject().put("outcome", "owner").put("ownerSeconds", c.optInt("seconds"))).first,
+            outcome(JSONObject().put("outcome", "owner").put("ownerSeconds", c.optInt("seconds")).put("outgoing", c.optBoolean("outgoing"))).first,
             (0 until requests.length()).map { requests.getJSONObject(it) }.map { m ->
                 val kind = m.optString("kind")
                 val words = m.text("reason") ?: mapOf("voicemail" to "Left a voicemail", "text" to "Sent an attachment")[kind] ?: "No reason given"

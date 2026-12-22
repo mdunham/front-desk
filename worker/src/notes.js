@@ -25,10 +25,10 @@ export async function noteApi(request, env, sid) {
   return [200, { note }];
 }
 
-// Calls Matthew took that ended a moment ago and have no note yet, newest first, each with what that caller
+// Calls Matthew took, or made with Call back and got an answer, that ended a moment ago and have no note yet, newest first, each with what that caller
 // still has open. A call he handed to the assistant isn't his any more, so it isn't here.
 export async function endedCalls(env, now = Date.now()) {
-  const { results } = await env.DB.prepare(`SELECT id, person_id, from_number, owner_seconds, (SELECT name FROM people WHERE id = calls.person_id) AS name FROM calls
+  const { results } = await env.DB.prepare(`SELECT id, person_id, from_number, owner_seconds, outgoing, (SELECT name FROM people WHERE id = calls.person_id) AS name FROM calls
     WHERE business_id = ?1 AND started_at > ?2 AND outcome = 'owner' AND ended_at > ?3 AND note IS NULL ORDER BY ended_at DESC, id LIMIT 3`)
     .bind(BUSINESS, now - 4 * 3600e3 - ASK_FOR, now - ASK_FOR).all(); // Twilio ends any call at four hours
   if (!results.length) return [];
@@ -38,7 +38,7 @@ export async function endedCalls(env, now = Date.now()) {
     UNION ALL SELECT id, id, 'text', NULL, body, at, NULL FROM texts WHERE business_id = ?1 AND person_id = ?3 AND done_at IS NULL
     ORDER BY at DESC LIMIT 5`).bind(BUSINESS, c.id, c.person_id)));
   return results.map((c, i) => ({
-    id: c.id, conversation: c.person_id ? `p${c.person_id}` : c.id, from: c.from_number, seconds: c.owner_seconds,
+    id: c.id, conversation: c.person_id ? `p${c.person_id}` : c.id, from: c.from_number, seconds: c.owner_seconds, outgoing: !!c.outgoing,
     name: c.name || open[i].results.find((m) => m.name)?.name || null,
     requests: open[i].results.map((m) => ({ id: m.id, call: m.call_id, kind: m.kind, reason: m.reason, remindAt: m.remind_at })),
   }));

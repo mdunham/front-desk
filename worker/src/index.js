@@ -85,7 +85,7 @@ export default {
     const p = new URLSearchParams(await request.text());
     if (!(await fromTwilio(request, env, p))) return new Response("no", { status: 403 });
     if (url.pathname === "/callback" || url.pathname.startsWith("/callback/")) {
-      try { return await callBackTwiml(env, url, p, { twiml, xml }); }
+      try { return await callBackTwiml(env, url, p, { twiml, xml, later: (p) => ctx.waitUntil(within(5000, p).catch((e) => console.error("call back not saved", e.message))) }); }
       catch (e) { console.error("call back", e.message); return twiml("<Say>Sorry, something went wrong. Goodbye.</Say><Hangup/>"); }
     }
     if (url.pathname.startsWith("/takeover")) return takeOverTwiml(env, url, p, { twiml, xml, voicemail });
@@ -344,7 +344,8 @@ export class Call extends DurableObject {
     if (!rec.id || (await this.ctx.storage.get("copied")) === version) return;
     try {
       // Both are tried, so a database that's down doesn't lose the cost.
-      const cost = within(10e3, line(this.env, "spent", rec.id, rec.startedAt, phoneCost(rec), rec.voiceCost));
+      // A call back's cost is already counted (line.js).
+      const cost = !rec.outgoing && within(10e3, line(this.env, "spent", rec.id, rec.startedAt, phoneCost(rec), rec.voiceCost));
       for (const r of await Promise.allSettled([within(10e3, writeCall(this.env, rec)), cost])) if (r.status === "rejected") throw r.reason;
       await this.ctx.storage.put("copied", version);
     } catch (e) {

@@ -50,12 +50,12 @@ When he hangs up, "After your call" comes up by itself on the website, and in th
 
 How it works (`notes.js`):
 
-- **The server says which calls just ended**, in the answer to `/api/live`: calls Matthew took, ended in the last 30 minutes, with no note yet. The screens don't have to be open during the call to know about it, which matters because he is on his phone at the time. A call he handed to the assistant isn't included.
+- **The server says which calls just ended**, in the answer to `/api/live`: calls Matthew took, or made with Call back and got an answer, ended in the last 30 minutes, with no note yet. The screens don't have to be open during the call to know about it, which matters because he is on his phone at the time. A call he handed to the assistant isn't included.
 - **An old screen can't wipe out a newer note.** Each save says which note it started from. If the note has changed since, the server refuses, the screen shows what it says now, and pressing Save again replaces it.
 - **Half-written notes are kept** through a dropped connection, a reload or closing the app, and are cleared at sign-out. The app keeps them in its private storage. The website keeps them until the tab closes.
 - **Notes are searchable**, phone numbers included, and can be up to 2,000 letters.
 
-It doesn't come up after a **Call back**, because those calls aren't saved in the call list yet. Use Add a note on the call you were returning. The design also had a "Couldn't reach her" choice, which only makes sense after a call back, so it is left out for now.
+After a **Call back** nobody answered, it doesn't come up, because there was no conversation. The call is in the history as "You called, no answer", and a note can still be added there. The design also had a "Couldn't reach her" choice, which isn't built.
 
 ## The website
 

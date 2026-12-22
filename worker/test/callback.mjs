@@ -68,17 +68,69 @@ export async function callbackTests({ BASE, ok, emails, sql, post, mk, placed, t
   v = await hook(press, { Digits: "2" });
   ok("call back: any other key calls nobody", !/<Dial/.test(v.text) && /<Hangup/.test(v.text), v.text);
   v = await hook(press, { Digits: "1" });
-  ok("call back: press 1 connects them, showing the business number", /<Dial callerId="\+16205550999" timeout="25" timeLimit="1800"[^>]*><Number>\+16205550166</.test(v.text), v.text);
+  ok("call back: press 1 connects them, showing the business number", /<Dial callerId="\+16205550999" timeout="25" timeLimit="1800"[^>]*><Number statusCallback="[^"]+" statusCallbackEvent="completed">\+16205550166</.test(v.text), v.text);
   v = await hook(v.text.match(/action="([^"]+)"/)[1], { DialCallStatus: "completed", DialCallDuration: "61" });
   ok("call back: hangs up after", /<Hangup/.test(v.text) && !/<Say/.test(v.text), v.text);
   await hook(f.StatusCallback, { CallStatus: "completed", CallDuration: "90" });
   ok("call back: then counts what it really took", (await spent()) - before === 4 * 14000, (await spent()) - before);
   ok("call back: a late request for a finished one calls nobody", !/<Dial|<Gather/.test((await hook(f.Url)).text) && !/<Dial/.test((await hook(press, { Digits: "1" })).text));
 
+  // The finished call in that person's history. Twilio's reports use the ids of its two calls.
+  const calls = async () => (await go("GET", `/api/conversations/${key}`)).calls.filter((c) => c.outgoing);
+  const row = async (filter) => (await go("GET", `/api/inbox?filter=${filter}`)).conversations.find((c) => c.id === key);
+  const asked = async (id) => (await go("GET", "/api/live")).ended.find((c) => c.id === id);
+  const settle = () => new Promise((r) => setTimeout(r, 500));
+  // One call back up to "press 1". Returns what Twilio would then report, in whatever order the test picks.
+  const callBack = async (digit = "1") => {
+    const sid = mk().CallSid;
+    await go("POST", path);
+    const { Url, StatusCallback } = placed.at(-1).form;
+    const gather = (await hook(Url, { CallSid: sid })).text.match(/action="([^"]+)"/)[1];
+    const dial = (await hook(gather, { CallSid: sid, Digits: digit })).text;
+    return { sid, dial, ended: (DialCallStatus, DialCallDuration) => hook(dial.match(/action="([^"]+)"/)[1], { CallSid: sid, DialCallStatus, ...(DialCallDuration && { DialCallDuration }) }),
+      them: (CallStatus, CallDuration, sign) => hook(dial.match(/statusCallback="([^"]+)"/)[1], { ParentCallSid: sid, CallStatus, ...(CallDuration && { CallDuration }) }, sign),
+      yours: (CallDuration) => hook(StatusCallback, { CallSid: sid, CallStatus: "completed", CallDuration }) };
+  };
+  await settle(); // the first one, above
+  sql("DELETE FROM calls WHERE outgoing = 1; UPDATE calls SET started_at = started_at - 120000 WHERE from_number = '+16205550166'"); // no longer "just called"
+  const mails = emails.length, cost = await spent();
+  ok("call back: they rang and nobody took it, so it's missed", !!(await row("missed")));
+
+  let c = await callBack();
+  ok("call back: not in history while it's going on, and can't be handed off", (await calls()).length === 0 && !(await go("GET", "/api/live")).yours.some((y) => y.id === c.sid));
+  ok("call back: an unsigned report is refused", (await c.them("completed", "9", false)).status === 403);
+  await c.ended("no-answer"); await c.them("no-answer"); await c.yours("30"); await settle();
+  let mine = await calls();
+  ok("call back: no answer is one call he made, with no conversation", mine.length === 1 && mine[0].id === c.sid && mine[0].outcome === "missed" && mine[0].ownerSeconds === 0 && !(await asked(c.sid)), x(mine));
+  ok("call back: with no answer, they still show as missed", !!(await row("missed")) && (await row("all")).outgoing === true);
+
+  c = await callBack(); await c.yours("100"); await settle();
+  mine = (await calls()).find((m) => m.id === c.sid);
+  ok("call back: only your side reported, so it doesn't say whether they answered", mine?.outcome === "missed" && mine.ownerSeconds === null, x(mine));
+  await c.them("completed", "85"); await settle();
+  mine = (await calls()).filter((m) => m.id === c.sid);
+  ok("call back: their side reported late, so now it does", mine.length === 1 && mine[0].outcome === "owner" && mine[0].ownerSeconds === 85, x(mine));
+
+  c = await callBack(); await c.them("completed", "240"); await c.yours("260"); await settle(); // he hung up first
+  mine = (await calls()).at(-1);
+  ok("call back: you hung up first, and the time they were on stays", mine.id === c.sid && mine.outcome === "owner" && mine.ownerSeconds === 240 && mine.messages.length === 0, x(mine));
+  let after = await asked(c.sid);
+  ok("call back: After your call asks about it", after?.outgoing === true && after.seconds === 240 && after.conversation === key && after.from === "+16205550166", x(after));
+  ok("call back: once you've talked, they're not missed, and nothing new needs you", !(await row("missed")) && (await row("all")).open === 0 && !(await row("needs")));
+  ok("call back: a note on it saves", (await go("PUT", `/api/calls/${c.sid}/note`, { note: "Booked Friday", was: null })).status === 200 && !(await asked(c.sid)));
+  ok("call back: found by their number", (await go("POST", "/api/search", { q: "6205550166" })).results.some((h) => h.id === c.sid));
+  ok("call back: no email about any of them", emails.length === mails);
+
+  mine = (await calls()).length;
+  c = await callBack("2"); await c.yours("8"); await settle();
+  ok("call back: you didn't press 1, so nobody was called and nothing is saved", (await calls()).length === mine);
+  const counted = (await spent()) - cost; // 30 s and no answer, 100 s with no word from them, 260 s (5 minutes each side), 8 s
+  ok("call back: history adds nothing to the cost", counted === (1 + 4 + 10 + 1) * 14000, counted / 14000);
+
   // A voicemail on the cell never presses 1, and an unanswered cell costs nothing.
-  let was = await spent();
-  ok("call back: can call again once it's over", (await go("POST", path)).status === 200 && placed.length === 2);
-  await hook(placed[1].form.StatusCallback, { CallStatus: "no-answer" });
+  let was = await spent(), tried = placed.length;
+  ok("call back: can call again once it's over", (await go("POST", path)).status === 200 && placed.length === tried + 1);
+  await hook(placed.at(-1).form.StatusCallback, { CallStatus: "no-answer" });
   ok("call back: nobody answered, nothing counted", (await spent()) === was);
 
   twilio(400); let r = await go("POST", path);

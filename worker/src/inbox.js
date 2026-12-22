@@ -8,15 +8,16 @@ const FRESH = "(outcome = 'missed' AND ended_at IS NULL AND started_at > ?2)";
 const freshSince = () => Date.now() - 60e3;
 
 // Each conversation's newest call or text, and what is still open in it. ?1 is the business, ?2 is freshSince().
-// Whether it was missed goes by the newest call, so a text afterwards doesn't hide a missed one.
+// Whether it was missed goes by the newest call, so a text afterwards doesn't hide a missed one. Neither does
+// calling back without an answer. Calling back and talking does.
 const THREADS = `WITH i AS (
-    SELECT id, person_id, from_number, started_at, ended_at, outcome, assistant_seconds, owner_seconds, blocked, collect, NULL AS body, NULL AS media
+    SELECT id, person_id, from_number, started_at, ended_at, outcome, assistant_seconds, owner_seconds, blocked, collect, outgoing, NULL AS body, NULL AS media
     FROM calls WHERE business_id = ?1
-    UNION ALL SELECT id, person_id, from_number, at, at, 'text', NULL, NULL, blocked, NULL, body, media FROM texts WHERE business_id = ?1),
+    UNION ALL SELECT id, person_id, from_number, at, at, 'text', NULL, NULL, blocked, NULL, 0, body, media FROM texts WHERE business_id = ?1),
   c AS (
     SELECT *, coalesce('p' || person_id, id) AS key,
       row_number() OVER (PARTITION BY coalesce('p' || person_id, id) ORDER BY started_at DESC, id DESC) AS rn,
-      row_number() OVER (PARTITION BY coalesce('p' || person_id, id), outcome = 'text' ORDER BY started_at DESC, id DESC) AS kind_rn
+      row_number() OVER (PARTITION BY coalesce('p' || person_id, id), outcome = 'text' OR (outgoing AND outcome <> 'owner') ORDER BY started_at DESC, id DESC) AS kind_rn
     FROM i),
   waiting AS (
     SELECT c.key, count(*) AS open, max(m.urgent) AS urgent FROM (
@@ -24,7 +25,7 @@ const THREADS = `WITH i AS (
       UNION ALL SELECT id, 0 FROM texts WHERE business_id = ?1 AND done_at IS NULL) m JOIN c ON c.id = m.call_id
     GROUP BY c.key),
   missed AS (
-    SELECT key, 1 AS missed FROM c WHERE kind_rn = 1 AND outcome IN ('missed', 'voicemail') AND NOT blocked AND NOT ${FRESH}),
+    SELECT key, 1 AS missed FROM c WHERE kind_rn = 1 AND outcome IN ('missed', 'voicemail') AND NOT blocked AND NOT outgoing AND NOT ${FRESH}),
   t AS (
     SELECT c.*, coalesce(open, 0) AS open, coalesce(urgent, 0) AS urgent, ${FRESH} AS fresh, coalesce(missed, 0) AS missed
     FROM c LEFT JOIN waiting USING (key) LEFT JOIN missed USING (key) WHERE rn = 1)`;
@@ -42,7 +43,7 @@ export async function inbox(env, filter, topic) {
   const bind = (sql) => env.DB.prepare(sql).bind(BUSINESS, freshSince(), about);
   const [list, counts, topics] = await env.DB.batch([
     bind(`${THREADS}
-      SELECT key, from_number, started_at, outcome, assistant_seconds, owner_seconds, blocked, collect, open, urgent, fresh,
+      SELECT key, from_number, started_at, outcome, assistant_seconds, owner_seconds, blocked, collect, outgoing, open, urgent, fresh,
         coalesce((SELECT name FROM people WHERE id = t.person_id), ${said("name", "m.name IS NOT NULL")}) AS name,
         CASE WHEN outcome = 'text' THEN coalesce(nullif(body, ''), 'Sent an attachment')
           ELSE coalesce(${said("reason", "k.id = t.id AND m.reason IS NOT NULL")}, ${said("reason", "m.done_at IS NULL AND m.reason IS NOT NULL")}) END AS reason,
@@ -58,7 +59,7 @@ export async function inbox(env, filter, topic) {
     topics: topics.results.map((t) => ({ ...t, retired: !!t.retired })),
     counts: counts.results[0],
     conversations: list.results.map((r) => ({
-      id: r.key, number: r.from_number, name: r.name, at: r.started_at, outcome: r.outcome, fresh: !!r.fresh, blocked: !!r.blocked, collect: r.collect, open: r.open, urgent: !!r.urgent,
+      id: r.key, number: r.from_number, name: r.name, at: r.started_at, outcome: r.outcome, fresh: !!r.fresh, blocked: !!r.blocked, collect: r.collect, outgoing: !!r.outgoing, open: r.open, urgent: !!r.urgent,
       assistantSeconds: r.assistant_seconds, ownerSeconds: r.owner_seconds, tookMessage: !!r.took_message, voicemailSeconds: r.voicemail_seconds, reason: r.reason,
     })),
   };
@@ -69,7 +70,7 @@ export const SEND_TEXT = /^\/api\/conversations\/(p\d{1,15})\/text$/;
 export const CALL_BACK = /^\/api\/conversations\/(p\d{1,15}|CA[0-9a-f]{32})\/call$/;
 
 // One call as the page shows it, for every call in "ids" (an SQL query using ?1, ?2 and maybe more).
-const CALLS = (ids) => `SELECT id, person_id, from_number, started_at, outcome, assistant_seconds, owner_seconds, blocked, rule, verified, collect, note,
+const CALLS = (ids) => `SELECT id, person_id, from_number, started_at, outcome, assistant_seconds, owner_seconds, blocked, rule, verified, collect, outgoing, note,
   (outcome = 'missed' AND ended_at IS NULL AND started_at > ?3) AS fresh,
   EXISTS (SELECT 1 FROM transcript_lines l WHERE l.call_id = calls.id) AS transcript,
   (SELECT due_at FROM reminders r WHERE r.call_id = calls.id AND r.done_at IS NULL) AS remind_at,
@@ -79,7 +80,7 @@ const CALLS = (ids) => `SELECT id, person_id, from_number, started_at, outcome, 
 const MESSAGES = (ids) => `SELECT id, call_id, kind, name, callback, company, reason, best_time, urgent, seconds, done_at, answers FROM messages
   WHERE business_id = ?1 AND call_id IN (${ids}) ORDER BY created_at, id`;
 const shown = (c, messages) => ({
-  id: c.id, at: c.started_at, outcome: c.outcome, fresh: !!c.fresh, blocked: !!c.blocked, collect: c.collect, assistantSeconds: c.assistant_seconds, ownerSeconds: c.owner_seconds,
+  id: c.id, at: c.started_at, outcome: c.outcome, fresh: !!c.fresh, blocked: !!c.blocked, collect: c.collect, outgoing: !!c.outgoing, assistantSeconds: c.assistant_seconds, ownerSeconds: c.owner_seconds,
   transcript: !!c.transcript, remindAt: c.remind_at, rule: c.rule, verified: !!c.verified, note: c.note, topics: JSON.parse(c.topics),
   messages: messages.filter((m) => m.call_id === c.id).map((m) => ({
     id: m.id, kind: m.kind, name: m.name, callback: m.callback, company: m.company, reason: m.reason, bestTime: m.best_time,

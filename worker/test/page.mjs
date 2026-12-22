@@ -54,6 +54,11 @@ on = heardLive(on, []);
 ok("page: a call that ended stays, marked over", on.length === 1 && on[0].ended > 0);
 hidden.add("a");
 ok("page: unless it was hidden", heardLive(on, []).length === 0);
+// What a call back is called. Never "You talked", because their voicemail may have picked up.
+const label = new Function(`${page.match(/const long = .*/)[0]}; ${page.slice(page.indexOf("function label("), page.indexOf("function row("))}; return label;`)();
+const named = (c) => label({ outgoing: true, ...c }).join("|");
+ok("page: a call back that was answered", named({ outcome: "owner", ownerSeconds: 240 }) === "You called, 4 min|black");
+ok("page: one that wasn't, and one we can't tell", named({ outcome: "missed", ownerSeconds: 0 }) === "You called, no answer|" && named({ outcome: "missed", ownerSeconds: null }) === "You called|");
 // After your call: a note he has started isn't taken off the screen.
 const after = new Function(`${page.slice(page.indexOf("function heardEnded("), page.indexOf("function closeEnded("))}; return heardEnded;`)();
 ok("page: a finished call goes when the server drops it", after([{ id: "a" }], [], {}).length === 0);
