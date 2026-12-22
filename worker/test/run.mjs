@@ -1,5 +1,5 @@
 // Plays pretend Twilio, Gemini and Resend against the real program. No accounts or money needed.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:http";
 import { createHmac, randomBytes } from "node:crypto";
 import { WebSocketServer, WebSocket } from "ws";
@@ -40,13 +40,19 @@ mock.on("upgrade", (q, s, h) => script === "down" ? s.end("HTTP/1.1 503 no\r\n\r
 await new Promise((r) => mock.listen(9133, r));
 const V = { TWILIO_AUTH_TOKEN: TOKEN, GEMINI_API_KEY: "k", OWNER_CELL: "+16205550123", OWNER_EMAIL: "me@example.com", RESEND_API_KEY: "r", RESEND_URL: "http://127.0.0.1:9133/emails", GEMINI_URL: "http://127.0.0.1:9133/live", MAX_CALLS_PER_DAY: "19", RING_ME_SECONDS: "18" };
 let log = "";
-async function serve(port, vars) {
-  const srv = spawn("npx", ["wrangler", "dev", "--port", port, "--ip", "127.0.0.1", "--inspector-port", port + 1000, "--persist-to", `/tmp/fd-${port}-${Date.now()}`, ...Object.entries(vars).flatMap(([k, v]) => ["--var", `${k}:${v}`])], { env: { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" }, detached: true });
+const quiet = { env: { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" }, encoding: "utf8" };
+const d1 = (dir, ...a) => spawnSync("npx", ["wrangler", "d1", ...a, "--local", "--persist-to", dir], quiet).stdout;
+const migrate = (dir) => d1(dir, "migrations", "apply", "DB");
+const rows = (dir, sql) => { const o = d1(dir, "execute", "DB", "--json", "--command", sql); try { return JSON.parse(o.slice(o.indexOf("[\n")))[0].results; } catch { throw new Error("query: " + o); } };
+async function serve(port, vars, dir) {
+  const srv = spawn("npx", ["wrangler", "dev", "--port", port, "--ip", "127.0.0.1", "--inspector-port", port + 1000, "--persist-to", dir, ...Object.entries(vars).flatMap(([k, v]) => ["--var", `${k}:${v}`])], { ...quiet, detached: true });
   srv.stdout.on("data", (d) => (log += d)); srv.stderr.on("data", (d) => (log += d));
   for (let i = 0; i < 80; i++) { try { await fetch(`http://127.0.0.1:${port}`); break; } catch { await wait(500); } }
   return srv;
 }
-const srv = await serve(PORT, V);
+const DIR = `/tmp/fd-${PORT}-${Date.now()}`, DIR2 = DIR + "-late";
+migrate(DIR);
+const srv = await serve(PORT, V, DIR), sids = {};
 const post = async (path, p, sign = true, base = BASE) => {
   const sig = createHmac("sha1", TOKEN).update(base + path + Object.keys(p).sort().map((k) => k + p[k]).join("")).digest("base64");
   const r = await fetch(base + path, { method: "POST", body: new URLSearchParams(p), headers: { "x-twilio-signature": sign ? sig : "bad" } });
@@ -73,14 +79,15 @@ async function call(kind, { hangup, key, keyOnMark } = {}) {
 try {
   ok("unsigned request refused", (await post("/voice", mk(), false)).status === 403);
   ok("made-up audio link refused", await new Promise((r) => { const w = new WebSocket(`ws://127.0.0.1:${PORT}/media/CA${"a".repeat(32)}/${"b".repeat(40)}`); w.on("open", () => r(false)); w.on("error", () => r(true)); }));
-  let q = mk(), v = await post("/voice", q);
+  let q = mk(), v = await post("/voice", q); sids.ring = q.CallSid;
   ok("rings your cell first, about 18 seconds", /<Dial timeout="13" callerId="\+16205550999" action="\/ai"><Number url="\/screen\?c=CA/.test(v.text), v.text);
   v = await post(`/screen?c=${q.CallSid}`, mk()); ok("asks you to press 1 or 2", /Press 1 to take it, or 2/.test(v.text), v.text);
-  await post(`/screened?c=${q.CallSid}`, { ...mk(), Digits: "1" }); v = await post("/ai", { ...q, DialCallStatus: "completed" });
+  await post(`/screened?c=${q.CallSid}`, { ...mk(), Digits: "1" }); v = await post("/ai", { ...q, DialCallStatus: "completed", DialCallDuration: "42" });
+  sids.owner = q.CallSid;
   ok("press 1: you talk, assistant stays out", /<Hangup/.test(v.text) && !/Stream/.test(v.text), v.text);
   q = mk(); await post(`/screened?c=${q.CallSid}`, { ...mk(), Digits: "2" }); v = await post("/ai", { ...q, DialCallStatus: "completed" });
   ok("press 2: assistant takes it", /<Stream/.test(v.text), v.text);
-  let c = await call("urgent");
+  let c = await call("urgent"); sids.message = c.p.CallSid;
   ok("greets first", /exactly: "Hi, thanks for calling/.test(seen.first), seen.first);
   ok("setup names model and tools", seen.setup.model === "models/gemini-live-1" && seen.setup.tools[0].functionDeclarations.length === 3);
   ok("caller audio sent at 16 kHz", seen.mime === "audio/pcm;rate=16000" && seen.audio >= 5);
@@ -91,7 +98,7 @@ try {
   ok("small audio chunks and a set pause", seen.setup.realtimeInputConfig.automaticActivityDetection.silenceDurationMs === 500 && Buffer.from(seen.msgs.find((m) => m.realtimeInput?.audio).realtimeInput.audio.data, "base64").length === 1280);
   c = await call("warm"); ok("greeting is waiting when the line opens", c.got.first < 120 && Math.abs(c.got.bytes - 16000) < 40, `${c.got.first}ms ${c.got.bytes}`);
   c = await call("slow"); const g = emails.at(-1).text.match(/Reply delay: ([\d.]+)s typical/); ok("measures reply delay", g && +g[1] >= 0.6 && +g[1] <= 1.3, emails.at(-1).text);
-  c = await call("transfer"); ok("asks for a person: rings your cell", /Connecting you now.*<Dial[^>]*><Number[^>]*>\+16205550123/.test(c.after), c.after);
+  c = await call("transfer"); sids.transfer = c.p.CallSid; ok("asks for a person: rings your cell", /Connecting you now.*<Dial[^>]*><Number[^>]*>\+16205550123/.test(c.after), c.after);
   c = await call("ok", { keyOnMark: "0" }); ok("presses 0 during the goodbye: rings your cell", /Connecting you now.*<Dial/.test(c.after), c.after);
   c = await call("lag", { key: "0", hangup: 3000 }); ok("presses 0: rings your cell at once", /Connecting you now.*<Dial[^>]*><Number[^>]*>\+16205550123/.test(c.after) && c.got.ms < 2500, c.got.ms + c.after);
   ok("presses 0: the email says why", /asked for you, so it rang your cell/.test(emails.at(-1).text), emails.at(-1).text);
@@ -107,13 +114,41 @@ try {
   c = await call("late", { hangup: 300 }); await wait(2000); ok("late voice connection is closed, not started", seen.ws?.readyState > 1 && !seen.setup, `${seen.ws?.readyState} ${!!seen.setup}`);
   ok("forwarding loop goes to voicemail", /<Record/.test((await post("/voice", { ...mk(), From: "+16205550999" })).text));
   ok("no answer on your cell: voicemail", /<Record/.test((await post("/dialed", { ...mk(), DialCallStatus: "no-answer" })).text));
-  await post("/recorded", { ...mk(), RecordingUrl: "https://api.twilio.com/x" }); ok("voicemail emailed", /Voicemail from/.test(emails.at(-1).subject));
+  q = mk(); await post("/voice", q); sids.missed = q.CallSid; await post("/voice", q); // Twilio may ask twice
+  await post("/dialed", { ...mk(), CallSid: sids.transfer, DialCallStatus: "no-answer" });
+  q = { ...mk(), From: "+266696687" }; sids.voicemail = q.CallSid; await post("/dialed", { ...q, DialCallStatus: "no-answer" });
+  await post("/recorded", { ...q, RecordingUrl: "https://api.twilio.com/x", RecordingDuration: "7" }); ok("voicemail emailed", /Voicemail from/.test(emails.at(-1).subject));
   let last; for (let i = 0; i < 5; i++) last = await post("/ai", mk());
   ok("daily limit rings your cell instead", /<Dial/.test(last.text) && !/<Stream/.test(last.text), last.text);
-  const { RESEND_API_KEY, ...noEmail } = V, bare = await serve(PORT + 1, noEmail);
+  const { RESEND_API_KEY, ...noEmail } = V, bare = await serve(PORT + 1, { ...noEmail, SAVE_RETRY_MS: "3000" }, DIR2);
   log = ""; await post("/recorded", { ...mk(), RecordingUrl: "x" }, true, `http://127.0.0.1:${PORT + 1}`); await wait(500);
   ok("email not set up: caller's number stays out of the logs", /email not set up/.test(log) && !log.includes("6205550111"), log.slice(-600));
+  // This copy has no tables yet, as if the database were down.
+  q = mk(); const t0 = Date.now(); v = await post("/voice", q, true, `http://127.0.0.1:${PORT + 1}`);
+  ok("database down: the call still rings, at once", /<Dial/.test(v.text) && Date.now() - t0 < 1500, `${Date.now() - t0}ms ${v.text}`);
+  migrate(DIR2); let late = [];
+  for (let i = 0; i < 10 && !late.length; i++) { await wait(1500); late = rows(DIR2, `SELECT outcome FROM calls WHERE id = '${q.CallSid}'`); }
+  ok("database back: the call is saved then", late[0]?.outcome === "missed", JSON.stringify(late));
   try { process.kill(-bare.pid); } catch {}
+
+  const all = Object.fromEntries(rows(DIR, "SELECT * FROM calls").map((x) => [x.id, x])), got = (k) => all[sids[k]] || {}, is = (n, c, x) => ok(n, c, JSON.stringify(x));
+  is("saved: nobody took it, so it's missed, once", got("missed").outcome === "missed" && got("missed").person_id && got("missed").started_at > 1e12, got("missed"));
+  is("saved: you took it, with the time", got("owner").outcome === "owner" && got("owner").owner_seconds === 42 && got("owner").ended_at, got("owner"));
+  is("saved: the assistant took it", got("message").outcome === "assistant" && got("message").assistant_ended === "done" && got("message").ended_at, got("message"));
+  is("saved: asked for you and nobody answered, so it's missed", got("transfer").outcome === "missed" && got("transfer").assistant_ended === "transfer", got("transfer"));
+  is("saved: voicemail, and a withheld number has no person", got("voicemail").outcome === "voicemail" && got("voicemail").person_id === null, got("voicemail"));
+  let t = rows(DIR, `SELECT * FROM messages WHERE call_id IN ('${sids.message}', '${sids.voicemail}') ORDER BY kind`);
+  is("saved: one message and one voicemail", t.length === 2 && t[0].name === "Joe Blow" && t[0].callback === "620-555-0100" && t[0].urgent === 1 && t[1].recording_url === "https://api.twilio.com/x" && t[1].seconds === 7, t);
+  t = rows(DIR, `SELECT who, text FROM transcript_lines WHERE call_id = '${sids.message}' ORDER BY n`);
+  is("saved: the transcript in order", t.length === 3 && t[0].who === "Assistant" && t[1].text === "My name is Joe <b>" && t[2].text === "Bye.", t);
+  t = rows(DIR, "SELECT count(*) AS n, count(DISTINCT number) AS d FROM people");
+  is("saved: one person per number", t[0].n === 1 && t[0].d === 1, t);
+  t = rows(DIR, `SELECT kind, amount FROM usage WHERE call_id IN ('${sids.owner}', '${sids.message}', '${sids.voicemail}') ORDER BY kind`);
+  is("saved: usage for each kind", t.length === 3 && t[1].amount === 42 && t[2].amount === 7, t);
+  rows(DIR, `UPDATE transcript_lines SET at = at - 366 * 86400000 WHERE call_id = '${sids.message}'`);
+  await fetch(BASE + "/cdn-cgi/handler/scheduled"); await wait(500);
+  t = rows(DIR, `SELECT (SELECT count(*) FROM transcript_lines WHERE call_id = '${sids.message}') AS old, (SELECT count(*) FROM transcript_lines) AS kept, (SELECT count(*) FROM messages WHERE call_id = '${sids.message}') AS message`);
+  is("transcripts older than a year are deleted, messages stay", t[0].old === 0 && t[0].kept > 0 && t[0].message === 1, t);
 } catch (e) { fails++; console.log("FAIL crashed", e, log.slice(-2500)); }
 try { process.kill(-srv.pid); } catch {}
 console.log(fails ? `\n${fails} failed\n${log.slice(-1500)}` : "\nAll passed"); process.exit(fails ? 1 : 0);
