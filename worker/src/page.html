@@ -106,7 +106,7 @@ article .tags { margin-top: 12px }
 @media (max-width: 480px) { .set.long { flex-direction: column; align-items: stretch; gap: 10px } .set.long select { max-width: none } #line .set.long button { justify-content: center } }
 @media (min-width: 761px) { #calls .line { display: grid; grid-template-columns: 88px 1fr; gap: 12px; align-items: baseline } }
 #error { color: var(--missed); font-weight: 600; margin: 20px 0 0 }
-main.wide #error, #line:not([hidden]) ~ #error { position: fixed; width: max-content; max-width: calc(100vw - 32px); box-sizing: border-box; bottom: 16px; left: 50%; transform: translateX(-50%); margin: 0; padding: 10px 16px; border: 1px solid var(--line); border-radius: 12px; background: #fff }
+main.wide #error, #line:not([hidden]) ~ #error, #answers:not([hidden]) ~ #error { position: fixed; width: max-content; max-width: calc(100vw - 32px); box-sizing: border-box; bottom: 16px; left: 50%; transform: translateX(-50%); margin: 0; padding: 10px 16px; border: 1px solid var(--line); border-radius: 12px; background: #fff }
 main.search { max-width: 680px; padding-top: 28px }
 .texted { white-space: pre-wrap; overflow-wrap: anywhere }
 #line h1 { font-size: 24px; margin: 0 }
@@ -135,8 +135,17 @@ select { flex: none; max-width: 55%; min-height: 44px; padding: 0 12px; border: 
 #confirm { margin-top: 12px; padding: 16px; border: 1px solid var(--missed); border-radius: 14px }
 #confirm b { display: block; font-size: 18px } #confirm strong { display: block; margin-top: 6px; color: var(--missed) }
 #line #confirmText { font-size: 14px } #confirmYes { background: var(--missed); border-color: var(--missed) }
-#block { display: flex; gap: 10px; margin-top: 12px }
-#block input { flex: 1; min-width: 0; height: 48px; margin: 0; font-size: 16px; letter-spacing: 0 }
+:is(#block, #favorite) { display: flex; gap: 10px; margin-top: 12px }
+#answers h1 { font-size: 24px } #answers h2 { margin-top: 32px } #answers p { font-size: 15px }
+#answers input:is([type=checkbox], [type=radio]) { width: 22px; height: 22px; margin: 0; flex: none; accent-color: var(--ink) }
+#answers input[type=time] { width: auto; height: 44px; margin: 0; padding: 0 10px; font-size: 16px; letter-spacing: 0 }
+#answers fieldset { border: 0; margin: 16px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px }
+#modes label { display: flex; gap: 14px; margin: 0; padding: 14px 16px; border: 2px solid var(--line); border-radius: 14px; cursor: pointer }
+#modes label:has(:checked) { border-color: var(--ink); background: var(--panel) } #modes span { display: block; font-weight: 400; color: var(--muted) }
+#days { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 12px 0 } #days label { display: flex; align-items: center; gap: 6px; min-height: 44px; margin: 0 }
+#hours .row { align-items: center } #hours button { margin-left: auto }
+#line .set a, #answers button { min-height: 44px } #answers > a { display: inline-flex; align-items: center; min-height: 44px; color: inherit; font-weight: 600 }
+:is(#block, #favorite) input { flex: 1; min-width: 0; height: 48px; margin: 0; font-size: 16px; letter-spacing: 0 }
 #line .set button, #line .set a { flex: none; display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; font-size: 15px }
 #line .set a { color: inherit; font-weight: 600; text-underline-offset: 3px }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
@@ -224,6 +233,7 @@ textarea { display: block; width: 100%; box-sizing: border-box; margin-bottom: 1
     <div><b id="powerTitle" aria-live="polite"></b><p id="powerNote"></p></div>
     <button type="button" id="powerButton"></button>
   </div>
+  <div class="set"><b>Who answers<span id="answersNow"></span></b><a href="#answers">Change</a></div>
   <div id="money">
     <div class="top"><span class="label">This month, estimated</span><span id="limit" class="label"></span></div>
     <div class="top"><span id="total" class="total"></span><span id="state" aria-live="polite"></span></div>
@@ -252,6 +262,26 @@ textarea { display: block; width: 100%; box-sizing: border-box; margin-bottom: 1
   </div>
   <div class="set long"><b>Download my data<span>Calls, messages, transcripts and settings in one file. It holds callers' private details.</span></b><button type="button" class="plain" id="download">Download</button></div>
   <div class="set"><b>Signed-in devices<span>See them, or sign out.</span></b><a href="#devices">Open</a></div>
+</section>
+<section id="answers" hidden>
+  <a href="#line">Back to business line</a>
+  <h1>Who answers</h1>
+  <p id="answersOff" class="red">Your line is off, so nothing here applies until you turn it on.</p>
+  <fieldset id="modes"><legend class="unseen">When someone calls</legend>
+    <label><input type="radio" name="answer" value="ring"><div>Ring me first<span>If you don't pick up, the assistant does.</span></div></label>
+    <label><input type="radio" name="answer" value="assistant"><div>Assistant answers<span>Your phone stays quiet. You get the notes.</span></div></label>
+    <label><input type="radio" name="answer" value="only"><div>Only ring me<span>If you miss it, they can leave a voicemail.</span></div></label>
+  </fieldset>
+  <div class="set"><label for="ringSeconds">Ring me for<span>Your phone may ring a few seconds longer.</span></label><select id="ringSeconds"></select></div>
+  <div class="set"><label for="workOn">When I'm at work<span>The assistant answers right away. Central time.</span></label><input type="checkbox" role="switch" id="workOn"></div>
+  <form id="hours">
+    <div id="days"></div>
+    <div class="row"><input type="time" id="workFrom" aria-label="Work starts" required><span>to</span><input type="time" id="workTo" aria-label="Work ends" required><button class="plain">Save hours</button></div>
+  </form>
+  <div class="set"><label for="favoritesRing">Always ring for favorites<span>Even at work, or when the assistant answers. A caller can fake a number.</span></label><input type="checkbox" role="switch" id="favoritesRing"></div>
+  <form id="favorite"><label class="unseen" for="favoriteNumber">Favorite's number</label><input id="favoriteNumber" type="tel" autocomplete="off" maxlength="24" placeholder="Phone number"><button>Add</button></form>
+  <div id="favorites"></div>
+  <p>A caller rule that says who answers wins over this page.</p>
 </section>
 <section id="devices" hidden>
   <a id="toLine" href="#line">Back to business line</a>
@@ -387,11 +417,11 @@ textarea { display: block; width: 100%; box-sizing: border-box; margin-bottom: 1
 const $ = (id) => document.getElementById(id);
 const error = (text) => { $("error").textContent = text || ""; $("error").hidden = !text; };
 const show = (id) => {
-  for (const s of ["start", "enter", "line", "devices", "search", "assistant", "inbox"]) $(s).hidden = s !== id;
-  const signedIn = id === "line" || id === "devices" || id === "search" || id === "assistant" || id === "inbox";
+  for (const s of ["start", "enter", "line", "answers", "devices", "search", "assistant", "inbox"]) $(s).hidden = s !== id;
+  const signedIn = id === "line" || id === "answers" || id === "devices" || id === "search" || id === "assistant" || id === "inbox";
   $("nav").hidden = !signedIn;
-  document.querySelector("main").className = id === "inbox" ? "wide" : id === "search" || id === "line" || id === "assistant" ? "search" : "";
-  for (const [link, on] of [["toInbox", id === "inbox"], ["toSearch", id === "search"], ["toAssistant", id === "assistant"], ["toDevices", id === "line" || id === "devices"]]) on ? $(link).setAttribute("aria-current", "page") : $(link).removeAttribute("aria-current");
+  document.querySelector("main").className = id === "inbox" ? "wide" : id === "search" || id === "line" || id === "answers" || id === "assistant" ? "search" : "";
+  for (const [link, on] of [["toInbox", id === "inbox"], ["toSearch", id === "search"], ["toAssistant", id === "assistant"], ["toDevices", id === "line" || id === "answers" || id === "devices"]]) on ? $(link).setAttribute("aria-current", "page") : $(link).removeAttribute("aria-current");
   if (!signedIn) forget(); // nothing about callers stays on a signed-out page
   else watchLive();
   if (id === "enter") $("code").focus();
@@ -409,7 +439,7 @@ async function ask(method, path, body, patience = 20e3) {
 const heard = {}; // when each section last got what it shows from the server
 // A read failed: whatever is still on screen says how old it is.
 function lost(r) {
-  const t = heard[["inbox", "line"].find((s) => !$(s).hidden)];
+  const t = heard[["inbox", "line", "answers"].find((s) => $(s)?.hidden === false)];
   error(t ? `${r.error} Last updated ${day(t) === "Today" ? "" : `${day(t)}, `}${clock(t)}.` : r.error);
 }
 // One tap, one request: buttons are off until the server answers.
@@ -433,7 +463,8 @@ const openId = () => route()[1];
 function forget() {
   onAir = []; hiddenCalls.clear(); drawLive();
   offFlag(false);
-  delete heard.inbox; delete heard.line;
+  delete heard.inbox; delete heard.line; delete heard.answers;
+  $("favorites").replaceChildren(); $("favorites").dataset.list = ""; $("favoriteNumber").value = ""; $("answersNow").textContent = "";
   asked++; drawn = ""; about = ""; $("about").hidden = true;
   ruleFor = null; $("tryNumber").value = ""; $("testNumber").value = ""; $("testWords").value = "";
   stopTalk(); $("talked").replaceChildren(); $("talkState").textContent = "";
@@ -624,7 +655,7 @@ async function load() {
   const mine = ++asked, [, id, sid] = route(), devices = location.hash === "#devices";
   if (location.hash === "#search") return showSearch(mine);
   if (location.hash === "#assistant") return showAssistant(mine);
-  if (location.hash === "#line") return showLine(await ask("GET", "/api/line"), mine);
+  if (location.hash === "#line" || location.hash === "#answers") return showLine(await ask("GET", "/api/line"), mine);
   const [list, one] = await Promise.all([
     ask("GET", devices ? "/api/devices" : `/api/inbox?filter=${filter}&topic=${about}`),
     !devices && id ? ask("GET", sid ? `/api/calls/${sid}` : `/api/conversations/${id}`) : null,
@@ -1260,6 +1291,7 @@ const NAMES = {
   monthlyLimit: (v) => `$${v}`, callsPerDay: (v) => `${v} calls`, minutes: (v) => `${v} minutes`,
   transcriptDays: (v) => ({ 30: "30 days", 90: "3 months", 182: "6 months", 365: "1 year", 730: "2 years" }[v] || `${v} days`),
   hidden: (v) => ({ answer: "Answer as usual", voicemail: "Straight to voicemail" }[v]),
+  ringSeconds: (v) => `${v} seconds`,
 };
 // Live words. The server is asked every 2 seconds during a call and every 6 otherwise, only while the
 // page is in view. Each ask stands alone, so a dropped one costs nothing but a moment.
@@ -1331,8 +1363,9 @@ function showLine(r, mine) {
   if (r.status === 401) return show(waiting.get() ? "enter" : "start");
   if (!r.ok) return lost(r);
   error();
-  heard.line = Date.now();
+  heard.line = heard.answers = Date.now();
   const { settings: s, costs: c } = r;
+  showAnswers((confirmed = s));
   $("lineNumber").textContent = r.number ? `${phone(r.number)}. ` : "";
   $("limit").textContent = `$${s.monthlyLimit} limit`;
   $("total").textContent = money(c.total);
@@ -1364,12 +1397,34 @@ function showLine(r, mine) {
     $("blocked").replaceChildren(...r.blocked.map((b) => make("div", { className: "set" }, make("b", {}, phone(b.number), make("span", { textContent: `Blocked ${day(b.at).replace(/^[TY]/, (c) => c.toLowerCase())}` })),
       make("button", { type: "button", className: "plain", textContent: "Unblock", ariaLabel: `Unblock ${phone(b.number)}`, onclick: () => busy(async () => changed(await ask("DELETE", "/api/line/blocked", { number: b.number }))) }))));
   }
-  show("line");
+  show(location.hash === "#answers" ? "answers" : "line");
+}
+let confirmed = null; // the settings as the server last gave them
+// Who answers (route.js). Half-typed hours are left alone until the server's own change.
+function showAnswers(s) {
+  $("answersNow").textContent = { ring: "Your cell rings first", assistant: "The assistant answers", only: "Only your cell rings" }[s.answer] + (s.work.on ? ", except at work" : "");
+  $("answersOff").hidden = !s.off;
+  for (const radio of document.querySelectorAll("[name=answer]")) radio.checked = radio.value === s.answer;
+  $("favoritesRing").checked = s.favoritesRing;
+  $("workOn").checked = s.work.on;
+  const hours = JSON.stringify(s.work);
+  if ($("hours").dataset.saved !== hours) {
+    $("hours").dataset.saved = hours;
+    for (const day of $("days").querySelectorAll("input")) day.checked = s.work.days.includes(+day.value);
+    $("workFrom").value = s.work.from;
+    $("workTo").value = s.work.to;
+  }
+  const list = JSON.stringify(s.favorites);
+  if ($("favorites").dataset.list === list && $("favorites").children.length) return;
+  $("favorites").dataset.list = list;
+  $("favorites").replaceChildren(...s.favorites.map((n) => make("div", { className: "set" }, make("b", { textContent: phone(n) }),
+    make("button", { type: "button", className: "plain", textContent: "Remove", ariaLabel: `Remove ${phone(n)}`, onclick: () => busy(async () => changed(await ask("DELETE", "/api/line/favorites", { number: n }))) }))));
 }
 // Shows what the server now has, whether it took the change or not.
 async function changed(r) {
   asked++;
   if (r.ok) return showLine(r);
+  if (confirmed) showAnswers(confirmed); // a switch goes back until the server says it changed
   await load();
   if (r.status !== 401) error(r.error);
 }
@@ -1453,6 +1508,24 @@ $("enter").onsubmit = (e) => {
   });
 };
 for (const name of Object.keys(NAMES)) $(name).onchange = () => save(name, name === "hidden" ? $(name).value : +$(name).value);
+$("days").replaceChildren(...["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d, i) => make("label", {}, make("input", { type: "checkbox", value: i }), d)));
+for (const radio of document.querySelectorAll("[name=answer]")) radio.onchange = () => save("answer", radio.value);
+$("favoritesRing").onchange = () => save("favoritesRing", $("favoritesRing").checked);
+// The switch changes only on and off. The days and times change with "Save hours".
+$("workOn").onchange = () => save("work", { ...JSON.parse($("hours").dataset.saved), on: $("workOn").checked });
+$("hours").onsubmit = (e) => {
+  e.preventDefault();
+  const days = [...$("days").querySelectorAll("input:checked")].map((d) => +d.value);
+  save("work", { on: $("workOn").checked, days, from: $("workFrom").value, to: $("workTo").value });
+};
+$("favorite").onsubmit = (e) => {
+  e.preventDefault();
+  busy(async () => {
+    const r = await ask("PUT", "/api/line/favorites", { number: $("favoriteNumber").value });
+    if (r.ok) $("favoriteNumber").value = "";
+    await changed(r);
+  });
+};
 $("confirmYes").onclick = () => save(asking.name, asking.value, asking.deletes);
 $("confirmNo").onclick = () => { closeConfirm(); load(); };
 $("download").onclick = download;

@@ -13,6 +13,7 @@ import { says, isCollect, LISTEN_MS, QUIET_MS } from "./collect.js";
 import { dialVoice, voiceSetup } from "./voice.js";
 import { talk } from "./talk.js";
 import { decide } from "./referee.js";
+import { usual } from "./route.js";
 import { incoming, saveText } from "./texts.js";
 import { textStatus } from "./send.js";
 
@@ -156,10 +157,13 @@ export default {
       if (caller.off) return twiml(voicemail());
       if (plan?.version) save({ version: plan.version, rule: plan.rule, ...(plan.topic && { ruleTopic: plan.topic }) });
       if (plan?.answer === "voicemail") return twiml(ruleVoicemail());
+      // A caller rule's choice wins over Matthew's usual one (route.js). If his can't be read, the upload's applies.
+      const how = plan?.answer ?? caller.route ?? usual(env).answer, secs = caller.ringSeconds ?? usual(env).ringSeconds;
+      // "Only ring me": no assistant, so its limits don't matter. Voicemail if he doesn't take it.
+      if (how === "only") return twiml(env.OWNER_CELL ? await ring(env, to, sid, "/voice", "/dialed", secs) : voicemail());
       // At a limit there is no assistant to follow, so ring Matthew once, then voicemail.
       if (caller.why) return twiml(await ringCell("One moment while I connect you."));
-      const secs = plan?.answer === "assistant" ? 0 : +env.RING_ME_SECONDS || (plan?.answer === "ring" ? 18 : 0);
-      if (secs && env.OWNER_CELL) return twiml(await ring(env, to, sid, "/voice", "/ai", secs));
+      if (how === "ring" && env.OWNER_CELL) return twiml(await ring(env, to, sid, "/voice", "/ai", secs));
     }
     if (url.pathname === "/screen" || url.pathname === "/screened") {
       const parent = url.searchParams.get("c") || "";

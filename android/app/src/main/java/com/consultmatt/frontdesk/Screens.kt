@@ -95,6 +95,7 @@ internal val Small = style(14)
 fun App(api: Api, showing: Boolean, alerts: Alerts, opened: String?, taken: () -> Unit) {
     var signedIn by remember { mutableStateOf(api.signedIn) }
     var onLine by rememberSaveable { mutableStateOf(false) }
+    var onWho by rememberSaveable { mutableStateOf(false) } // "Who answers", inside Business line
     var filter by rememberSaveable { mutableStateOf("all") }
     var person by rememberSaveable { mutableStateOf<String?>(null) } // whose history is open
     var call by rememberSaveable { mutableStateOf<String?>(null) } // and which call of theirs
@@ -132,9 +133,13 @@ fun App(api: Api, showing: Boolean, alerts: Alerts, opened: String?, taken: () -
                 Box(Modifier.weight(1f)) {
                 when {
                     !signedIn -> SignIn(api) { signedIn = true }
+                    onLine && onWho -> {
+                        BackHandler { onWho = false }
+                        WhoScreen(api, showing, back = { onWho = false }, signedOut = signedOut)
+                    }
                     onLine -> {
                         BackHandler { onLine = false }
-                        LineScreen(api, showing, alerts, back = { onLine = false }, signedOut = signedOut)
+                        LineScreen(api, showing, alerts, back = { onLine = false }, signedOut = signedOut, openWho = { onWho = true })
                     }
                     person != null -> {
                         val back = { if (call != null && !fromSearch) call = null else { person = null; call = null; fromSearch = false } }
@@ -154,7 +159,7 @@ fun App(api: Api, showing: Boolean, alerts: Alerts, opened: String?, taken: () -
                                     call = hit.id.takeIf { it.startsWith("CA") }
                                     fromSearch = true
                                 })
-                            } else InboxScreen(api, showing, alerts, held, filter, pick = { filter = it }, openLine = { onLine = true }, open = { person = it }, signedOut = signedOut)
+                            } else InboxScreen(api, showing, alerts, held, filter, pick = { filter = it }, openLine = { onLine = true; onWho = false }, open = { person = it }, signedOut = signedOut)
                         }
                         Tabs(if (assisting) "Assistant" else if (searching) "Search" else "Inbox") { searching = it == "Search"; assisting = it == "Assistant" }
                     }
@@ -344,7 +349,7 @@ internal fun Tag(words: String, color: Color) =
     Text(words, Modifier.clip(RoundedCornerShape(6.dp)).background(color).padding(horizontal = 8.dp, vertical = 2.dp), style = style(13, FontWeight.SemiBold), color = Color.White)
 
 @Composable
-private fun LineScreen(api: Api, showing: Boolean, alerts: Alerts, back: () -> Unit, signedOut: () -> Unit) {
+private fun LineScreen(api: Api, showing: Boolean, alerts: Alerts, back: () -> Unit, signedOut: () -> Unit, openWho: () -> Unit) {
     var off by remember { mutableStateOf<Boolean?>(null) } // only what the server has said
     var error by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -384,11 +389,11 @@ private fun LineScreen(api: Api, showing: Boolean, alerts: Alerts, back: () -> U
             busy = false
             if (!api.signedIn) signedOut() else error = reply.error
         }
-    }, alerts = { AlertsCard(alerts, showing) })
+    }, alerts = { AlertsCard(alerts, showing) }, openWho = openWho)
 }
 
 @Composable
-fun LinePanel(off: Boolean?, busy: Boolean, error: String, back: () -> Unit, retry: () -> Unit, set: (Boolean) -> Unit, signOut: () -> Unit, alerts: @Composable () -> Unit = {}, updated: Long = 0) {
+fun LinePanel(off: Boolean?, busy: Boolean, error: String, back: () -> Unit, retry: () -> Unit, set: (Boolean) -> Unit, signOut: () -> Unit, alerts: @Composable () -> Unit = {}, updated: Long = 0, openWho: () -> Unit = {}) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         TextButton(back, Modifier.sizeIn(minHeight = 48.dp)) { Text("Back to inbox") }
         Text("Business line", style = Heading)
@@ -412,6 +417,7 @@ fun LinePanel(off: Boolean?, busy: Boolean, error: String, back: () -> Unit, ret
         // The switch above may be old news. Say from when.
         if (error.isNotEmpty()) Text(stale(error, if (off != null) updated else 0), style = Strong, color = Red)
         if ((off == null || error.isNotEmpty()) && !busy) Action("Try again", true, onClick = retry)
+        Action("Who answers", true, onClick = openWho)
         alerts()
         Text("Limits, blocked numbers and costs are on the website.", style = Small, color = Muted)
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Panel).padding(16.dp)) {

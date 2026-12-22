@@ -1,5 +1,6 @@
 // The Business line screen: limits, costs, blocked callers, transcripts kept and the download. Run by run.mjs.
 import { reportedCost, guessedCost, longestCall, phoneCost } from "../src/prices.js";
+import { route, HOURS } from "../src/route.js";
 
 export async function lineTests({ BASE, ok, emails, sql, post, mk, call, usage }) {
   const jar = {}, x = JSON.stringify, wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -90,6 +91,33 @@ export async function lineTests({ BASE, ok, emails, sql, post, mk, call, usage }
   ok("off: a call that was still ringing your cell gets voicemail, not the assistant", /<Record/.test(v.text) && !/<Dial|<Stream/.test(v.text), v.text);
   ok("off: a call already with the assistant can still reach you", /<Dial/.test((await post("/after", mk())).text));
   ok("on again: rings you as before", (await set("off", false)).settings?.off === false && /<Dial/.test((await post("/voice", { ...mk(), From: "+16205550112" })).text) && (await go("GET", "/api/inbox")).lineOff === false);
+
+  // Who answers. 2026-12-22 16:00 UTC is a Tuesday, 10 AM Central.
+  const tue = Date.UTC(2026, 11, 22, 16), pick = { answer: "only", work: { ...HOURS, on: true }, favoritesRing: true, favorites: ["+16205550114"] };
+  ok("who answers: the assistant during work hours, the usual choice outside them", route(pick, "+16205550112", tue) === "assistant" && route(pick, "+16205550112", tue + 12 * 3600e3) === "only" && route(pick, null, tue) === "assistant");
+  ok("who answers: a favorite always rings you, unless that's switched off", route(pick, "+16205550114", tue) === "only" && route({ ...pick, answer: "assistant" }, "+16205550114", tue) === "ring" && route({ ...pick, favoritesRing: false }, "+16205550114", tue) === "assistant");
+  const from = (n) => post("/voice", { ...mk(), From: n }), other = "+16205550112", fav = "+16205550114";
+  r = await go("GET", "/api/line");
+  ok("who answers: starts as before, you first for 18 seconds", r.settings.answer === "ring" && r.settings.ringSeconds === 18 && r.settings.work.on === false && r.settings.favorites.length === 0, x(r.settings));
+  await set("answer", "assistant");
+  ok("assistant answers: your cell stays quiet", /<Stream/.test((v = await from(other)).text) && !/<Dial/.test(v.text), v.text);
+  r = await go("PUT", "/api/line/favorites", { number: "(620) 555-0114" });
+  ok("a favorite rings you first anyway", r.settings?.favorites[0] === fav && /<Dial[^>]*action="\/ai"/.test((await from(fav)).text), x(r));
+  await set("answer", "only"); await set("ringSeconds", 24);
+  v = await from(other);
+  ok("only ring me: your cell for the time set, never the assistant", /<Dial timeout="19"[^>]*action="\/dialed"/.test(v.text) && !/<Stream/.test(v.text), v.text);
+  q = { ...mk(), From: other }; await post("/voice", q);
+  ok("only ring me: not picked up, so voicemail", /<Record/.test((await post("/dialed", { ...q, DialCallStatus: "no-answer" })).text));
+  const all = { on: true, days: [0, 1, 2, 3, 4, 5, 6], from: "00:00", to: "23:59" };
+  await set("answer", "ring"); r = await set("work", all);
+  // (The one minute a day outside those hours would ring instead.)
+  ok("at work: the assistant answers right away", r.settings?.work.on === true && /<Stream/.test((v = await from(other)).text) && !/<Dial/.test(v.text), v.text);
+  ok("at work: favorites still ring you", /<Dial/.test((await from(fav)).text));
+  ok("hours need a day and two different times", (await set("work", { ...all, days: [] })).status === 400 && (await set("work", { ...all, to: "00:00" })).status === 400 && (await set("answer", "nobody")).status === 400 && (await set("ringSeconds", 600)).status === 400);
+  ok("another website can't add a favorite", (await go("PUT", "/api/line/favorites", { number: other }, "https://evil.example")).status === 403);
+  r = await go("DELETE", "/api/line/favorites", { number: fav });
+  await set("work", { ...all, on: false }); await set("ringSeconds", 18);
+  ok("put back: rings you first, then the assistant", r.settings?.favorites.length === 0 && /<Dial[^>]*action="\/ai"/.test((await from(fav)).text));
 
   // Transcripts and the download.
   const old = Date.now() - 100 * 86400e3, id = "CA" + "9".repeat(32), theirs = "CA" + "8".repeat(32);

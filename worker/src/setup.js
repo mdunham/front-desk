@@ -3,6 +3,7 @@
 import { BUSINESS } from "./store.js";
 import { validRules, validGroups, matchRule, needsHistory, explain } from "./rules.js";
 import { line, typedNumber } from "./line.js";
+import { route, usual } from "./route.js";
 import { describeRule } from "./describe.js";
 import { findFact, changeFact } from "./fix.js";
 import { typedTest, typedQuestion } from "./typed.js";
@@ -72,7 +73,7 @@ async function settledFirst(env, number) {
   if (!now) return {};
   if (number && now.blocked.some((b) => b.number === number)) return { stops: true, note: "This number is blocked, so it goes to voicemail and no rule applies." };
   if (!number && now.settings.hidden === "voicemail") return { stops: true, note: "Withheld numbers go straight to voicemail on the Business line screen, so no rule applies." };
-  return now.settings.off ? { note: "Your line is off right now, so every call goes to voicemail." } : {};
+  return { settings: now.settings, ...(now.settings.off && { note: "Your line is off right now, so every call goes to voicemail." }) };
 }
 
 // "Try a number": which rule on the screen would take this call, and why. Nothing is saved.
@@ -104,7 +105,10 @@ async function planToTest(env, body) {
   if (first.stops) return { status: 200, out: { ...seen, rule: null, greeting: null } };
   if (plan.answer === "voicemail") return { status: 200, out: { ...seen, greeting: null, notes: [...notes, "This rule sends the caller straight to voicemail, so the assistant doesn't answer."] } };
   if (plan.accept) notes.push("On a real call it first listens to the recording and presses the key. The test skips that.");
-  if (plan.answer !== "assistant" && env.OWNER_CELL) notes.push("Your cell rings first. This is what happens if you don't take it.");
+  // A rule's choice, or else what "Who answers" says for this caller at this time.
+  const how = plan.answer ?? (first.settings ? route(first.settings, number, time) : usual(env).answer);
+  if (how === "ring" && env.OWNER_CELL) notes.push("Your cell rings first. This is what happens if you don't take it.");
+  if (how === "only") notes.push("Only your cell rings for this caller, so the assistant doesn't answer. This is what it would say.");
   return { status: 200, out: seen, plan };
 }
 

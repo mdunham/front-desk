@@ -90,7 +90,7 @@ Done when both ring together, he answers on either one, and the other stops with
 - 4.2 Call screens: ringing, connecting, on a call, and "After your call" with his note.
 - 4.3 Phone check, with a test ring.
 - 4.4 Browser ringing, after he clicks to turn it on. Only one tab rings.
-- 4.5 Who answers: three choices, work hours, favorites, ring time. This is the default, and a caller rule (5.4) can override it.
+- 4.5 **[free]** Who answers: three choices, work hours, favorites, ring time. This is the default, and a caller rule (5.4) can override it.
 - 4.6 **[free]** Poor-signal states: last updated time, saved drafts, "answered on your laptop". (Last updated time is done. Drafts come with 4.2 and 6.2, and the laptop note with 4.4.)
 
 ## Phase 5: teach the assistant
