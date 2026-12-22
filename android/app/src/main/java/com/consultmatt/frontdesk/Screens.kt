@@ -104,6 +104,7 @@ fun App(api: Api, showing: Boolean, alerts: Alerts, opened: String?, taken: () -
     var sought by remember { mutableStateOf(Sought()) }
     var assisting by rememberSaveable { mutableStateOf(false) }
     var editing by rememberSaveable(stateSaver = EditingSaver) { mutableStateOf<Editing?>(null) } // kept across tabs
+    var live by remember { mutableStateOf(Live()) }
     LaunchedEffect(opened) {
         if (opened != null) {
             person = opened; call = null; onLine = false; searching = false; assisting = false; fromSearch = false
@@ -123,8 +124,12 @@ fun App(api: Api, showing: Boolean, alerts: Alerts, opened: String?, taken: () -
                     alerts.turnOff()
                     signedIn = false; onLine = false; filter = "all"; person = null; call = null; held = Held()
                     searching = false; fromSearch = false; sought = Sought()
-                    assisting = false; editing = null
+                    assisting = false; editing = null; live = Live()
                 }
+                if (signedIn) FollowLive(api, showing, live, signedOut)
+                Column(Modifier.fillMaxSize()) {
+                if (signedIn && live.waiting) LiveBar { live.hidden = emptySet() }
+                Box(Modifier.weight(1f)) {
                 when {
                     !signedIn -> SignIn(api) { signedIn = true }
                     onLine -> {
@@ -154,6 +159,10 @@ fun App(api: Api, showing: Boolean, alerts: Alerts, opened: String?, taken: () -
                         Tabs(if (assisting) "Assistant" else if (searching) "Search" else "Inbox") { searching = it == "Search"; assisting = it == "Assistant" }
                     }
                 }
+                }
+                }
+                // A live call shows on top of any screen. The screen underneath stays as it was.
+                live.shown?.takeIf { signedIn }?.let { call -> LiveScreen(call, live.behind) { live.hide(call) } }
             }
         }
     }

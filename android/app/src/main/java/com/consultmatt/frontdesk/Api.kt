@@ -34,6 +34,7 @@ class Api(private val jar: Jar, internal val server: String = SERVER) {
     fun inbox(filter: String) = ask("GET", "/api/inbox?filter=$filter")
     fun search(q: String) = ask("POST", "/api/search", JSONObject().put("q", q))
     fun line() = ask("GET", "/api/line")
+    fun live() = ask("GET", "/api/live")
     fun conversation(id: String) = ask("GET", "/api/conversations/$id")
     fun call(sid: String) = ask("GET", "/api/calls/$sid")
     fun setDone(message: String, done: Boolean) = ask(if (done) "PUT" else "DELETE", "/api/messages/$message/done")

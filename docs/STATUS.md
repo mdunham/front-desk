@@ -2,8 +2,8 @@
 
 Keep this under 60 lines. Replace old lines instead of adding to them.
 
-**Phase:** 4 started (4.1); 5 done; 6: 6.1 and 6.2 done (phase 1 waits on 1.4, which needs Matthew)
-**Next item:** 3.2 (bare Android app; waits on Matthew). No item marked [free] is left; 7.1 (live words) can be built without him. 2.7 waits on Matthew
+**Phase:** 4 started (4.1); 5 done; 6: 6.1 and 6.2 done; 7: 7.1 done (phase 1 waits on 1.4, which needs Matthew)
+**Next item:** 3.2 (bare Android app) and 2.7 wait on Matthew. No item marked [free] is left. Can be built without him, against pretend Twilio: 7.2 and 7.3 [hard], 4.5 (who answers), the after-call note in 4.2
 
 ## Waiting on Matthew
 
@@ -16,6 +16,7 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 
 ## Needs a real phone
 Nothing here has taken a real call yet.
+- [ ] Live words (7.1): with the website and the app open, call and let the assistant answer. The words should appear a second or two behind, Hide and Show should work, and it should say the assistant is off the call when you hang up.
 - [ ] Android app (4.1a): install it, sign in with the emailed code, see the inbox, turn the line off and on. Then open a caller, read a transcript, tap Done, Reopen and the reminder button, and use Android's back gesture. So far it has only run on a computer.
 - [ ] Android app (4.1c): search; turn alerts on (M circle), leave a message from another phone, and see the alert within 15 minutes or so, with the app closed and after a restart. Samsung may delay it.
 - [ ] Android app (5.13a, b): Assistant tab. Add a rule with a time window and check the clock picker. Add a topic, and use Fix this on a real transcript. Talk to the draft, on speaker and on headphones: it should hear you and not itself. Change the greeting, publish, and check the website shows it. Tap Hear on a voice (playing sound has not been tried). Turn the phone with unsaved typing and check it stays.
@@ -32,6 +33,7 @@ Nothing here has taken a real call yet.
 
 ## Finished
 
+- 7.1: live words while the assistant is on a call, web and Android (`worker/src/live.js`, `GET /api/live`). Asked every 2 seconds during a call, 6 otherwise, only while on screen. A failed ask keeps the words and says they may be behind. Tested with pretend calls in `npm test`, Android unit tests and screenshots (Dec 22, 2026)
 - 6.2: send texts from a conversation on the web (`worker/src/send.js`, `migrations/0012_sent_texts.sql`). Off until 6.3. One tap sends once, nothing retries itself, 30 a day, counted against the month's limit, none after STOP or to blocked numbers. The Android app doesn't show or send them yet. Tested with pretend Twilio in `npm test` and a browser (Dec 22, 2026) 6.1: incoming texts (`worker/src/texts.js`, `migrations/0011_texts.sql`). `/sms` saves them into the sender's conversation, the inbox, search and the download. Nothing is texted back; Twilio answers STOP and HELP, and opt-outs are remembered. Their cost isn't in the month's estimate. Tested with pretend texts in `npm test` and a browser (Dec 22, 2026)
 - 5.13a: the app's Assistant tab (voice, greeting, personality, facts, questions, draft, publish, earlier versions); 5.13b: caller rules, groups, Describe a rule (not tried from the app), Try a number; 5.13c: topics, Test by typing, Fix this (no real model yet); 5.13d: Talk to the draft (pretend voice only). Uses the web page's requests. Tested with unit tests and by publishing from the screen against a local Worker (Dec 22, 2026)
 - 4.6, the part that can work today: on a bad connection the inbox, history and line screens say when they were last updated, web and Android. A web read gives up after 20 seconds and tries again when the signal is back. Saved drafts go with 4.2 (notes) and 6.2 (texts), and "answered on your laptop" with 4.4. Tested in `npm test`, Android unit tests and a browser (Dec 22, 2026)
@@ -46,7 +48,7 @@ Nothing here has taken a real call yet.
 - Address: https://fd.consult-matt.com (Twilio webhook: POST `/voice`). It answers from outside; live audio through it is unproven. Fallback: https://frontdesk.md-inventory.workers.dev.
 - DNS stays at Hostinger. `fd` points at the Pages project `frontdesk-door`, whose only code is `worker/door/_worker.js`.
 - The Worker there runs `main` at 05a3b04 (5.1 and the off switch, migration 0005 applied; checked by hash, Dec 22). 5.2 is not uploaded yet. Uploads are manual until plan 2.7. Not yet proven there: a call saving to the live database, or a real call back.
-- The next upload needs: first apply `worker/migrations/0006_answers.sql`, then `0007_rules.sql`, then `0008_verified.sql`, then `0009_topics.sql`, then `0010_collect.sql`, then `0011_texts.sql`, then `0012_sent_texts.sql`, to the database (the new code can't save calls or messages without them), then every file in `worker/src` (`rules.js`, `describe.js`, `topics.js`, `collect.js`, `fix.js`, `typed.js`, `talk.js`, `voice.js`, `referee.js`, `texts.js` and `send.js` are new) with the `TEXT_MODEL` and `TEXTING` settings. No new secrets or Durable Object class. Voice samples aren't uploaded: the Worker reads them from `main` on GitHub, so they stop playing if the repository is made private.
+- The next upload needs: first apply `worker/migrations/0006_answers.sql`, then `0007_rules.sql`, then `0008_verified.sql`, then `0009_topics.sql`, then `0010_collect.sql`, then `0011_texts.sql`, then `0012_sent_texts.sql`, to the database (the new code can't save calls or messages without them), then every file in `worker/src` (`rules.js`, `describe.js`, `topics.js`, `collect.js`, `fix.js`, `typed.js`, `talk.js`, `voice.js`, `referee.js`, `texts.js`, `send.js` and `live.js` are new) with the `TEXT_MODEL` and `TEXTING` settings. No new secrets or Durable Object class. Voice samples aren't uploaded: the Worker reads them from `main` on GitHub, so they stop playing if the repository is made private.
 
 ## Learned the hard way
 
