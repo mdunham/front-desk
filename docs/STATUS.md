@@ -3,7 +3,7 @@
 Keep this under 60 lines. Replace old lines instead of adding to them.
 
 **Phase:** 2, the inbox on the web (phase 1 waits on 1.4, which needs Matthew)
-**Next item:** 2.4
+**Next item:** 2.5
 
 ## Waiting on Matthew
 
@@ -15,10 +15,12 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 
 - [ ] Everything. Nothing here has taken a real call yet.
 - [ ] Pressing 0 while the assistant talks rings Matthew.
+- [ ] A reminder email arriving at 3 PM from the uploaded Worker.
 - [ ] The stall watchdog's timing (nudge after 6 quiet seconds, ring Matthew 5 seconds later).
 
 ## Finished
 
+- 2.4: transcript screen, Done and Reopen per request, and "Remind me at 3" (an email to Matthew at 3 PM Central, `worker/src/reminders.js`). The every-minute cron sends them. Tested with made-up calls in `npm test` and a local browser (Dec 21, 2026)
 - 2.3: the web inbox (All, Needs you, Missed, one conversation per number) in `worker/src/inbox.js` and `page.html`. Look: "Direction" in `docs/DESIGN.md` (Matthew asked for a modern, utilitarian AI product he could sell; ask Codex for design feedback on screens). Tested with made-up calls in a local browser (Dec 21, 2026)
 
 - Starter code: 1.1: starter merged (PR #1) with Codex's four findings fixed. 31 of 31 pretend-call tests pass (Dec 21, 2026)
@@ -26,14 +28,14 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 - 2.1: every call, message, voicemail and transcript is saved to a D1 database (`worker/migrations`, `worker/src/store.js`). 47 of 47 tests pass (Dec 21, 2026)
 - 2.2: sign-in with an emailed code, a session per device, sign out everywhere (`worker/src/signin.js`, `page.html`). Works in a real browser through a local copy of the forwarder. 71 of 71 checks pass, plus the pretend Twilio ones (Dec 21, 2026)
 - 1.3: phone test script in `docs/phase-1-test.md` (Dec 21, 2026)
-- Extra, not in the plan: pretend Twilio (`npm run call`, see `worker/pretend-twilio/README.md`) to talk to the assistant from a laptop. Its 19 checks pass with a stand-in voice. Not yet tried with the real Gemini voice or on Windows, and it proves nothing about the phone network (Dec 21, 2026)
+- Extra, not in the plan: pretend Twilio (`npm run call`, see `worker/pretend-twilio/README.md`) to talk to the assistant from a laptop. Matthew said the test call went great (Dec 21, 2026). It proves nothing about the phone network
 
 ## Cloudflare
 
 - Address: https://fd.consult-matt.com (Twilio webhook: POST `/voice`). It answers from outside; live audio through it is unproven. Fallback: https://frontdesk.md-inventory.workers.dev.
 - DNS stays at Hostinger. `fd` points at the Pages project `frontdesk-door`, whose only code is `worker/door/_worker.js`.
-- The Worker there runs `main` at 91877c6 (item 2.2), sign-in database change included. Visitor addresses arrive correctly through the forwarder, and Matthew signed in with a real emailed code (Dec 21). Uploads are manual until plan 2.7. Not yet proven there: a call saving to the live database.
-- The next upload needs the inbox code: `src/inbox.js` as a module and the new `page.html` (`npm run deploy` does it). No database change.
+- The Worker there runs `main` at afdabba (web inbox included). Matthew signed in with a real emailed code (Dec 21). Uploads are manual until plan 2.7. Not yet proven there: a call saving to the live database.
+- The next upload needs the 2.4 code: `src/index.js`, `src/inbox.js`, `src/signin.js`, `src/page.html`, the new module `src/reminders.js`, and the cron changed from `17 9 * * *` to `* * * * *` (`npm run deploy` does all of it). No database change.
 
 ## Open problem
 
@@ -41,7 +43,7 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 
 ## Learned the hard way
 
-- A call's Durable Object can write to the database up to three days later, so deleting a call (2.4) must clear that object too.
+- A call's Durable Object can write to the database up to three days later, so deleting a call (not built yet) must clear that object too.
 - Twilio rings about 5 seconds longer than the timeout you give it.
 - Twilio's free trial blocks live audio and forwarding, so real calls need an upgraded account.
 - New web routes go in `signedInApi` in `worker/src/signin.js`, where a session is already required. Anything that changes data must send the page's own `Origin`.

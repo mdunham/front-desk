@@ -5,6 +5,7 @@ import { createHmac, randomBytes } from "node:crypto";
 import { WebSocketServer, WebSocket } from "ws";
 import { signInTests } from "./signin.mjs";
 import { inboxTests } from "./inbox.mjs";
+import { reminderTests } from "./reminders.mjs";
 const TOKEN = "test-token", PORT = 8799, BASE = `http://127.0.0.1:${PORT}`, emails = [];
 let script = "ok", fails = 0, seen = {};
 const ok = (n, c, x = "") => { console.log(c ? "PASS" : "FAIL", n, c ? "" : x); if (!c) fails++; };
@@ -155,6 +156,7 @@ try {
   t = rows(DIR, "SELECT (SELECT count(*) FROM sign_in_codes) AS codes, (SELECT count(*) FROM sessions) AS sessions");
   is("old sign-in codes and unused sessions are deleted", t[0].codes === 0 && t[0].sessions === 1, t);
   await inboxTests({ BASE, ok, emails, sql: (q) => rows(DIR, q) });
+  await reminderTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), mail: (on) => (script = on ? "ok" : "nomail") });
 } catch (e) { fails++; console.log("FAIL crashed", e, log.slice(-2500)); }
 try { process.kill(-srv.pid); } catch {}
 console.log(fails ? `\n${fails} failed\n${log.slice(-1500)}` : "\nAll passed"); process.exit(fails ? 1 : 0);

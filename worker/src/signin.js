@@ -1,7 +1,8 @@
 // Sign-in for the web app. Only Matthew: a code goes to OWNER_EMAIL, and each device gets its own session.
 import page from "./page.html";
 import { BUSINESS } from "./store.js";
-import { inbox, conversation, CONVERSATION } from "./inbox.js";
+import { inbox, conversation, transcript, CONVERSATION } from "./inbox.js";
+import { nextThree, setReminder, cancelReminder, setDone } from "./reminders.js";
 
 const MINUTE = 60e3, DAY = 86400e3;
 const CODE_LIFE = 10 * MINUTE, TRIES = 5;
@@ -98,6 +99,27 @@ async function signedInApi(request, env, path, me) {
   if (thread && request.method === "GET") {
     const found = await conversation(env, thread[1]);
     return found ? reply(200, found) : reply(404, { error: "Not found." });
+  }
+  const call = path.match(/^\/api\/calls\/(CA[0-9a-f]{32})(\/reminder)?$/);
+  if (call && !call[2] && request.method === "GET") {
+    const found = await transcript(env, call[1]);
+    return found ? reply(200, found) : reply(404, { error: "Not found." });
+  }
+  if (call?.[2] && request.method === "PUT") {
+    // The page sends the time on the button, so a tap on an old page can't set a different day.
+    const { at } = (await request.json().catch(() => null)) || {};
+    if (at !== nextThree()) return reply(409, { error: "That time has passed. Try again." });
+    const remindAt = await setReminder(env, call[1], at);
+    return remindAt ? reply(200, { remindAt }) : reply(409, { error: "Nothing is open on that call." });
+  }
+  if (call?.[2] && request.method === "DELETE") {
+    await cancelReminder(env, call[1]);
+    return reply(200, { remindAt: null });
+  }
+  const message = path.match(/^\/api\/messages\/(CA[0-9a-f]{32}:(?:\d{1,4}|voicemail))\/done$/);
+  if (message && (request.method === "PUT" || request.method === "DELETE")) {
+    const done = request.method === "PUT";
+    return (await setDone(env, message[1], done)) ? reply(200, { done }) : reply(404, { error: "Not found." });
   }
   const one = path.match(/^\/api\/devices\/(\d{1,15})$/);
   if (path === "/api/devices" && request.method === "GET") {

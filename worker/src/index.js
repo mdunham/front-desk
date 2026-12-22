@@ -2,6 +2,7 @@ import { profile, instructions } from "./profile.js";
 import { decodeMulaw, Up2, Down3, fromB64, toB64, pcmBytes, bytesPcm } from "./audio.js";
 import { writeCall, forgetOldTranscripts } from "./store.js";
 import { api, webPage, forgetOldSignIns } from "./signin.js";
+import { sendReminders } from "./reminders.js";
 
 const enc = new TextEncoder();
 const xml = (s) => String(s).replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -43,7 +44,7 @@ const ringOwner = (env, to, sid, say) =>
   env.OWNER_CELL ? `<Say>${xml(say)}</Say>${dialOwner(env, to, sid, "/dialed", 20)}` : voicemail();
 
 export default {
-  async scheduled(event, env) { await Promise.all([forgetOldTranscripts(env), forgetOldSignIns(env)]); },
+  async scheduled(event, env) { await Promise.all([sendReminders(env, email), forgetOldTranscripts(env), forgetOldSignIns(env)]); },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const media = url.pathname.match(/^\/media\/(CA[0-9a-f]{32})\/([0-9a-f]{40})$/);
