@@ -16,6 +16,8 @@ The first time, it asks for your Gemini key. Typing is hidden, and the key is sa
 
 `npm run call -- https://fd.consult-matt.com` calls the uploaded Worker instead. It asks for your real Twilio auth token (hidden, never saved), and it does send real email. It's the way to check live audio through that address.
 
+**Collect calls:** publish a caller rule that accepts them for the number you call from, press **Call**, and read the recording out loud yourself ("You have a collect call. To accept, press one."). The log shows the key the Worker pressed and you hear a tone.
+
 **What this can't prove:** the phone network. Sound quality, delay, your carrier's voicemail and Twilio's own voice will differ. The spoken prompts here use the browser's voice.
 
 It covers only the TwiML this Worker uses. Anything new stops the call with "Pretend Twilio doesn't know...", so teach `call.mjs` the new verb from Twilio's documentation.

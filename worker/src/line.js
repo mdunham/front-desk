@@ -75,6 +75,16 @@ const methods = {
       ON CONFLICT DO UPDATE SET month = excluded.month, day = excluded.day, started = 1, assistant = excluded.assistant`, id, month, day, longestCall(minutes));
     return { minutes };
   },
+  // Room to accept one more collect call. Counted before the key is pressed, so two calls at once can't pass
+  // the limit, and one call can never be counted, or pressed, twice. Every accepted call counts, under any rule.
+  accept(sql, env, id, perDay, perMonth, now = Date.now()) {
+    const { month, day } = days(now);
+    if (settings(sql, env).off || sql.exec("SELECT 1 FROM accepted WHERE call_id = ?", id).toArray().length) return { ok: false };
+    const { m, d } = sql.exec("SELECT count(*) AS m, coalesce(sum(day = ?), 0) AS d FROM accepted WHERE month = ?", day, month).one();
+    if (d >= perDay || m >= perMonth) return { ok: false };
+    sql.exec("INSERT INTO accepted VALUES (?, ?, ?)", id, month, day);
+    return { ok: true };
+  },
   // Room to fill in a rule from a description. Set aside like a call, and settled with spent().
   describe(sql, env, id, now = Date.now()) {
     const { month, day } = days(now);
@@ -142,6 +152,7 @@ const methods = {
 export function runLine(sql, env, method, args) {
   sql.exec(`CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS callback (id TEXT PRIMARY KEY, number TEXT NOT NULL, business TEXT NOT NULL, name TEXT, at INTEGER NOT NULL, until INTEGER NOT NULL, connected INTEGER NOT NULL DEFAULT 0, seconds INTEGER);
+    CREATE TABLE IF NOT EXISTS accepted (call_id TEXT PRIMARY KEY, month TEXT NOT NULL, day TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS blocked (number TEXT PRIMARY KEY, at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS costs (call_id TEXT PRIMARY KEY, month TEXT NOT NULL, day TEXT NOT NULL, started INTEGER NOT NULL DEFAULT 0, phone INTEGER NOT NULL DEFAULT 0, assistant INTEGER NOT NULL DEFAULT 0);
     CREATE INDEX IF NOT EXISTS costs_by_month ON costs (month);

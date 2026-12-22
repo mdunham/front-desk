@@ -97,6 +97,7 @@ const does = {
   bridged: () => cell("Connected to the caller. Hang up when you're done."),
   "cell-over": () => { cell("Not ringing.", "off"); ring(false); },
   beep: () => tone([1000], 0.5),
+  tone: () => tone([697, 1209], 0.3), // a key the Worker pressed
   clear: () => speaker?.port.postMessage(null),
   email: (m) => ($("email").textContent = `${m.subject}\n\n${m.text}`),
   over: () => { ring(false); log("Call over."); $("state").textContent = "Call over."; $("call").disabled = false; $("hangup").disabled = true; },
