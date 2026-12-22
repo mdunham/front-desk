@@ -1,5 +1,26 @@
 // The text chat on the call page. Run by run.mjs, with a pretend text model.
+import { DatabaseSync } from "node:sqlite";
+import { runLine } from "../src/line.js";
+
+// A chat that runs past midnight keeps its own count.
+function midnight(ok) {
+  const db = new DatabaseSync(":memory:");
+  const sql = { exec(q, ...args) {
+    if (!args.length && q.includes(";")) return void db.exec(q);
+    const all = db.prepare(q).all(...args);
+    return { toArray: () => all, one: () => all[0], [Symbol.iterator]: () => all[Symbol.iterator]() };
+  } };
+  const run = (...args) => runLine(sql, {}, args[0], args.slice(1)), t = Date.UTC(2026, 11, 10, 5, 50), next = t + 20 * 60e3; // 11:50 PM Central
+  run("set", "web", true);
+  run("chatArrive", "a", "web:1", t);
+  for (let i = 0; i < 30; i++) run("chatReply", `chat:${i}`, 1, "a", "web:1", t);
+  const fresh = run("chatArrive", "b", "web:2", next), why = run("chatReply", "chat:x", 1, "a", "web:1", next).why;
+  ok("chat: midnight doesn't give a chat 30 more replies", !fresh.why && why === "long", String(why));
+  for (let i = 0; i < 4; i++) run("chatArrive", `c${i}`, "web:3", t);
+  ok("chat: but a new day does start a visitor's chats over", !run("chatArrive", "d", "web:3", next).why && !run("chatArrive", "e", "web:3", next).why);
+}
 export async function chatTests({ BASE, ok, emails, sql, writer, seen, script }) {
+  midnight(ok);
   const jar = {}, x = JSON.stringify, wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const go = async (method, path, body) => {
     const r = await fetch(BASE + path, { method, headers: { origin: BASE, "cf-connecting-ip": "203.0.113.231", cookie: Object.entries(jar).map((c) => c.join("=")).join("; ") }, body: body && x(body) });
@@ -57,6 +78,11 @@ export async function chatTests({ BASE, ok, emails, sql, writer, seen, script })
   ok("chat: it's over in the database then, with every line", c.chat === 1 && c.ended_at && sql(`SELECT count(*) AS n FROM transcript_lines WHERE call_id = '${chat.id}'`)[0].n === 9, x(c));
   r = await say("One more thing", ip, chat);
   ok("chat: they can still carry on", r.reply === "Anything else?" && body().contents.length === 9, x(r));
+
+  talk("Matthew will get it.", { action: "message", message: { name: "Pat", reason: "Another thing" } });
+  await say("Two", ip, chat); await say("Three", ip, chat);
+  r = await say("Four", ip, chat);
+  ok("chat: a fourth message isn't promised, and the page offers the form", r.why === "full" && !r.reply && (await press("/web/message", ip, { id: chat.id, key: chat.key, name: "Pat", contact: "620-555-0100", message: "Four" })).sent, x(r));
 
   // On to a call, which knows what was typed.
   script("ok"); r = await press("/web/call", ip, { chat: { id: chat.id, key: chat.key } });

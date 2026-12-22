@@ -110,10 +110,10 @@ async function say() {
   mine.remove();
   if (r.why === "gone") { chat = null; $("say").value = text; return void bubble("This chat ended a while ago. Press Send to start a new one.", "aside"); }
   if (!r.why) { $("say").value ||= text; return error(r.error); }
-  way = r.why === "long" && !chat.wrote ? chat : null;
+  way = ["long", "full"].includes(r.why) && !chat.wrote ? chat : null;
   if (!$("text").value) $("text").value = text;
   if ($("before").hidden) return; // they went on to a call meanwhile
-  writeTo("Leave a message", r.why === "long" ? `That's as long as one chat can go. ${LEAVE}` : r.why === "many" ? `That's all the chatting for today. ${LEAVE}` : `The assistant can't chat right now. ${LEAVE}`);
+  writeTo("Leave a message", r.why === "long" ? `That's as long as one chat can go. ${LEAVE}` : r.why === "full" ? "The assistant can't take another message in this chat. Send it here and Matthew gets it right away." : r.why === "many" ? `That's all the chatting for today. ${LEAVE}` : `The assistant can't chat right now. ${LEAVE}`);
 }
 $("chat").onsubmit = (e) => { e.preventDefault(); say(); };
 $("say").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); say(); } };

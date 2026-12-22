@@ -126,9 +126,10 @@ const methods = {
   // A visitor wrote their first words in the chat.
   chatArrive(sql, env, id, from, now = Date.now()) {
     const { day } = days(now), s = settings(sql, env);
-    sql.exec("DELETE FROM chats WHERE day <> ?", day);
+    // Yesterday's stay: a chat can go on past midnight, and its own limit goes with it. Later ones are forgotten (chat.js).
+    sql.exec("DELETE FROM chats WHERE day < ?", days(now - 86400e3).day);
     if (s.off || !s.web || isBlocked(sql, from)) return { why: "away" };
-    const { all, mine } = sql.exec("SELECT count(*) AS 'all', coalesce(sum(visitor = ?), 0) AS mine FROM chats", from).one();
+    const { all, mine } = sql.exec("SELECT count(*) AS 'all', coalesce(sum(visitor = ?), 0) AS mine FROM chats WHERE day = ?", from, day).one();
     if (mine >= CHATS || all >= CHATS_ALL) return { why: "many" };
     sql.exec("INSERT INTO chats (id, visitor, day) VALUES (?, ?, ?)", id, from, day);
     return {};

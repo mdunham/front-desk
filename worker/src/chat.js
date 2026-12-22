@@ -80,11 +80,13 @@ export async function chatTurn(call, words) {
       answers: answered(message?.answers, plan.questions), ...(message?.urgent === true && { urgent: true }), at: Date.now() };
     // No reply, or a promise to pass on a message that isn't there. What the visitor wrote is still kept.
     if (!said || (saved && !saved.reason)) { await call.save({ lines, endedAt: undefined }); return { why: "trouble" }; }
-    const keep = saved && had.length < MOST_MESSAGES, found = (plan.topics || []).filter((t) => Array.isArray(topics) && topics.includes(t.name)).map((t) => t.id);
+    // No room for another message, so the page offers the form. Nothing promises it was saved.
+    if (saved && (rec.messages || []).length >= MOST_MESSAGES) { await call.save({ lines, endedAt: undefined }); return { why: "full" }; }
+    const found = (plan.topics || []).filter((t) => Array.isArray(topics) && topics.includes(t.name)).map((t) => t.id);
     await call.save({ lines: [...lines, { who: "Assistant", text: said, at: Date.now() }], endedAt: undefined,
-      ...(keep && { messages: [...(rec.messages || []), saved] }), ...(found.length && { topics: [...new Set([...(rec.topics || []), ...found])] }) });
+      ...(saved && { messages: [...(rec.messages || []), saved] }), ...(found.length && { topics: [...new Set([...(rec.topics || []), ...found])] }) });
     // The rest waits for the end of the chat. This can't.
-    if (keep && saved.urgent) call.ctx.waitUntil(call.email(`URGENT: Message from ${saved.name || "a website visitor"}`, `${written([saved])[0]}\n\nFrom a chat on your website that may still be going.`).catch((e) => console.error("email", e.message)));
+    if (saved?.urgent) call.ctx.waitUntil(call.email(`URGENT: Message from ${saved.name || "a website visitor"}`, `${written([saved])[0]}\n\nFrom a chat on your website that may still be going.`).catch((e) => console.error("email", e.message)));
     if (action === "end") await chatLeft(call);
     return { reply: said, action: saved ? "message" : ["owner", "end"].includes(action) ? action : "talk" };
   } finally { call.chatting = false; }
