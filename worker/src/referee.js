@@ -4,7 +4,7 @@
 //
 // Choices: "answer" (an app says it is picking up), "connect" (a phone really picked up), "pass" (Let
 // assistant answer, or voicemail when the assistant already had its turn), "timeout" (nobody did) and
-// "hangup" (the caller left).
+// "hangup" (the caller left). "moved" records that Twilio did move a passed call.
 
 const CLAIM_MS = 10e3; // an app that says "answer" has this long to connect, or the call is open again
 const SCREEN_MS = 30e3; // past the ring time: the cell may pick up at the last second and still press 1
@@ -55,8 +55,10 @@ export function decide(ring, event, now) {
     if (mine("owner")) return yes();
     if (ring.state === "ringing" || mine("answering")) return yes({ ...ring, state: "owner", by, owner: true });
   } else if (type === "pass") {
-    if (mine("passed")) return yes();
+    if (mine("passed")) return { ...yes(), again: true }; // the call must not be moved twice
     if (ring.state === "ringing") return yes({ ...ring, state: "passed", by });
+  } else if (type === "moved") {
+    if (mine("passed")) return yes({ ...ring, moved: true });
   } else if (type === "release") { // Twilio wouldn't move the call, so it is still ringing
     if (mine("passed")) return yes({ ...ring, state: "ringing", by: undefined });
   }
@@ -70,7 +72,7 @@ async function toAssistant(env, sid, origin) {
     const r = await fetch(`${env.TWILIO_URL || "https://api.twilio.com"}/2010-04-01/Accounts/${env.TWILIO_ACCOUNT_SID}/Calls/${sid}.json`, {
       method: "POST",
       headers: { authorization: `Basic ${btoa(`${env.TWILIO_API_KEY_SID}:${env.TWILIO_API_KEY_SECRET}`)}` },
-      body: new URLSearchParams({ Url: `${env.PUBLIC_URL || origin}/ai` }),
+      body: new URLSearchParams({ Url: `${env.PUBLIC_URL || origin}/ai?moved=1` }),
       signal: AbortSignal.timeout(8000),
     });
     if (r.ok) return true;
@@ -99,8 +101,12 @@ export async function ringApi(request, env, sid, device) {
   if ((await call.ringing())?.next === "voicemail") return [409, { error: "The assistant can't take this one again. Unanswered, it goes to voicemail." }];
   const r = await call.referee({ type: "pass", by, round });
   if (!r.ok) return [409, { error: r.why }];
+  if (r.again) return r.ring.moved ? [200, { state: "passed" }] : [409, { error: "Already asked. The call is on its way to the assistant." }];
   const moved = await toAssistant(env, sid, new URL(request.url).origin);
-  if (moved) return [200, { state: "passed" }];
+  if (moved) {
+    await call.referee({ type: "moved", by, round });
+    return [200, { state: "passed" }];
+  }
   // With no telling, the choice stands: at worst the ring runs out and the assistant answers then.
   if (moved === undefined) return [502, { error: "Couldn't tell if that worked. The assistant answers when the ringing stops." }];
   await call.referee({ type: "release", by, round });

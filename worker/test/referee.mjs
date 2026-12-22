@@ -44,6 +44,8 @@ export function refereeRuleTests(ok) {
   ok("referee: a claim doesn't stop the timeout, so no dead air", r.ring.state === "timeout", JSON.stringify(r));
   ok("referee: rung without a record, the cell can still take it", decide(undefined, { type: "connect", by: "cell" }, NOW).ok && !decide(undefined, CHOICES.phoneAnswers, NOW).ok);
   ok("referee: a tap long after the ringing is refused", !after([CHOICES.phoneAnswers, 60e3]).ok);
+  r = after([CHOICES.phonePasses], [CHOICES.phonePasses]);
+  ok("referee: a repeated pass is marked, so the call moves once", r.ok && r.again === true);
   r = after([CHOICES.phonePasses], [{ type: "release", by: "app:2", round: 1 }]);
   ok("referee: only the device that passed can take it back", !r.ok && r.ring.state === "passed");
   r = after([CHOICES.phonePasses], [{ type: "release", by: "app:1", round: 1 }], [CHOICES.cellTakes]);
@@ -71,7 +73,11 @@ export async function refereeTests({ BASE, ok, sql, post, mk, placed, twilio }) 
     const path = `/api/calls/${q.CallSid}/ring`;
     return {
       q, v,
-      cell: (digit) => post(screen.replace("/screen?", "/screened?"), { ...mk(), Digits: digit }),
+      cell: async (digit) => { // the key goes wherever the screening question sends it, as with real Twilio
+        const asked = await post(screen, mk());
+        return post(asked.text.match(/action="([^"]+)"/)[1].replaceAll("&#38;", "&"), { ...mk(), Digits: digit });
+      },
+      moved: () => post("/ai?moved=1", q),
       app: async (who, action, round = 1) => { const r = await web(path, who, { action, round }); return { status: r.status, ...(await r.json()) }; },
       state: async () => (await web(path, phone)).json(),
       dialEnds: (more) => post("/ai", { ...q, DialCallStatus: "no-answer", ...more }),
@@ -89,15 +95,20 @@ export async function refereeTests({ BASE, ok, sql, post, mk, placed, twilio }) 
   both = await Promise.all([c.app(phone, "assistant"), c.app(laptop, "assistant")]);
   ok("referee: two Let assistant answer taps move the call once", both.map((b) => b.status).sort().join() === "200,409" && placed.length === before + 1, JSON.stringify(both));
   const moved = placed.at(-1);
-  ok("referee: Twilio is told to move that call", moved.url === `/2010-04-01/Accounts/ACtest/Calls/${c.q.CallSid}.json` && moved.form.Url === `${BASE}/ai`, JSON.stringify(moved));
+  ok("referee: Twilio is told to move that call", moved.url === `/2010-04-01/Accounts/ACtest/Calls/${c.q.CallSid}.json` && moved.form.Url === `${BASE}/ai?moved=1`, JSON.stringify(moved));
   let r = await c.cell("1");
   ok("referee: press 1 after that is told, not connected", /The assistant has it.*<Hangup/.test(r.text), r.text);
   r = await c.dialEnds();
+  ok("referee: the ring running out meanwhile waits for the move", /<Pause.*<Redirect>\/ai\?moved=1/.test(r.text) && !/<Stream/.test(r.text), r.text);
+  r = await c.moved();
   ok("referee: then the assistant takes it", /<Stream/.test(r.text), r.text);
+  const winner = both[0].status === 200 ? phone : laptop, count = placed.length;
+  r = await c.app(winner, "assistant");
+  ok("referee: the same tap again is confirmed without moving the call again", r.status === 200 && placed.length === count, JSON.stringify(r));
 
   c = await ringing();
   let [tap, key] = await Promise.all([c.app(phone, "assistant"), c.cell("1")]);
-  r = await c.dialEnds();
+  r = tap.status === 200 ? await c.moved() : await c.dialEnds();
   ok("referee: cell and app together, only one gets the call", tap.status === 200 ? !/Connected/.test(key.text) && /<Stream/.test(r.text) : /Connected/.test(key.text) && !/<Stream/.test(r.text), JSON.stringify(tap) + key.text + r.text);
 
   c = await ringing(); r = await c.dialEnds(); key = await c.cell("1");
@@ -122,12 +133,16 @@ export async function refereeTests({ BASE, ok, sql, post, mk, placed, twilio }) 
   ok("referee: Twilio says no: still ringing, the cell can take it", r.status === 502 && /Connected/.test(key.text), JSON.stringify(r) + key.text);
   c = await ringing(); twilio(500);
   r = await c.app(phone, "assistant"); key = await c.cell("1");
-  ok("referee: no telling: the choice stands and the assistant takes it", r.status === 502 && !/Connected/.test(key.text) && /<Stream/.test((await c.dialEnds()).text), JSON.stringify(r) + key.text);
+  ok("referee: no telling: the choice stands and the assistant takes it", r.status === 502 && !/Connected/.test(key.text) && /<Stream/.test((await c.moved()).text), JSON.stringify(r) + key.text);
   twilio(201);
 
   c = await ringing(); await c.dialEnds();
   r = await post("/after", c.q); // the assistant never got going, so the cell rings again
   ok("referee: ringing again is round 2", /&#38;r=2"/.test(r.text) && (await c.app(phone, "assistant", 2)).status === 409 && (await c.app(phone, "answer", 1)).error === "That ring is over.", r.text);
+  c = await ringing(); await c.dialEnds(); await post("/after", c.q);
+  const old = await c.cell("1"); // the helper still holds round 1's screening question
+  ok("referee: a key from an earlier round doesn't take the new one", /That ring is over/.test(old.text) && (await c.state()).state === "ringing", old.text);
+
   ok("referee: a status report that isn't an ending changes nothing", (await post("/status", { ...c.q, CallStatus: "in-progress" })).status === 200 && (await c.state()).state === "ringing");
   ok("referee: /status needs Twilio's signature", (await post("/status", { ...c.q, CallStatus: "completed" }, false)).status === 403);
 }

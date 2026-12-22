@@ -124,7 +124,7 @@ export default {
       const parent = url.searchParams.get("c") || "";
       if (!/^CA[0-9a-f]{32}$/.test(parent)) return twiml("<Hangup/>");
       if (url.pathname === "/screen")
-        return twiml(`<Gather numDigits="1" timeout="8" action="/screened?c=${parent}"><Say>${xml(profile.business)} call. Press 1 to take it, or 2 to send it to ${url.searchParams.get("next") === "voicemail" ? "voicemail" : "your assistant"}.</Say></Gather><Hangup/>`);
+        return twiml(`<Gather numDigits="1" timeout="8" action="/screened?c=${parent}${/^\d{1,6}$/.test(url.searchParams.get("r")) ? `&#38;r=${url.searchParams.get("r")}` : ""}"><Say>${xml(profile.business)} call. Press 1 to take it, or 2 to send it to ${url.searchParams.get("next") === "voicemail" ? "voicemail" : "your assistant"}.</Say></Gather><Hangup/>`);
       // 1 takes the call, 2 passes it on. A key that comes too late is told what happened.
       const type = { 1: "connect", 2: "pass" }[p.get("Digits")];
       if (!type) return twiml("<Hangup/>");
@@ -147,6 +147,10 @@ export default {
           save({ cellFirst: +p.get("DialCallDuration") || 0, ...dialed() });
           return twiml("<Hangup/>");
         }
+        // An app passed the call and Twilio is still being told to move it. Starting the assistant now would
+        // have the move restart it and cut the caller off, so wait for the move to land. It comes here either way.
+        if (ring?.state === "passed" && ring.by !== "cell" && !url.searchParams.has("moved"))
+          return twiml(`<Say>One moment.</Say><Pause length="8"/><Redirect>/ai?moved=1</Redirect>`);
       }
       save(url.pathname === "/ai" ? { cellFirst: +p.get("DialCallDuration") || 0 } : {});
       const { minutes, off } = await ask("claim", sid);
