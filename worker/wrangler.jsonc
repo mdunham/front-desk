@@ -9,6 +9,7 @@
   "observability": { "enabled": true },
   "vars": {
     "GEMINI_MODEL": "gemini-live-1",
+    "TEXT_MODEL": "gemini-3.5-flash-lite", // fills in a caller rule from a description
     "VOICE": "en-us-varo",
     "RING_ME_SECONDS": "18",
     "PAUSE_MS": "500",

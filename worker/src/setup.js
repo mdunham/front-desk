@@ -3,6 +3,7 @@
 import { BUSINESS } from "./store.js";
 import { validRules, validGroups, matchRule, needsHistory, explain } from "./rules.js";
 import { line, typedNumber } from "./line.js";
+import { describeRule } from "./describe.js";
 import { profile, greeting, automated, instructions, TONES, TALK } from "./profile.js";
 
 // The parts of the setup a version holds. Owner, business name and the demo stay in code.
@@ -152,6 +153,11 @@ export async function setupApi(request, env, path) {
   if (path === "/api/setup/try" && method === "POST") {
     if (+(request.headers.get("content-length") || 0) > 60000) return [413, { error: "Too long." }];
     return tryNumber(env, await request.json().catch(() => null));
+  }
+
+  if (path === "/api/setup/describe" && method === "POST") {
+    if (+(request.headers.get("content-length") || 0) > 5000) return [413, { error: "Too long." }];
+    return describeRule(env, await request.json().catch(() => null), VOICES);
   }
 
   if (path === "/api/setup/draft" && method === "PUT") {

@@ -10,6 +10,11 @@ export const CALLBACK_MINUTES = 30;
 export const callbackCost = (cellSeconds, theirSeconds) => (Math.ceil(cellSeconds / 60) + Math.ceil(theirSeconds / 60)) * CALL_CELL;
 const HEARD = 3, HEARD_CACHED = 0.15, READ = 0.75, READ_CACHED = 0.0375, SPOKEN = 12, WRITTEN = 4.5; // each a token
 
+// Filling in the rules form from a description (describe.js): gemini-3.5-flash-lite, paid tier, checked
+// December 22, 2026 at ai.google.dev/gemini-api/docs/pricing. Set aside before asking, and more than one costs.
+export const TEXT_MOST = 10_000;
+export const textCost = (u) => Math.round((u.promptTokenCount || 0) * 0.3 + ((u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0)) * 2.5);
+
 const minutes = (seconds) => Math.ceil((seconds || 0) / 60);
 
 // What Twilio charges for one call, from what the call's own record knows. A caller who hangs up while

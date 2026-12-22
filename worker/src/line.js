@@ -2,7 +2,7 @@
 // wrangler.jsonc, so an upload never undoes them, and not in D1, so calls don't depend on the database.
 // It handles one request at a time, so calls arriving together can't slip past a limit.
 import { BUSINESS, personNumber, forgetOldTranscripts, oldTranscripts } from "./store.js";
-import { NUMBER, CHECKED, longestCall, CALLBACK_MINUTES, callbackCost } from "./prices.js";
+import { NUMBER, CHECKED, longestCall, CALLBACK_MINUTES, callbackCost, TEXT_MOST } from "./prices.js";
 import { inCentral } from "./reminders.js";
 
 export const line = (env, method, ...args) => env.CALL.get(env.CALL.idFromName(`line:${BUSINESS}`)).line(method, ...args);
@@ -16,6 +16,7 @@ const CHOICES = {
   off: [false, true], // the whole line: a message and voicemail only
 };
 const MOST_BLOCKED = 500;
+const DESCRIPTIONS_A_DAY = 20; // rules filled in from a description
 const RINGING = 90e3; // long enough to ring the cell and press 1
 
 const days = (now) => { const { year, month, day } = inCentral(now), two = (n) => String(n).padStart(2, "0"); return { month: `${year}-${two(month)}`, day: `${year}-${two(month)}-${two(day)}` }; };
@@ -73,6 +74,14 @@ const methods = {
     sql.exec(`INSERT INTO costs (call_id, month, day, started, assistant) VALUES (?, ?, ?, 1, ?)
       ON CONFLICT DO UPDATE SET month = excluded.month, day = excluded.day, started = 1, assistant = excluded.assistant`, id, month, day, longestCall(minutes));
     return { minutes };
+  },
+  // Room to fill in a rule from a description. Set aside like a call, and settled with spent().
+  describe(sql, env, id, now = Date.now()) {
+    const { month, day } = days(now);
+    if (sql.exec("SELECT count(*) AS n FROM costs WHERE day = ? AND call_id LIKE 'rule:%'", day).one().n >= DESCRIPTIONS_A_DAY) return { why: "day" };
+    if (costs(sql, env, now).total + TEXT_MOST > settings(sql, env).monthlyLimit * 1e6) return { why: "month" };
+    sql.exec("INSERT INTO costs (call_id, month, day, assistant) VALUES (?, ?, ?, ?)", id, month, day, TEXT_MOST);
+    return {};
   },
   // What a call has cost so far. Safe to repeat. With no assistant cost yet, what was set aside stays.
   spent(sql, env, id, startedAt, phone, assistant) {
