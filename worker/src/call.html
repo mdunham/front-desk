@@ -71,7 +71,7 @@ async function post(path, body) {
 
 let way = null; // the call a written message belongs to
 const LEAVE = "Leave a message and he'll get back to you.";
-const WHY = { away: `Nobody can take a call right now. ${LEAVE}`, busy: `The line is busy right now. Try again in a few minutes, or leave a message.`, trouble: `The call couldn't be connected. ${LEAVE}` };
+const WHY = { away: `Nobody can take a call right now. ${LEAVE}`, busy: `The line is busy right now. Try again in a few minutes, or leave a message.`, trouble: `The call couldn't be connected. ${LEAVE}`, missed: `Matt couldn't pick up. ${LEAVE}` };
 function writeTo(title, note) { show("message", title, note); $("title").focus(); }
 
 // The microphone goes out as 16 kHz sound and the voice comes back at 24 kHz.
@@ -80,7 +80,7 @@ function stop() {
   const t = now;
   if (!t) return;
   now = null;
-  clearInterval(t.tick); clearTimeout(t.quiet);
+  clearInterval(t.tick); clearTimeout(t.quiet); hush(t);
   t.ws?.close();
   t.mic?.getTracks().forEach((track) => track.stop());
   t.tap?.disconnect();
@@ -121,13 +121,30 @@ async function call() {
   };
   t.ws.onclose = () => { if (now === t) over("failed"); };
   t.ws.onmessage = (e) => { if (now === t) typeof e.data === "string" ? said(t, JSON.parse(e.data)) : play(t, new Int16Array(e.data)); };
-  t.quiet = setTimeout(() => now === t && over("failed"), 15e3); // nothing heard at all
+  waitForVoice(t);
+}
+const waitForVoice = (t) => { clearTimeout(t.quiet); t.quiet = setTimeout(() => now === t && over("failed"), 15e3); }; // nothing heard at all
+// The sound of a phone ringing, so waiting isn't silence.
+function ringing(t) {
+  const tone = () => { for (const hz of [440, 480]) {
+    const o = t.sound.createOscillator(), g = t.sound.createGain();
+    o.frequency.value = hz; g.gain.value = 0.06;
+    o.connect(g).connect(t.sound.destination); o.start(); o.stop(t.sound.currentTime + 1.2);
+    t.tones.push(o);
+  } };
+  hush(t); t.tones = []; tone(); t.bell = setInterval(() => { t.tones = []; tone(); }, 4e3);
+}
+function hush(t) { clearInterval(t.bell); t.tones?.forEach((o) => { try { o.stop(); } catch {} }); t.tones = null; }
+function clock(t) {
+  t.began ??= Date.now();
+  t.tick ??= setInterval(() => { const s = Math.floor((Date.now() - t.began) / 1000); $("clock").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; }, 500);
 }
 function over(how, wrote) {
   const heard = now?.began;
   stop();
   if (how === "failed") return writeTo("The call dropped", `Sorry about that. ${LEAVE}`);
   if (wrote) { show("", "Thanks for calling", "Matt has your message."); return $("title").focus(); }
+  if (WHY[how]) return writeTo("Leave a message", WHY[how]);
   writeTo("Call ended", heard ? "Want to add something for Matt? Leave a message here." : LEAVE);
 }
 function said(t, m) {
@@ -144,6 +161,21 @@ function said(t, m) {
     }
     t.last.words.textContent += m.text;
     if (end) box.scrollTop = box.scrollHeight;
+  }
+  if (m.event === "ringing") {
+    clearTimeout(t.quiet); // the server decides how long
+    t.assistant = false;
+    ringing(t);
+    $("title").textContent = "Ringing Matt\u2026";
+    $("note").textContent = m.next === "assistant" ? "If he can't pick up, his AI assistant answers." : "If he can't pick up, you can leave a message.";
+  }
+  if (m.event === "assistant") waitForVoice(t); // it keeps ringing until the assistant speaks
+  if (m.event === "owner") {
+    clearTimeout(t.quiet); hush(t);
+    t.rate = 16000; // straight from his microphone
+    clock(t);
+    $("title").textContent = "You're talking with Matt";
+    $("note").textContent = "This part isn't written down.";
   }
   if (m.event === "ended") over(m.how, m.wrote);
 }
@@ -167,14 +199,13 @@ function listen(t) {
 }
 function play(t, pcm) {
   if (!pcm.length) return;
-  if (!t.began) {
-    t.began = Date.now();
-    clearTimeout(t.quiet);
+  if (!t.assistant && !t.rate) {
+    t.assistant = true;
+    clearTimeout(t.quiet); hush(t); clock(t);
     $("title").textContent = "Matt's assistant";
     $("note").textContent = "You're talking with an automated assistant. It's writing this down for Matt.";
-    t.tick = setInterval(() => { const s = Math.floor((Date.now() - t.began) / 1000); $("clock").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; }, 500);
   }
-  const sound = t.sound.createBuffer(1, pcm.length, 24000), to = sound.getChannelData(0);
+  const sound = t.sound.createBuffer(1, pcm.length, t.rate || 24000), to = sound.getChannelData(0);
   for (let i = 0; i < pcm.length; i++) to[i] = pcm[i] / 32768;
   const s = t.sound.createBufferSource();
   s.buffer = sound;

@@ -6,7 +6,7 @@
 // other. What marks it is where it's from: "web:" and a scrambled form of the visitor's address, which
 // lets limits and blocking work without keeping the address itself.
 import { livePlan } from "./setup.js";
-import { line, pausedEmail } from "./line.js";
+import { line } from "./line.js";
 import { visitor } from "./signin.js";
 import { usual } from "./route.js";
 
@@ -30,7 +30,7 @@ export async function webCallApi(request, env, ctx, tools) {
 }
 
 // Answers with the way in, or `why` nobody can talk now. Either way the visitor can leave a written message.
-async function start(request, env, ctx, { ticket, hmac, within, email }) {
+async function start(request, env, ctx, { ticket, hmac, within }) {
   const from = `web:${hex(await hmac("SHA-256", env.TWILIO_AUTH_TOKEN, `web:${visitor(request)}`)).slice(0, 12)}`;
   const id = `CA${hex(crypto.getRandomValues(new Uint8Array(16)))}`, call = env.CALL.get(env.CALL.idFromName(id));
   // If the settings can't be read, nothing that costs money starts.
@@ -46,18 +46,21 @@ async function start(request, env, ctx, { ticket, hmac, within, email }) {
   const plan = await livePlan(env, { from, to: "", id });
   await within(2000, call.keepPlan(plan));
   await call.save({ ...(plan.version && { version: plan.version }), rule: plan.rule });
-  // Ringing Matthew's screens is the next step (8.3). Until then "only me" means a written message.
-  if (["only", "voicemail"].includes(plan.answer ?? arrived.route ?? usual(env).answer)) return reply(200, { ...way, why: "away" });
-
-  const room = await ask("webClaim");
-  if (room.tell) ctx.waitUntil(email(env, ...pausedEmail(env, room.why)).catch((e) => console.error("email", e.message)));
-  if (!room.minutes) return reply(200, { ...way, why: room.why === "busy" ? "busy" : "away" });
-  const up = await within(2000, call.warm(from, room.minutes)).catch((e) => void console.error("assistant not started", e.message));
-  if (up !== "ready") {
+  const how = plan.answer ?? arrived.route ?? usual(env).answer, secs = arrived.ringSeconds ?? usual(env).ringSeconds;
+  if (how === "voicemail") return reply(200, { ...way, why: "away" });
+  // His open screens first, if any. What follows is up to the call's own object (webring.js).
+  const ring = (next) => within(5000, call.ringWeb(next, secs)).catch((e) => void console.error("screens", e.message));
+  if (how !== "assistant" && (await ring(how === "only" ? "voicemail" : "assistant"))) return reply(200, way);
+  if (how === "only") return reply(200, { ...way, why: "away" });
+  const up = await within(5000, call.assistWeb()).catch((e) => {
+    console.error("assistant not started", e.message);
     ctx.waitUntil(call.giveUp().catch((e) => console.error("give up", e.message)));
-    return reply(200, { ...way, why: "trouble" });
-  }
-  return reply(200, { ...way, minutes: room.minutes });
+    return "trouble";
+  });
+  if (up === "ready") return reply(200, way);
+  // No assistant to be had, and nobody has tried Matthew yet.
+  if (how === "assistant" && up !== "busy" && (await ring("voicemail"))) return reply(200, way);
+  return reply(200, { ...way, why: up });
 }
 
 // A written message, from someone who couldn't or didn't want to talk. One for each call.

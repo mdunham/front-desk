@@ -218,6 +218,9 @@ textarea { display: block; width: 100%; box-sizing: border-box; margin-bottom: 1
 #ended .request.own { background: var(--panel) }
 #ended > .row { align-items: center; margin-top: 8px } #ended .row button { min-height: 44px; padding: 0 16px; font-size: 15px } #ended .row a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; color: inherit; font-weight: 600; text-underline-offset: 3px }
 #live button, #liveShow { min-height: 44px } #liveTake { margin-bottom: 8px }
+#webCall { position: fixed; z-index: 3; right: 16px; bottom: 16px; width: min(420px, calc(100vw - 32px)); box-sizing: border-box; padding: 20px; border-radius: 14px; background: var(--ink); color: #fff; box-shadow: 0 12px 40px rgba(20,22,26,.35) }
+#webCall h2 { margin: 6px 0 0; font-size: 24px; letter-spacing: -.01em; text-transform: none; color: #fff } #webCall p { margin: 4px 0 0; color: #D9D9D4; font-size: 15px } #webCall .label { color: #D9D9D4 }
+#webCall .row { margin-top: 16px; flex-wrap: wrap } #webCall button { flex: 1; min-height: 52px; background: #fff; border-color: #fff; color: var(--ink) } #webCall button.plain { background: none; border-color: #8A8D93; color: #fff } #webCall button.off { background: #B3261E; border-color: #B3261E; color: #fff }
 #liveShow { position: fixed; z-index: 2; right: 16px; bottom: 16px; background: var(--ai); border-color: var(--ai) }
 [hidden] { display: none !important }
 </style>
@@ -246,6 +249,7 @@ textarea { display: block; width: 100%; box-sizing: border-box; margin-bottom: 1
   </div>
   <div class="set"><b>Who answers<span id="answersNow"></span></b><a href="#answers">Change</a></div>
   <div class="set"><b><span id="webTitle"></span><span id="webNote"></span></b><button type="button" id="webButton"></button></div>
+  <div class="set" id="answerHere"><b>Answer on this device<span id="answerNote" role="status"></span></b><button type="button" class="plain" id="answerSet">Set up</button></div>
   <div id="money">
     <div class="top"><span class="label">This month, estimated</span><span id="limit" class="label"></span></div>
     <div class="top"><span id="total" class="total"></span><span id="state" aria-live="polite"></span></div>
@@ -432,6 +436,12 @@ textarea { display: block; width: 100%; box-sizing: border-box; margin-bottom: 1
   <button type="button" id="liveTake">Take over the call</button>
   <button type="button" class="plain" id="liveHide"></button>
 </aside>
+<aside id="webCall" aria-label="Website call" hidden>
+  <div class="head"><span class="label" id="webState" role="status"></span><span class="label" id="webTime"></span></div>
+  <h2>Website visitor</h2>
+  <p id="webSays" role="status"></p>
+  <div class="row"><button type="button" id="webAnswer">Answer</button><button type="button" class="plain" id="webPass"></button><button type="button" class="plain" id="webMute" aria-pressed="false">Mute</button><button type="button" class="off" id="webHang">Hang up</button><button type="button" class="plain" id="webClose">Close</button></div>
+</aside>
 <aside id="ended" aria-label="After your call" hidden></aside>
 <button type="button" id="liveShow" hidden>Live call · Show</button>
 <script nonce="NONCE">
@@ -444,7 +454,7 @@ const show = (id) => {
   document.querySelector("main").className = id === "inbox" ? "wide" : id === "search" || id === "line" || id === "answers" || id === "assistant" ? "search" : "";
   for (const [link, on] of [["toInbox", id === "inbox"], ["toSearch", id === "search"], ["toAssistant", id === "assistant"], ["toDevices", id === "line" || id === "answers" || id === "devices"]]) on ? $(link).setAttribute("aria-current", "page") : $(link).removeAttribute("aria-current");
   if (!signedIn) forget(); // nothing about callers stays on a signed-out page
-  else watchLive();
+  else { watchLive(); standBy(); }
   if (id === "enter") $("code").focus();
 };
 // Phones often reload a tab after a trip to the email app, so remember that a code is on its way.
@@ -465,7 +475,7 @@ function lost(r) {
 }
 // One tap, one request: buttons are off until the server answers.
 async function busy(work) {
-  const buttons = [...document.querySelectorAll("button, select")];
+  const buttons = [...document.querySelectorAll("button, select")].filter((b) => !b.closest("#webCall"));
   buttons.forEach((b) => (b.disabled = true));
   error();
   try { await work(); } finally { buttons.forEach((b) => (b.disabled = false)); }
@@ -485,7 +495,7 @@ const keepNotes = () => sessionStorage.setItem("noteDrafts", JSON.stringify(note
 const route = () => location.hash.match(/^#(p\d+|CA[0-9a-f]{32})(?:\/(CA[0-9a-f]{32}))?$/) || [];
 const openId = () => route()[1];
 function forget() {
-  onAir = []; hiddenCalls.clear(); drawLive();
+  onAir = []; hiddenCalls.clear(); drawLive(); standDown();
   offFlag(false);
   delete heard.inbox; delete heard.line; delete heard.answers;
   $("favorites").replaceChildren(); $("favorites").dataset.list = ""; $("favoriteNumber").value = ""; $("answersNow").textContent = "";
@@ -767,7 +777,12 @@ async function load() {
   $("callBack").replaceChildren(...(one?.callBack ? [callBack(one.callBack, sid ? one.conversation : id)] : []));
   // A withheld number can't have a rule of its own.
   const caller = one?.ok && (sid ? one.conversation : id).startsWith("p") && one.number;
-  $("makeRule").replaceChildren(...(caller ? [make("div", { className: "actions" }, button("Make a rule for this caller", () => { ruleFor = { number: caller, name: head.name || phone(caller) }; location.hash = "#assistant"; }))] : []));
+  const visitor = one?.ok && (one.number || "").startsWith("web:") && one.number;
+  $("makeRule").replaceChildren(...(visitor ? [make("div", { className: "actions" }, button("Block this visitor", async () => {
+    const r = await ask("PUT", "/api/line/blocked", { number: visitor });
+    if (!r.ok) return error(r.error);
+    $("makeRule").replaceChildren(make("p", { textContent: "Blocked. They can still leave a written message, with no email to you. Unblock on the Business line screen." }));
+  }))] : caller ? [make("div", { className: "actions" }, button("Make a rule for this caller", () => { ruleFor = { number: caller, name: head.name || phone(caller) }; location.hash = "#assistant"; }))] : []));
   const at = document.activeElement?.dataset.note && $("calls").contains(document.activeElement) && document.activeElement;
   $("calls").replaceChildren(...(one?.ok ? (sid ? said(one, head) : timeline(one, head, id)) : []));
   // Someone writing a note keeps their place when a new call redraws the page.
@@ -1330,9 +1345,9 @@ function talkListen(t) {
   const from = t.sound.createMediaStreamSource(t.mic), step = t.sound.sampleRate / 16000;
   t.tap = t.sound.createScriptProcessor(2048, 1, 1); // old, but works everywhere and needs no second script
   t.tap.onaudioprocess = (e) => {
-    if (talking !== t || t.ws.readyState !== 1) return;
+    if (t.ws.readyState !== 1) return;
     const heard = e.inputBuffer.getChannelData(0), out = new Int16Array(Math.floor(heard.length / step));
-    for (let i = 0; i < out.length; i++) {
+    if (!t.muted) for (let i = 0; i < out.length; i++) { // muted sends silence, so the other side knows it's still here
       const a = Math.floor(i * step), b = Math.floor((i + 1) * step);
       let sum = 0;
       for (let k = a; k < b; k++) sum += heard[k];
@@ -1345,7 +1360,7 @@ function talkListen(t) {
 }
 function talkPlay(t, pcm) {
   if (!pcm.length) return;
-  const sound = t.sound.createBuffer(1, pcm.length, 24000), to = sound.getChannelData(0);
+  const sound = t.sound.createBuffer(1, pcm.length, t.rate || 24000), to = sound.getChannelData(0);
   for (let i = 0; i < pcm.length; i++) to[i] = pcm[i] / 32768;
   const s = t.sound.createBufferSource();
   s.buffer = sound;
@@ -1356,6 +1371,136 @@ function talkPlay(t, pcm) {
   t.playing.push(s);
   s.onended = () => (t.playing = t.playing.filter((x) => x !== s));
 }
+// Calls from the website (webring.js). While signed in, this page keeps one connection open that says when a
+// visitor is calling. The server picks who gets the call, so this only shows what it's told.
+let standing = null, tries = 0, rings = [], onWeb = null, bell = null;
+const plainTitle = document.title;
+function standBy() {
+  if (standing || $("nav").hidden) return;
+  const s = standing = { ws: new WebSocket(`${location.origin.replace(/^http/, "ws")}/api/screen`) };
+  s.ws.onopen = () => { tries = 0; s.hello = setInterval(() => s.ws.readyState === 1 && s.ws.send("ping"), 25e3); };
+  s.ws.onmessage = (e) => {
+    if (standing !== s || e.data === "pong") return;
+    const m = JSON.parse(e.data);
+    if (m.event === "ring") {
+      const ring = { ...m, until: Date.now() + (m.secs + 3) * 1000 };
+      rings = [...rings.filter((r) => r.id !== m.id), ring];
+      setTimeout(() => stopped(ring, "The ringing stopped."), ring.until - Date.now()); // if the word that it stopped never came
+      if (document.hidden && window.Notification?.permission === "granted") try { ring.alert = new Notification("Website visitor calling", { tag: m.id, body: "Open Front Desk to answer." }); ring.alert.onclick = () => { focus(); ring.alert.close(); }; } catch {}
+      drawWeb();
+    }
+    if (m.event === "signedOut") { s.ws.close(); load(); } // this device was signed out from another one
+    if (m.event === "stop") stopped(rings.find((r) => r.id === m.id), m.why);
+  };
+  s.ws.onclose = () => {
+    clearInterval(s.hello);
+    if (standing !== s) return;
+    standing = null;
+    s.again = setTimeout(standBy, Math.min(60e3, 2e3 * 2 ** tries++));
+  };
+}
+function standDown() {
+  const s = standing;
+  standing = null; rings = [];
+  s?.ws.close();
+  leaveWeb();
+}
+function stopped(ring, why) {
+  if (!ring || !rings.includes(ring)) return;
+  rings = rings.filter((r) => r !== ring);
+  ring.alert?.close();
+  if (!onWeb) onWeb = { over: why };
+  drawWeb();
+}
+// Two short tones every three seconds. A browser only lets a page make sound after a tap or a key on it.
+let chime = null;
+addEventListener("pointerdown", unlock); addEventListener("keydown", unlock);
+function unlock() { chime ??= new (window.AudioContext || window.webkitAudioContext)(); chime.resume(); }
+function ding() {
+  if (chime?.state !== "running") return;
+  for (const [i, hz] of [660, 880].entries()) {
+    const o = chime.createOscillator(), g = chime.createGain(), at = chime.currentTime + i * 0.25;
+    o.frequency.value = hz; g.gain.setValueAtTime(0.25, at); g.gain.exponentialRampToValueAtTime(0.001, at + 0.6);
+    o.connect(g).connect(chime.destination); o.start(at); o.stop(at + 0.6);
+  }
+}
+function drawWeb() {
+  const busy = onWeb && !onWeb.over, ring = !busy && rings[0], on = busy && onWeb.began;
+  $("webCall").hidden = !onWeb && !ring;
+  if (ring && !bell) { ding(); bell = setInterval(() => { ding(); document.title = document.title === plainTitle ? "Website visitor calling" : plainTitle; }, 3e3); }
+  if (!ring && bell) { clearInterval(bell); bell = null; document.title = plainTitle; }
+  $("webState").textContent = ring ? "Calling now" : on ? "You're on a call" : busy ? "Connecting\u2026" : "Website call";
+  $("webSays").textContent = ring ? (ring.why || (ring.next === "assistant" ? "Your assistant answers if you don't." : "If you don't answer, they can leave a message.")) : busy ? "This part isn't written down." : onWeb?.over || "";
+  $("webPass").textContent = ring?.next === "assistant" ? "Let assistant answer" : "Can't talk now";
+  for (const [id, yes] of [["webAnswer", ring], ["webPass", ring], ["webMute", on], ["webHang", busy], ["webClose", onWeb?.over && !ring]]) $(id).hidden = !yes;
+  webClock();
+}
+function webClock() {
+  const s = onWeb?.began && !onWeb.over && Math.floor((Date.now() - onWeb.began) / 1000);
+  $("webTime").textContent = onWeb?.began && !onWeb.over ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : "";
+}
+setInterval(webClock, 500);
+async function answerWeb() {
+  const ring = rings[0];
+  if (!ring || (onWeb && !onWeb.over)) return;
+  stopTalk("Stopped.");
+  const t = onWeb = { sound: new (window.AudioContext || window.webkitAudioContext)(), playing: [], until: 0, rate: 16000 };
+  drawWeb();
+  try { t.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+  catch { if (onWeb === t) { leaveWeb(); ring.why = "The microphone isn't available. Allow it for this site, then answer again."; drawWeb(); } return; }
+  if (onWeb !== t) return t.mic.getTracks().forEach((track) => track.stop());
+  t.sound.resume();
+  t.ws = new WebSocket(`${location.origin.replace(/^http/, "ws")}/api/calls/${ring.id}/talk?round=${ring.round}`);
+  t.ws.binaryType = "arraybuffer";
+  t.ws.onclose = () => { if (onWeb === t) leaveWeb("The connection dropped. They can leave a message."); };
+  t.ws.onmessage = (e) => {
+    if (onWeb !== t) return;
+    if (typeof e.data !== "string") return talkPlay(t, new Int16Array(e.data));
+    const m = JSON.parse(e.data);
+    if (m.event === "joined") { rings = rings.filter((r) => r.id !== ring.id); ring.alert?.close(); t.began = Date.now(); $("webMute").textContent = "Mute"; $("webMute").setAttribute("aria-pressed", "false"); talkListen(t); drawWeb(); }
+    if (m.event === "ended") { rings = rings.filter((r) => r.id !== ring.id); leaveWeb(m.why || (m.how === "failed" ? "The connection dropped. They can leave a message." : "They hung up.")); }
+  };
+}
+// Ends his side, if he's on one. With `why`, the card stays to say so.
+function leaveWeb(why) {
+  const t = onWeb;
+  onWeb = why ? { over: why } : null;
+  if (t?.sound) {
+    if (t.ws?.readyState === 1) t.ws.send(JSON.stringify({ event: "hangup" }));
+    t.ws?.close();
+    t.mic?.getTracks().forEach((track) => track.stop());
+    t.tap?.disconnect();
+    t.sound.close();
+    if (t.began) setTimeout(() => $("nav").hidden || load(), 1500); // the inbox has it by then
+  }
+  drawWeb();
+}
+$("webAnswer").onclick = answerWeb;
+$("webHang").onclick = () => leaveWeb("You hung up.");
+$("webClose").onclick = () => { onWeb = null; drawWeb(); };
+$("webMute").onclick = () => { onWeb.muted = !onWeb.muted; $("webMute").textContent = onWeb.muted ? "Unmute" : "Mute"; $("webMute").setAttribute("aria-pressed", !!onWeb.muted); };
+$("webPass").onclick = async () => {
+  const ring = rings[0];
+  $("webPass").disabled = true;
+  const r = await ask("POST", `/api/calls/${ring.id}/ring`, { action: "assistant", round: ring.round });
+  $("webPass").disabled = false;
+  if (r.ok) { rings = rings.filter((o) => o.id !== ring.id); ring.alert?.close(); if (onWeb?.over) onWeb = null; } else ring.why = r.error;
+  drawWeb();
+};
+addEventListener("pagehide", () => onWeb?.sound && leaveWeb());
+// The microphone and alerts are asked for ahead of time, so the first call isn't spent on questions.
+async function answerReady() {
+  const mic = await navigator.permissions?.query({ name: "microphone" }).then((p) => p.state, () => "") || "";
+  $("answerNote").textContent = mic === "denied" ? "The microphone is blocked for this site. Allow it in your browser's settings." : mic === "granted" ? `Ready. Website calls ring here while Front Desk is open${window.Notification?.permission === "granted" ? "." : ", but with no alert when it's in the background."}` : "Website calls ring here while Front Desk is open. Set up allows the microphone and alerts, and plays the ring.";
+  $("answerSet").textContent = mic === "granted" ? "Test the ring" : "Set up";
+}
+$("answerSet").onclick = async () => {
+  unlock();
+  try { (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks().forEach((track) => track.stop()); } catch {}
+  await window.Notification?.requestPermission?.();
+  ding();
+  answerReady();
+};
 const money = (n) => `$${(n / 1e6).toFixed(2)}`;
 const NAMES = {
   monthlyLimit: (v) => `$${v}`, callsPerDay: (v) => `${v} calls`, minutes: (v) => `${v} minutes`,
@@ -1461,7 +1606,7 @@ function drawLive() {
   const state = c.mine ? "You're on a call" : c.ended ? "The assistant is off this call" : "Assistant is on the call";
   if ($("liveState").textContent !== state) $("liveState").textContent = state;
   $("liveWho").textContent = c.name || phone(c.from || "");
-  $("liveTake").hidden = !!c.ended;
+  $("liveTake").hidden = !!c.ended || !!c.from?.startsWith("web:"); // no phone to ring for these
   $("liveTake").disabled = !!c.ringing || taking === c.id;
   $("liveTake").textContent = c.mine ? "Hand off to the assistant" : "Take over the call";
   words.hidden = !!c.mine;
@@ -1497,9 +1642,10 @@ function showLine(r, mine) {
   $("powerButton").className = s.off ? "" : "plain";
   $("powerButton").onclick = () => save("off", !s.off); // says which way, so a tap on an old page can't flip it back
   $("webTitle").textContent = s.web ? "Website calls are on" : "Website calls are off";
-  $("webNote").textContent = s.off && s.web ? "Your line is off, so visitors can only leave a message." : s.web ? "Visitors can talk from consult-matt.com. The assistant takes up to 10 of these a day." : "Visitors can only leave a written message.";
+  $("webNote").textContent = s.off && s.web ? "Your line is off, so visitors can only leave a message." : s.web ? "Visitors can talk from consult-matt.com. Open Front Desk screens ring first, if Who answers says so. The assistant takes up to 10 of these a day." : "Visitors can only leave a written message.";
   $("webButton").textContent = s.web ? "Turn off" : "Turn on";
   $("webButton").className = "plain";
+  answerReady();
   $("webButton").onclick = () => save("web", !s.web);
   $("state").textContent = s.off ? "Off" : { month: "Paused: monthly limit", day: "Paused: daily limit" }[c.paused] || "Assistant ready";
   $("state").className = c.paused || s.off ? "" : "green";

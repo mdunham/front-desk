@@ -3,6 +3,7 @@ import { livePlan } from "./setup.js";
 import { decodeMulaw, Up2, Down3, fromB64, toB64, pcmBytes, bytesPcm } from "./audio.js";
 import { writeCall, forgetOldTranscripts, isWeb } from "./store.js";
 import { webCallApi } from "./webcall.js";
+import { screens, openScreens, ringScreens, passOn, startAssistant, afterAssistant, leave, joinOwner, tooFast } from "./webring.js";
 import { api, webPage, visitorPage, forgetOldSignIns } from "./signin.js";
 import { sendReminders } from "./reminders.js";
 import { callBackTwiml } from "./callback.js";
@@ -432,12 +433,15 @@ export class Call extends DurableObject {
 
   async fetch(request) {
     // One object of this class holds the talk test, if any. Only a signed-in session is sent here.
-    if (new URL(request.url).pathname === "/api/setup/talk") return talk(this, this.env);
+    const { pathname, searchParams } = new URL(request.url);
+    if (pathname === "/api/setup/talk") return talk(this, this.env);
+    if (pathname === "/api/screen") return screens.open(this.ctx, searchParams.get("by"));
+    if (pathname.startsWith("/api/calls/")) return joinOwner(this, searchParams.get("by"), +searchParams.get("round"));
     const minutes = await this.ctx.storage.get("minutes"), { from } = await this.record();
     if (this.twilio) return new Response("busy", { status: 409 });
     // A visitor who was turned away also holds a way in, for a written message. Only a call whose limits were
-    // checked has a voice started, so without one no sound is taken.
-    if (isWeb(from) && !this.queue) return new Response("no", { status: 409 });
+    // checked rings Matthew or has a voice started, so without one no sound is taken.
+    if (isWeb(from) && !(this.queue || this.calling || this.owner)) return new Response("no", { status: 409 });
     this.minutes ??= minutes;
     const [client, server] = Object.values(new WebSocketPair());
     server.accept();
@@ -445,14 +449,14 @@ export class Call extends DurableObject {
     // A socket from before a hand off has no say any more.
     if (isWeb(from)) this.openWeb(server, from);
     else server.addEventListener("message", (e) => this.twilio === server && this.fromTwilio(JSON.parse(e.data)));
-    server.addEventListener("close", () => this.twilio === server && this.finish("done"));
-    server.addEventListener("error", () => this.twilio === server && this.finish("done"));
+    for (const how of ["close", "error"]) server.addEventListener(how, () => this.twilio === server && this.hungUp());
     return new Response(null, { status: 101, webSocket: client });
   }
 
   // A visitor's browser instead of Twilio (webcall.js). It sends sound as it is, 16 kHz, and gets the voice
   // back at 24 kHz. Everything else uses Twilio's own messages, so the rest of the call runs the same.
   openWeb(server, from) {
+    this.from = from;
     server.binaryType = "arraybuffer";
     let bytes = 0;
     const began = (this.frameAt = Date.now());
@@ -466,12 +470,39 @@ export class Call extends DurableObject {
       const audio = new Uint8Array(e.data);
       this.frameAt = Date.now();
       // Nobody talks faster than time passes. More than that would cost more than was set aside.
-      if (audio.length > 16000 || (bytes += audio.length) > ((this.frameAt - began) / 1000 + 5) * 32000) return this.finish("done");
+      if (tooFast((bytes += audio.length), audio.length, this.frameAt - began)) return this.hungUp();
+      if (this.owner) { try { this.owner.send(e.data); } catch {} return; } // Matthew has the call
       if (audio.length > 1) this.hear(bytesPcm(audio));
     });
-    // The voice failed before the page got here, so the page has to be told now.
-    if (this.over) this.twilio.send(JSON.stringify({ event: "ended", how: "failed", wrote: false }));
-    this.fromTwilio({ event: "start", start: { streamSid: "web", customParameters: { from } } });
+    // It ended before the page got here, so the page has to be told now.
+    if (this.gone) { this.toVisitor({ event: "ended", how: this.gone, wrote: false }); return server.close(1000, "done"); }
+    if (this.queue) return this.startWeb();
+    this.stream = "web";
+    this.toVisitor(this.owner ? { event: "owner" } : { event: "ringing", next: this.calling?.next });
+  }
+  startWeb() { this.fromTwilio({ event: "start", start: { streamSid: "web", customParameters: { from: this.from } } }); }
+  toVisitor(o) { try { this.twilio?.send(JSON.stringify(o)); } catch {} }
+  // The visitor left. Once the assistant is off a website call, there is still a ring or Matthew to end.
+  hungUp() {
+    if (this.web && (!this.queue || this.over)) return this.ctx.waitUntil(leave(this, "done"));
+    if (this.web) this.left = true; // nobody is there to ring him for
+    this.finish("done");
+  }
+  // For webring.js and signin.js.
+  tellScreens(message) { return screens.tell(this.ctx, message); }
+  closeScreens(session) { screens.close(this.ctx, session); }
+  webSocketMessage() {} // screens only say hello, which is answered without waking this object
+  webSocketClose(socket) { try { socket.close(); } catch {} }
+  ringWeb(next, secs) { this.ringSecs = secs; return ringScreens(this, next, secs); }
+  passWeb(by, round) { return passOn(this, by, round); }
+  assistWeb() { return startAssistant(this); }
+  email(subject, text) { return email(this.env, subject, text); }
+  // Asked for Matthew: his screens ring if any is open. If not, the assistant says so and takes a message.
+  async askForOwner(f) {
+    const open = await openScreens(this.env);
+    if (this.over) return;
+    this.send({ toolResponse: { functionResponses: [{ id: f.id, name: f.name, response: { result: open ? "ok" : "Matthew can't be connected from the website right now. Say so kindly, and offer to take a message." } }] } });
+    if (open) this.leave("transfer");
   }
   // Sound from the caller. `up` turns a phone's 8 kHz into the 16 kHz Google hears.
   hear(heard, up) {
@@ -491,7 +522,7 @@ export class Call extends DurableObject {
   async leaveWord(message) {
     const rec = await this.record();
     if (!isWeb(rec.from)) return { why: "That call is over. Please start again." };
-    if (this.queue && !this.over) return { why: "The call is still going. Hang up first." };
+    if ((this.queue && !this.over) || (!this.gone && (this.calling || this.owner))) return { why: "The call is still going. Hang up first." };
     if (rec.wrote) return { why: "Your message was already sent." };
     const messages = [...(this.messages || rec.messages || []), { ...message, at: Date.now() }];
     if (this.messages) this.messages = messages;
@@ -688,13 +719,13 @@ export class Call extends DurableObject {
       }
     }
     if (m.toolCall) {
-      const functionResponses = m.toolCall.functionCalls.map((f) => {
+      const functionResponses = m.toolCall.functionCalls.flatMap((f) => {
         let result = "ok";
         // Kept, not lost: it may be a person asking, or only a recording that names Matthew.
         if (this.collect === "listening" && f.name === "transfer_to_owner") { this.wantsPerson = true; result = "Noted. Stay quiet."; }
         else if (this.listening || this.muted) result = "Not yet. Stay quiet until you're told to greet.";
         else if (f.name === "save_message") { this.messages.push({ ...f.args, answers: answered(f.args?.answers, this.plan?.questions), ...(this.plan?.urgent && { urgent: true }), at: Date.now() }); this.keep(); result = "Saved. Tell the caller Matthew will get it."; }
-        else if (f.name === "transfer_to_owner" && this.web) result = "Matthew can't be connected from the website right now. Say so kindly, and offer to take a message.";
+        else if (f.name === "transfer_to_owner" && this.web) { this.ctx.waitUntil(this.askForOwner(f)); return []; } // answered there
         else if (f.name === "transfer_to_owner") this.leave("transfer");
         else if (f.name === "end_call") this.leave("done");
         else if (f.name === "set_topic") result = this.setTopic(f.args?.topic);
@@ -703,7 +734,7 @@ export class Call extends DurableObject {
       });
       // Tagging is silent bookkeeping, so it never counts as something the caller is waiting to hear about.
       if (!this.listening && m.toolCall.functionCalls.some((f) => f.name !== "set_topic")) this.owe();
-      this.send({ toolResponse: { functionResponses } });
+      if (functionResponses.length) this.send({ toolResponse: { functionResponses } });
     }
     if (m.goAway) this.tell("The line is about to drop. Wrap up in one sentence, then call end_call.");
   }
@@ -731,14 +762,14 @@ export class Call extends DurableObject {
       await this.ctx.storage.put("outcome", how); // saved before the line closes, because /after reads it
       await this.ctx.storage.setAlarm(Date.now() + KEEP); // then forgotten
       if (this.web) {
-        this.play({ event: "ended", how, wrote: this.messages.length > 0 });
         await within(2000, line(this.env, "webOver", (await this.record()).id)).catch((e) => console.error("settings", e.message));
       }
-      try { this.twilio?.close(1000, "done"); } catch {}
+      else try { this.twilio?.close(1000, "done"); } catch {}
       try { this.gemini?.close(1000, "done"); } catch {}
       const now = Date.now(), since = (t) => Math.round((now - t) / 1000);
       const paidSeconds = Math.ceil((now - this.began) / 1000), before = this.prior || {}; // what an earlier turn on this call used
       this.keep({ endedAt: now, paidSeconds: (before.paidSeconds || 0) + paidSeconds, voiceCost: (before.voiceCost || 0) + (this.ready ? Math.round(this.voiceCost || guessedCost(paidSeconds)) : 0), ...(this.answered && { assistantEnded: this.taken ? "transfer" : how === "collect" || how === "limit" ? "done" : how, assistantSeconds: (before.assistantSeconds || 0) + since(this.answered), ...(this.refused && { outcome: "assistant" }) }) });
+      if (this.web) await afterAssistant(this, this.left ? "done" : how).catch((e) => console.error("after the assistant", e.message));
       if (this.answered) await this.report(how);
     })());
   }
@@ -749,7 +780,7 @@ export class Call extends DurableObject {
     const label = { name: "Name", callback: "Call back", business: "Business", reason: "Needs", best_time: "Best time" };
     const body = [
       ...this.messages.map((m) => (m.urgent ? "URGENT\n" : "") + Object.keys(label).filter((k) => m[k]).map((k) => `${label[k]}: ${m[k]}`).concat((m.answers || []).map((a) => `${a.question}\n  ${a.answer}`)).join("\n")),
-      `Caller ID: ${this.web ? "none, called from your website" : this.from || "unknown"}\nLength: ${Math.floor(secs / 60)}m ${secs % 60}s\nEnded: ${this.taken ? "you took over the call" : { done: "normally", transfer: "asked for you, so it rang your cell", failed: "assistant had a problem, so it rang your cell", collect: "collect call, not accepted", limit: "collect call, not accepted: your limit is used up, or couldn't be checked" }[how]}${gaps.length ? `\nReply delay: ${sec(gaps[gaps.length >> 1])} typical, ${sec(gaps.at(-1))} slowest (add about half a second for the phone network)` : ""}`,
+      `Caller ID: ${this.web ? "none, called from your website" : this.from || "unknown"}\nLength: ${Math.floor(secs / 60)}m ${secs % 60}s\nEnded: ${this.taken ? "you took over the call" : { done: "normally", transfer: `asked for you, so it rang your ${this.web ? "open Front Desk screens" : "cell"}`, failed: `assistant had a problem${this.web ? "" : ", so it rang your cell"}`, collect: "collect call, not accepted", limit: "collect call, not accepted: your limit is used up, or couldn't be checked" }[how]}${gaps.length ? `\nReply delay: ${sec(gaps[gaps.length >> 1])} typical, ${sec(gaps.at(-1))} slowest (add about half a second for the phone network)` : ""}`,
       "TRANSCRIPT\n" + (this.lines.map((l) => `${l.who}: ${l.text.trim()}`).join("\n") || "(nothing said)"),
     ].join("\n\n");
     const who = this.messages[0]?.name || (this.web ? "a website visitor" : this.from) || "unknown caller";

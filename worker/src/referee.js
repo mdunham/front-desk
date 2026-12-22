@@ -96,6 +96,8 @@ export async function ringApi(request, env, sid, device) {
     const r = await call.referee({ type: "answer", by, round });
     return r.ok ? [200, { state: r.ring.state }] : [409, { error: r.why }];
   }
+  const web = await call.passWeb(`screen:${device}`, round); // a website call, which Twilio has no part in
+  if (web) return web.ok ? [200, { state: "passed" }] : [409, { error: web.why }];
   if (!env.TWILIO_ACCOUNT_SID || !env.TWILIO_API_KEY_SID || !env.TWILIO_API_KEY_SECRET) return [503, { error: "That isn't set up yet." }];
   // After the assistant had its turn there is only voicemail, so there's nothing to hand over.
   if ((await call.ringing())?.next === "voicemail") return [409, { error: "The assistant can't take this one again. Unanswered, it goes to voicemail." }];
