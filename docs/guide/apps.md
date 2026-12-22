@@ -1,0 +1,76 @@
+# The website and the Android app
+
+Two screens for the same thing. Both ask the server, and neither decides anything on its own.
+
+## The simple version
+
+The website and the app show the same calls and settings, with the same sign-in. When you tap a button, it asks the server. The screen shows the change only after the server confirms it. So two devices can't disagree for long, and a tap that didn't get through doesn't look like it did.
+
+## What each can do
+
+| | Website | App |
+|---|---|---|
+| Inbox, search, transcripts, Done, Remind me at 3 | Yes | Yes |
+| Turn the line on and off, and who answers | Yes | Yes |
+| Set up the assistant, test it, talk to it | Yes | Yes |
+| Live words, take over, hand off | Yes | Yes |
+| Call back | Yes | No |
+| Read texts that come in | Yes | Yes |
+| Send texts (off for now) | Yes | No |
+| Limits, blocked numbers, costs, download | Yes | No |
+| Make a rule from a conversation | Yes | No |
+| Change the topic on a call, or show one topic only | Yes | No |
+| Alerts about new messages | No | Yes, every 15 minutes or so |
+| Ring for a call | Not yet | Not yet |
+
+## The addresses they use
+
+Both use the same ones, all in `signin.js`.
+
+| Address | For |
+|---|---|
+| `/api/code`, `/api/session`, `/api/devices` | Signing in and out |
+| `/api/inbox`, `/api/conversations/...`, `/api/calls/...`, `/api/messages/.../done` | Reading and finishing calls |
+| `/api/search` | Search |
+| `/api/live` | Calls going on now |
+| `/api/calls/.../takeover`, `/handoff`, `/ring`, `/reminder` | Acting on a call |
+| `/api/line`, `/api/line/blocked`, `/api/line/favorites` | The Business line screen |
+| `/api/setup/...`, `/api/topics` | The Assistant screen |
+| `/api/setup/talk` | A WebSocket for Talk to the draft |
+| `/api/voices/...`, `/api/download/...` | Voice samples, and your data |
+
+## The website
+
+One file, `worker/src/page.html`, holds the page, its styles and its code. There is no framework and nothing to build. The Worker sends it for `/`.
+
+- **Screens** are sections of the page. The part of the address after `#` picks one: `#line`, `#assistant`, `#p12` for a conversation.
+- **`ask`** is the one function that talks to the server. Reading gives up after 20 seconds. A change is never cut off, because it may have gone through.
+- **`make`** builds what's on screen. It sets text as text, never as code, so a caller's name can't run anything.
+- **`busy`** stops a second tap while the first is still going.
+- **It refreshes** every 30 seconds. During a call, the live words refresh every 2 seconds. It stops when the page is hidden.
+- **With a poor signal** it keeps what it had and says when that was last updated.
+
+## The Android app
+
+Kotlin, with screens made in Jetpack Compose. It is in `android/app/src/main/java/com/consultmatt/frontdesk/`.
+
+| File | Its job |
+|---|---|
+| `MainActivity.kt` | Starts the app, and keeps the sign-in on the phone |
+| `Api.kt` | Every request to the server |
+| `Screens.kt` | Moving between screens, sign-in, inbox and Business line |
+| `Inbox.kt`, `History.kt`, `HistoryScreen.kt` | Calls, conversations and transcripts |
+| `Search.kt`, `Live.kt`, `LiveScreen.kt`, `WhoScreen.kt` | Search, live words, and who answers |
+| `Setup.kt`, `SetupScreen.kt` | The Assistant tab, drafts and publishing |
+| `Rules.kt`, `RulesScreen.kt`, `Topics.kt`, `TopicsScreen.kt` | Caller rules and topics |
+| `FixScreen.kt`, `Talk.kt`, `TalkScreen.kt`, `PhoneSound.kt` | Fix this, and talking to the draft |
+| `Alerts.kt` | Notices about new messages |
+
+Most features come in pairs. One file reads what the server sent and has no screen in it, so it can be tested on a computer. The other draws it.
+
+- **Sign-in** uses the same emailed code and the same kind of session as the website. The phone keeps it in the app's private storage and leaves it out of phone backups.
+- **Alerts** use Android's own job scheduler, which won't check more often than every 15 minutes. Samsung may delay it further. A locked screen shows who, and not what they said. Instant alerts need push messages (plan item 3.2).
+- **An older server.** If the app is newer than what's uploaded, a screen that needs something missing says so instead of crashing.
+- **It has one outside library beyond Android's own:** OkHttp, because Android has no built-in WebSocket and Talk to the draft needs one.
+
+It runs on Android 10 and newer.

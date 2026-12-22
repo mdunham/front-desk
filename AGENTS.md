@@ -26,6 +26,7 @@ Claude builds. Astra (through Codex) reviews. Matthew decides. He is a seasoned 
 
 - Tests pass, and the new behavior has a test. A bug fix starts with a test that fails.
 - Every important Astra finding (P0 or P1) is fixed, or answered with a reason.
+- The page in `docs/guide/` that describes what you changed is updated in the same pull request. That covers new screens, labels, limits, prices and choices of technology, with the reason for the choice. If nothing there needed changing, say so in the pull request.
 - You ran it. If it can only be proven on a real phone, add it to "Needs a real phone" in `docs/STATUS.md`. Never write that a call worked unless Matthew or a call log shows it.
 
 ## Rules that don't bend

@@ -30,7 +30,7 @@ Your cell rings first, showing your business number. Save that number as a conta
 
 While the assistant is talking, a caller can press **0** to ring your cell.
 
-Set `RING_ME_SECONDS` in `wrangler.jsonc` to 0 when you want the assistant to answer right away.
+To have the assistant answer right away, or only your cell ring, use **Who answers** on the Business line screen.
 
 ## Try to break it
 
@@ -46,7 +46,7 @@ Call at least 10 times before you give anyone the number. Check that it:
 
 ## Change what it says
 
-Edit `src/profile.js`, then run `npm run deploy`. The voice is in `wrangler.jsonc`. Limits, blocked numbers and how long transcripts are kept are on the web app's Business line screen.
+Use the Assistant screen. `docs/guide/setting-up-the-assistant.md` has worked examples. `src/profile.js` holds only the built-in setup, used until a version is published. Limits, blocked numbers and how long transcripts are kept are on the web app's Business line screen.
 
 ## Make it feel quick
 
@@ -64,6 +64,6 @@ Each call email shows the reply delay. Aim for about 1 second typical.
 - "Call back" on a conversation rings your cell. Press 1 and it calls them from your business number. A call back ends at 30 minutes.
 - At most 20 sign-in codes go out a day, 8 to one visitor, so a stranger can't flood your inbox. If a stranger uses them all up, signed-in devices keep working. To sign in on a new one that day, run `npx wrangler d1 execute DB --remote --command "DELETE FROM sign_in_codes"` in this folder.
 - No audio is recorded unless a caller leaves a voicemail.
-- It never sends texts. That needs carrier registration first.
+- It never sends texts by itself. Matthew can send one from the website once carrier registration is approved and `TEXTING` is on.
 - `npm test` runs pretend calls with no accounts. `npm run logs` shows live errors.
 - If calls cut out on Cloudflare's free plan, check the logs for a CPU limit. The $5 a month plan raises it.

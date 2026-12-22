@@ -10,7 +10,7 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 - [ ] Release phase 5 (PR 39): run Astra's phase check, then merge.
 - [ ] Upgrade Twilio (auto-recharge off) and buy one 620 number. Set "A call comes in" to POST `https://fd.consult-matt.com/voice`. Also set "Call status changes" to POST `https://fd.consult-matt.com/status`, so a hang-up ends the call everywhere. And "A message comes in" to POST `https://fd.consult-matt.com/sms`.
 - [ ] Then run the five calls in `docs/phase-1-test.md`.
-- [ ] For 6.3: finish texting registration (A2P 10DLC) and say when it's approved. Sending is built but off (`TEXTING` in `worker/wrangler.jsonc`).
+- [ ] For 6.3: finish texting registration (A2P 10DLC) and say when it's approved. Sending is built but off (`TEXTING` in `worker/wrangler.jsonc`). Claude must first fix the website's Download, which leaves out the texts Matthew sends (add `sent_texts` to the list in `download` in `worker/src/page.html`).
 - [ ] For 3.2: a free Firebase project, a Twilio key for the app and an Android signing key. The thread building 3.2 writes the exact steps.
 - [ ] For 2.7: connect Cloudflare to GitHub once. Unverified whether the GitHub billing lock affects Cloudflare's builds. Before using collect calls: a prepaid account with the calling service, automatic refill off.
 
@@ -32,6 +32,7 @@ Nothing here has taken a real call yet.
 
 ## Finished
 
+- Full documentation in `docs/guide/`: why each part was chosen, how the code works, and how to set up the assistant, with pressing 5 for one number as an example. Every pull request keeps it current (AGENTS.md). The rule and call examples were run on a local copy with pretend calls. (Dec 22, 2026)
 - 4.5: who answers (`worker/src/route.js`): you first, the assistant, or only you; ring time, work hours (off until you turn it on) and favorites, web and Android. A caller rule that picks who answers wins. "Ring on" from the design waits for app and browser ringing (3.2, 4.4). Tested with pretend calls in `npm test`, Android unit tests and a browser (Dec 22, 2026)
 - 7.3: hand a call you're on to the assistant, which takes a message, web and Android (`worker/src/handoff.js`). Calls that came in only, not ones you placed with Call back. Tested with pretend calls in `npm test` and Android unit tests; Codex reviewed it twice and both findings are fixed (Dec 22, 2026)
 - 7.2: take over a call from the assistant, web and Android (`worker/src/takeover.js`). Rings your cell; the assistant stays on until you press 1, then the caller joins you through a Twilio queue. If you drop first, they get voicemail. Tested with pretend calls in `npm test` and Android unit tests; the pretend-Twilio page can't try it (Dec 22, 2026)
