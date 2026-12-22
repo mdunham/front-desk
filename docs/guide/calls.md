@@ -90,7 +90,7 @@ The parts for apps ringing are built and tested, but no app rings yet (plan item
 
 ## While the assistant talks
 
-The server reserves money for the longest this call could cost, starts connecting to Gemini early so the greeting is ready, and only then tells Twilio to open the live audio. That order matters: the call has its time limit, shortened by a caller rule if there is one, before any audio starts. If the caller hung up while the money was being reserved, Gemini is never called and the money is given back. If the assistant can't be reached, the caller gets Matthew's cell or voicemail. From there it is the `Call` object's job. [The voice](voice.md) covers it.
+The server reserves money for the longest this call could cost, starts connecting to Gemini early so the greeting is ready, and only then tells Twilio to open the live audio. That order matters: the call has its time limit, shortened by a caller rule if there is one, before any audio starts. If the caller hung up while the money was being reserved, Gemini is never called and the money is given back. If the assistant can't be reached, the caller gets Matthew's cell or voicemail, and the money is given back too. From there it is the `Call` object's job. [The voice](voice.md) covers it.
 
 A call with the assistant ends in one of these ways, and `/after` acts on it:
 

@@ -129,7 +129,10 @@ export default {
     const call = () => env.CALL.get(env.CALL.idFromName(sid));
     // The assistant is ready, with its time limit, before Twilio is told to open the audio line. "gone" means the
     // caller hung up meanwhile. Undefined means there was trouble, so the caller gets a person or voicemail.
-    const ready = (started) => within(2000, started).catch((e) => void console.error("assistant not started", e.message));
+    const ready = (started) => within(2000, started).catch((e) => {
+      console.error("assistant not started", e.message);
+      ctx.waitUntil(call().giveUp().catch((x) => console.error("give up", x.message)));
+    });
     const handed = () => within(2000, call().handed()).catch((e) => void console.error("hand off", e.message));
     // Handing a call to the assistant ends the Dial Matthew was on, and Twilio reports that here.
     if ((url.pathname === "/ai" || url.pathname === "/dialed") && !gone() && (await handed())) {
@@ -287,11 +290,12 @@ export class Call extends DurableObject {
   async handoffDone() { await this.ctx.storage.delete("handed"); }
   // Starts a second voice for this call, adding to what is already written down.
   async warmHandoff(from) {
+    this.gaveUp = false; // an earlier start that failed has no say in this one
     const h = await this.ctx.storage.get("handed"), rec = await this.record();
     if (!h) return;
     if (this.prior && !this.over) return "ready"; // Twilio may ask twice
     // Everything left from an earlier turn on this call is dropped.
-    for (const k of Object.keys(this)) if (!["ctx", "env", "rec", "copying"].includes(k)) delete this[k];
+    for (const k of Object.keys(this)) if (!["ctx", "env", "rec", "copying", "gaveUp"].includes(k)) delete this[k];
     await this.ctx.storage.delete("outcome");
     this.prior = h;
     if (!(await this.start(from, HANDOFF_MINUTES, h.voiceCost))) return "gone";
@@ -387,9 +391,17 @@ export class Call extends DurableObject {
       await this.save({ endedAt: Date.now(), voiceCost: cost });
       return false;
     }
+    if (this.gaveUp) throw new Error("too late, the caller was sent on");
     this.minutes = minutes;
     this.begin(from);
     return true;
+  }
+  // The caller was sent on because the assistant didn't start in time. A start still under way stops, and the
+  // money set aside is given back, down to what was really used.
+  async giveUp() {
+    this.gaveUp = true;
+    if (this.queue && !this.over) return this.finish("done");
+    await this.save({ voiceCost: (await this.ctx.storage.get("handed"))?.voiceCost || 0 });
   }
   // The call's time limit, counted from when the assistant answered.
   limit() {

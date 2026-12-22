@@ -70,6 +70,18 @@ w = world({ stored: { plan: PLAN } });
 w.call.warm = async () => { throw new Error("lost"); };
 text = await w.post("/ai");
 ok("order: if the assistant can't be reached, the caller gets voicemail", /<Record/.test(text) && !/<Stream/.test(text), text);
+await settle();
+ok("order: and the money set aside is given back", w.kept.get("rec")?.voiceCost === 0, JSON.stringify(w.kept.get("rec")));
+
+// The assistant starts too slowly, so the caller is sent on. The start finishes afterwards.
+w = world({ stored: { plan: PLAN } });
+let read;
+w.call.keptPlan = () => new Promise((r) => (read = r));
+voices = 0;
+text = await w.post("/ai"); // two seconds
+read(PLAN);
+await settle();
+ok("order: a start that finishes after the caller was sent on starts no paid voice", voices === 0 && /<Record/.test(text) && w.kept.get("rec").voiceCost === 0, `${voices} ${text}`);
 
 // The same for a call Matthew hands over: the caller hangs up just before the assistant takes it.
 w = world({ stored: { plan: PLAN, handed: { ready: true, voiceCost: 700 }, ring: { round: 1, state: "gone" }, rec: { id: SID, startedAt: 1 } } });
