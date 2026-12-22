@@ -4,7 +4,7 @@ Goal: when someone calls Consult Matt, Matthew can answer from his phone or brow
 
 **Order: 1, 2, 5, 3, 4, 6, 7.** Phase 5 moved ahead of the Android app on Dec 21, 2026, because Matthew called it the big trick. To undo that, change this line back to 1 through 7. Nothing in phases 3 and 4 depends on it.
 
-If the next item waits on Matthew, skip to the next one marked **[free]**, which needs nothing from him. Items marked **[hard]** deserve the strongest model.
+If the next item waits on Matthew, skip to the next one marked **[free]**, which needs nothing from him. Items marked **[hard]** need the most care and the most tests. Matthew chooses the model (Sonnet since Dec 21, 2026, to save usage).
 
 ## Decisions already made
 
