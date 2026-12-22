@@ -123,6 +123,11 @@ export async function refereeTests({ BASE, ok, sql, post, mk, placed, twilio }) 
   c = await ringing(); r = await c.dialEnds({ CallStatus: "completed" });
   ok("referee: a hang-up Twilio reports with the dial starts nothing", /<Hangup/.test(r.text) && !/<Stream/.test(r.text), r.text);
 
+  c = await ringing(); await c.cell("1"); await c.hangup();
+  await new Promise((done) => setTimeout(done, 500));
+  r = sql(`SELECT outcome, ended_at, owner_seconds FROM calls WHERE id = '${c.q.CallSid}'`)[0];
+  ok("referee: the caller hangs up on you first: the call ends without word of the dial", r?.outcome === "owner" && r.ended_at > 0 && r.owner_seconds !== null, JSON.stringify(r));
+
   c = await ringing(); await c.cell("1"); await c.hangup(); await c.dialEnds({ DialCallStatus: "completed", DialCallDuration: "9" });
   await new Promise((done) => setTimeout(done, 500));
   r = sql(`SELECT outcome, owner_seconds FROM calls WHERE id = '${c.q.CallSid}'`)[0];

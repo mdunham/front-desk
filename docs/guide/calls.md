@@ -39,7 +39,7 @@ Twilio rings about 5 seconds longer than it is told to, so the server asks for 5
 | `/dialed` | The cell stopped ringing, and the assistant isn't next | Hang up if he took it, otherwise voicemail |
 | `/zero` | The caller pressed 0 before a voicemail | Ring the cell |
 | `/recorded` | A voicemail was left | "Thanks. Goodbye." and an email |
-| `/status` | The call changed state | Nothing. It tells the server the caller hung up |
+| `/status` | The call changed state | Nothing. It tells the server the caller hung up. If Matthew was on the call, this ends it, because Twilio often doesn't report the end of the dial when the caller hangs up first |
 | `/handoff` | Matthew gave his call to the assistant | Start the assistant to take a message |
 | `/callback...`, `/takeover...` | During Call back and Take over | See below |
 | `/sms`, `/sms/status` | A text came in, or a sent one changed state | Nothing |

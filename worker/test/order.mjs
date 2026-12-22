@@ -35,8 +35,8 @@ function world({ claim = async () => ({ minutes: 6 }), stored = {} } = {}) {
   const call = new Call({ storage, waitUntil: (p) => void Promise.resolve(p).catch(() => {}) }, env);
   const settings = { line: async (method) => (method === "claim" ? claim(call) : {}) };
   env.CALL = { idFromName: (n) => n, get: (n) => (n === SID ? call : settings) };
-  const post = async (path) => {
-    const p = { CallSid: SID, From: FROM, To: "+16205550999", CallStatus: "in-progress" }, url = "http://desk.test" + path;
+  const post = async (path, more) => {
+    const p = { CallSid: SID, From: FROM, To: "+16205550999", CallStatus: "in-progress", ...more }, url = "http://desk.test" + path;
     const sig = createHmac("sha1", TOKEN).update(url + Object.keys(p).sort().map((k) => k + p[k]).join("")).digest("base64");
     const r = await worker.fetch(new Request(url, { method: "POST", body: new URLSearchParams(p), headers: { "x-twilio-signature": sig } }), env, { waitUntil: (w) => void Promise.resolve(w).catch(() => {}) });
     return r.text();
@@ -89,6 +89,28 @@ voices = 0;
 text = await w.post("/handoff");
 await settle();
 ok("order: a hang-up during a hand off starts no paid voice, and keeps the earlier cost", voices === 0 && /<Hangup/.test(text) && w.kept.get("rec").voiceCost === 700, `${voices} ${text}`);
+
+// Matthew takes the call and the caller hangs up first. Twilio reports the hang-up, but often not the Dial.
+const took = (next) => ({ stored: { rec: { id: SID, startedAt: Date.now() - 95e3, outcome: "owner", ownerAt: Date.now() - 90e3 }, ring: { round: 1, state: "owner", by: "cell", owner: true, next } } });
+for (const [next, leg] of [["assistant", "cellFirst"], ["voicemail", "cellLast"]]) {
+  w = world(took(next));
+  await w.post("/status", { CallStatus: "completed" });
+  const rec = w.kept.get("rec");
+  ok(`order: the caller hangs up on you first, and the call still ends (${next} next)`, rec.endedAt > 0 && rec.outcome === "owner" && Math.abs(rec.ownerSeconds - 90) <= 1 && rec[leg] === rec.ownerSeconds, JSON.stringify(rec));
+  ok(`order: and it can't be handed off any more (${next} next)`, (await w.call.startHandoff()).why === "gone");
+}
+await w.post("/dialed", { CallStatus: "completed", DialCallDuration: "88" });
+await settle();
+ok("order: Twilio's own time for the call replaces ours", w.kept.get("rec").ownerSeconds === 88 && w.kept.get("rec").cellLast === 88, JSON.stringify(w.kept.get("rec")));
+
+w = world(took("assistant"));
+await w.call.startHandoff();
+await w.post("/status", { CallStatus: "completed" });
+ok("order: hanging up while you hand the call off ends it too", (await w.call.readyHandoff()) === false && Math.abs(w.kept.get("rec").ownerSeconds - 90) <= 1, JSON.stringify(w.kept.get("rec")));
+
+w = world({ stored: { rec: { id: SID, startedAt: 1, outcome: "owner", ownerAt: Date.now() - 30e3 }, ring: { round: 1, state: "timeout", next: "assistant" } } });
+await w.post("/status", { CallStatus: "completed" });
+ok("order: a call you took over from the assistant ends too, without counting a second cell ring", w.kept.get("rec").endedAt > 0 && w.kept.get("rec").cellFirst === undefined, JSON.stringify(w.kept.get("rec")));
 
 // How long the call lasts, on a pretend clock. The voice answers, so only the limit can end it.
 const lasts = async (w, before = async () => {}) => {

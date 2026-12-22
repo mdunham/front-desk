@@ -276,11 +276,22 @@ export class Call extends DurableObject {
     if (!(await this.ctx.storage.getAlarm())) await this.ctx.storage.setAlarm(Date.now() + KEEP);
     // A caller who hung up before the audio line opened leaves no voice running.
     if (event.type === "hangup" && this.queue && !this.twilio) this.finish("done");
+    if (event.type === "hangup") await this.ownerOff(before).catch((e) => console.error("call not saved", e.message));
     if (event.type === "connect" && r.ok) await this.ownerOn({ id: event.id }).catch((e) => console.error("call not saved", e.message));
     return r;
   }
   // Matthew is on the call. An assistant that had it first will have marked it ended.
   ownerOn(more) { return this.save({ ...more, outcome: "owner", ownerAt: Date.now(), endedAt: undefined }); }
+  // The caller hung up on Matthew. Twilio often doesn't report the Dial then, so the call ends here, with the
+  // time since he took it. If the Dial is reported after all, its own time replaces this.
+  async ownerOff(ring) {
+    const rec = await this.record();
+    if (rec.outcome !== "owner" || rec.endedAt) return;
+    // While he is handing the call over, the time he took it is with the hand off's marks.
+    const from = rec.ownerAt || (rec.ownerSeconds === undefined && (await this.ctx.storage.get("handed"))?.ownerAt), now = Date.now();
+    const seconds = from && Math.round((now - from) / 1000);
+    await this.save({ endedAt: now, ...(from && { ownerSeconds: seconds, ...(ring?.state === "owner" && { [ring.next === "voicemail" ? "cellLast" : "cellFirst"]: seconds }) }) });
+  }
 
   // Handing the call to the assistant. The marks are in handoff.js.
   startHandoff() { return marks.start(this); }
