@@ -281,7 +281,7 @@ fun InboxList(
             }
         }
         if (error.isNotEmpty()) Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (updated > 0) "$error Last updated ${time(updated)}." else error, Modifier.weight(1f), style = Small, color = Red)
+            Text(stale(error, updated), Modifier.weight(1f), style = Small, color = Red)
             TextButton(retry, Modifier.heightIn(min = 48.dp)) { Text("Try again") }
         }
         when {
@@ -335,9 +335,13 @@ private fun LineScreen(api: Api, showing: Boolean, alerts: Alerts, back: () -> U
     var error by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var again by remember { mutableIntStateOf(0) }
+    var updated by remember { mutableStateOf(0L) }
     val scope = rememberCoroutineScope()
     fun took(reply: Reply) {
-        if (reply.ok) off = lineOff(reply.body)
+        if (reply.ok) {
+            off = lineOff(reply.body)
+            updated = System.currentTimeMillis()
+        }
         error = if (reply.ok) "" else reply.error
         if (!api.signedIn) signedOut()
     }
@@ -347,7 +351,7 @@ private fun LineScreen(api: Api, showing: Boolean, alerts: Alerts, back: () -> U
         took(withContext(Dispatchers.IO) { api.line() })
         busy = false
     }
-    LinePanel(off, busy, error, back, retry = { again++ }, set = { want ->
+    LinePanel(off, busy, error, back, updated = updated, retry = { again++ }, set = { want ->
         busy = true
         scope.launch {
             val reply = withContext(Dispatchers.IO) { api.setLineOff(want) }
@@ -370,7 +374,7 @@ private fun LineScreen(api: Api, showing: Boolean, alerts: Alerts, back: () -> U
 }
 
 @Composable
-fun LinePanel(off: Boolean?, busy: Boolean, error: String, back: () -> Unit, retry: () -> Unit, set: (Boolean) -> Unit, signOut: () -> Unit, alerts: @Composable () -> Unit = {}) {
+fun LinePanel(off: Boolean?, busy: Boolean, error: String, back: () -> Unit, retry: () -> Unit, set: (Boolean) -> Unit, signOut: () -> Unit, alerts: @Composable () -> Unit = {}, updated: Long = 0) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         TextButton(back, Modifier.sizeIn(minHeight = 48.dp)) { Text("Back to inbox") }
         Text("Business line", style = Heading)
@@ -391,8 +395,9 @@ fun LinePanel(off: Boolean?, busy: Boolean, error: String, back: () -> Unit, ret
                 Action(if (off) "Turn line on" else "Turn line off", !busy) { set(!off) }
             }
         }
-        if (error.isNotEmpty()) Text(error, style = Strong, color = Red)
-        if (off == null && !busy) Action("Try again", true, onClick = retry)
+        // The switch above may be old news. Say from when.
+        if (error.isNotEmpty()) Text(stale(error, if (off != null) updated else 0), style = Strong, color = Red)
+        if ((off == null || error.isNotEmpty()) && !busy) Action("Try again", true, onClick = retry)
         alerts()
         Text("Limits, blocked numbers and costs are on the website.", style = Small, color = Muted)
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Panel).padding(16.dp)) {

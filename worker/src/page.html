@@ -104,7 +104,7 @@ article .tags { margin-top: 12px }
 @media (max-width: 480px) { .set.long { flex-direction: column; align-items: stretch; gap: 10px } .set.long select { max-width: none } #line .set.long button { justify-content: center } }
 @media (min-width: 761px) { #calls .line { display: grid; grid-template-columns: 88px 1fr; gap: 12px; align-items: baseline } }
 #error { color: var(--missed); font-weight: 600; margin: 20px 0 0 }
-main.wide #error { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); margin: 0; padding: 10px 16px; border: 1px solid var(--line); border-radius: 12px; background: #fff }
+main.wide #error, #line:not([hidden]) ~ #error { position: fixed; width: max-content; max-width: calc(100vw - 32px); box-sizing: border-box; bottom: 16px; left: 50%; transform: translateX(-50%); margin: 0; padding: 10px 16px; border: 1px solid var(--line); border-radius: 12px; background: #fff }
 main.search { max-width: 680px; padding-top: 28px }
 .texted { white-space: pre-wrap; overflow-wrap: anywhere }
 #line h1 { font-size: 24px; margin: 0 }
@@ -375,9 +375,16 @@ const waiting = { get: () => +sessionStorage.getItem("codeSent") > Date.now() - 
 
 async function ask(method, path, body) {
   try {
-    const r = await fetch(path, { method, ...(body && { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) });
+    // A read that hangs on a weak signal gives up, so the screen can say so. A change is never cut off.
+    const r = await fetch(path, { method, ...(method === "GET" && { signal: AbortSignal.timeout(20e3) }), ...(body && { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) });
     return { status: r.status, ok: r.ok, ...(await r.json()) };
   } catch { return { status: 0, ok: false, error: "Can't reach Front Desk. Check your connection." }; }
+}
+const heard = {}; // when each section last got what it shows from the server
+// A read failed: whatever is still on screen says how old it is.
+function lost(r) {
+  const t = heard[["inbox", "line"].find((s) => !$(s).hidden)];
+  error(t ? `${r.error} Last updated ${day(t) === "Today" ? "" : `${day(t)}, `}${clock(t)}.` : r.error);
 }
 // One tap, one request: buttons are off until the server answers.
 async function busy(work) {
@@ -396,6 +403,7 @@ const route = () => location.hash.match(/^#(p\d+|CA[0-9a-f]{32})(?:\/(CA[0-9a-f]
 const openId = () => route()[1];
 function forget() {
   offFlag(false);
+  delete heard.inbox; delete heard.line;
   asked++; drawn = ""; about = ""; $("about").hidden = true;
   ruleFor = null; $("tryNumber").value = ""; $("testNumber").value = ""; $("testWords").value = "";
   stopTalk(); $("talked").replaceChildren(); $("talkState").textContent = "";
@@ -592,14 +600,15 @@ async function load() {
   ]);
   if (mine !== asked) return; // something newer was asked for
   if (list.status === 401 || one?.status === 401) return show(waiting.get() ? "enter" : "start");
-  if (!list.ok) return error(list.error);
+  if (!list.ok) return lost(list);
   if (devices) return showDevices(list.devices);
   if (list.lineOff !== undefined) offFlag(list.lineOff);
   // A retired topic whose last tag was just removed can't be picked any more.
   if (about && !list.topics.some((t) => String(t.id) === about)) { about = ""; return load(); }
-  if (one && !one.ok && one.status !== 404) return error(one.error);
+  if (one && !one.ok && one.status !== 404) return lost(one);
   error();
   show("inbox");
+  heard.inbox = Date.now();
   $("inbox").className = id ? "open" : "";
   for (const b of document.querySelectorAll("[data-filter]")) {
     const n = list.counts[b.dataset.filter];
@@ -1198,8 +1207,9 @@ const offFlag = (off) => { $("offFlag").hidden = !off; };
 function showLine(r, mine) {
   if (mine !== undefined && mine !== asked) return;
   if (r.status === 401) return show(waiting.get() ? "enter" : "start");
-  if (!r.ok) return error(r.error);
+  if (!r.ok) return lost(r);
   error();
+  heard.line = Date.now();
   const { settings: s, costs: c } = r;
   $("lineNumber").textContent = r.number ? `${phone(r.number)}. ` : "";
   $("limit").textContent = `$${s.monthlyLimit} limit`;
@@ -1359,6 +1369,7 @@ onhashchange = () => { stopTalk("Stopped."); audio.pause(); closeConfirm(); erro
 const refresh = () => { if (!document.hidden && !$("nav").hidden) load(); };
 setInterval(refresh, 30e3);
 document.addEventListener("visibilitychange", refresh);
+addEventListener("online", () => load()); // also before sign-in, where nothing else asks again
 load();
 </script>
 </body>

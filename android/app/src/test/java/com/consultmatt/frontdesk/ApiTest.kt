@@ -136,4 +136,10 @@ class ApiTest {
         assertEquals("Yesterday", time(now - 86_400_000, now, zone, Locale.US))
         assertEquals("Dec 20", time(now - 2 * 86_400_000, now, zone, Locale.US))
     }
+
+    @Test fun oldInformationSaysWhenItIsFrom() {
+        val now = 1_798_000_000_000
+        assertEquals("No signal.", stale("No signal.", 0, now))
+        assertEquals("No signal. Last updated ${time(now - 60_000, now)}.", stale("No signal.", now - 60_000, now))
+    }
 }
