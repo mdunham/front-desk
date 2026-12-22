@@ -15,13 +15,14 @@ import { describeTests } from "./describe.mjs";
 import { topicsTests } from "./topics.mjs";
 import { talkTests } from "./talk.mjs";
 import { collectRuleTests, collectTests } from "./collect.mjs";
+import { refereeRuleTests, refereeTests } from "./referee.mjs";
 const TOKEN = "test-token", PORT = 8799, BASE = `http://127.0.0.1:${PORT}`, emails = [];
 let script = "ok", fails = 0, seen = {}, usage = null, refused = 0;
 const ok = (n, c, x = "") => { console.log(c ? "PASS" : "FAIL", n, c ? "" : x); if (!c) fails++; };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const placed = []; let twilio = 201; // what pretend Twilio's REST API was asked, and how it answers
 const writer = { asked: [], status: 200, reply: {} }; // the pretend text model
-const mock = createServer((q, r) => { let b = ""; q.on("data", (d) => (b += d)); q.on("end", () => { if (q.url.startsWith("/text/")) { writer.asked.push({ url: q.url, key: q.headers["x-goog-api-key"], body: JSON.parse(b) }); return r.writeHead(writer.status).end(JSON.stringify({ candidates: [{ content: { parts: [{ text: typeof writer.reply === "string" ? writer.reply : JSON.stringify(writer.reply) }] } }], usageMetadata: { promptTokenCount: 1000, candidatesTokenCount: 200 } })); } if (q.url.endsWith("/Calls.json")) { placed.push({ url: q.url, auth: q.headers.authorization, form: Object.fromEntries(new URLSearchParams(b)) }); return r.writeHead(twilio).end("{}"); } if (q.url.startsWith("/voices/")) return r.end("0123456789"); if (script === "nomail") return r.writeHead(500).end(); emails.push(JSON.parse(b)); r.end("{}"); }); });
+const mock = createServer((q, r) => { let b = ""; q.on("data", (d) => (b += d)); q.on("end", () => { if (q.url.startsWith("/text/")) { writer.asked.push({ url: q.url, key: q.headers["x-goog-api-key"], body: JSON.parse(b) }); return r.writeHead(writer.status).end(JSON.stringify({ candidates: [{ content: { parts: [{ text: typeof writer.reply === "string" ? writer.reply : JSON.stringify(writer.reply) }] } }], usageMetadata: { promptTokenCount: 1000, candidatesTokenCount: 200 } })); } if (/\/Calls(\/CA[0-9a-f]{32})?\.json$/.test(q.url)) { placed.push({ url: q.url, auth: q.headers.authorization, form: Object.fromEntries(new URLSearchParams(b)) }); return r.writeHead(twilio).end("{}"); } if (q.url.startsWith("/voices/")) return r.end("0123456789"); if (script === "nomail") return r.writeHead(500).end(); emails.push(JSON.parse(b)); r.end("{}"); }); });
 const wss = new WebSocketServer({ noServer: true });
 mock.on("upgrade", (q, s, h) => script === "down" ? s.end("HTTP/1.1 503 no\r\n\r\n") : setTimeout(() => wss.handleUpgrade(q, s, h, (w) => {
   seen = { url: q.url, audio: 0, msgs: [], texts: [] };
@@ -101,6 +102,7 @@ try {
   matchingTests(ok);
   explainTests(ok);
   collectRuleTests(ok);
+  refereeRuleTests(ok);
   ok("unsigned request refused", (await post("/voice", mk(), false)).status === 403);
   ok("made-up audio link refused", await new Promise((r) => { const w = new WebSocket(`ws://127.0.0.1:${PORT}/media/CA${"a".repeat(32)}/${"b".repeat(40)}`); w.on("open", () => r(false)); w.on("error", () => r(true)); }));
   let q = mk(), v = await post("/voice", q); sids.ring = q.CallSid;
@@ -194,6 +196,7 @@ try {
   await describeTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), writer });
   await talkTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), seen: () => seen, script: (s) => (script = s), refused: () => refused });
   await topicsTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), post, mk, call, seen: () => seen });
+  await refereeTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), post, mk, placed, twilio: (s) => (twilio = s) });
   await collectTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), post, mk, seen: () => seen, hold: () => (script = "hold") });
 } catch (e) { fails++; console.log("FAIL crashed", e, log.slice(-2500)); }
 try { process.kill(-srv.pid); } catch {}
