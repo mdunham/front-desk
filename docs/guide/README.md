@@ -7,6 +7,7 @@ The full explanation of what was built, why each part was chosen, and how the co
 | [Setting up the assistant](setting-up-the-assistant.md) | Change what callers hear, with worked examples. Includes pressing 5 to accept a call from one number |
 | [Why these parts](why-this-stack.md) | Explain why it runs on Cloudflare, Twilio and Gemini, and what the other choices were |
 | [What happens on a call](calls.md) | Follow a call from the first ring to the last email |
+| [Calls from the website](website-calls.md) | Know how a visitor can talk from their browser with no phone |
 | [The voice](voice.md) | Know how a phone call and an AI model talk to each other |
 | [How the assistant decides what to say](assistant.md) | Know how versions, caller rules and topics work in the code |
 | [Data, sign-in and costs](data-and-security.md) | Know what is kept, who can see it, and what stops a surprise bill |
@@ -48,7 +49,7 @@ flowchart LR
 
 | Folder | What is in it |
 |---|---|
-| `worker/src/` | The server. 29 small JavaScript files, plus `page.html`, which is the whole website |
+| `worker/src/` | The server. 30 small JavaScript files, plus `page.html`, which is the whole website |
 | `worker/migrations/` | The database's structure, as numbered steps |
 | `worker/test/` | Pretend Twilio, Gemini and email, and the tests that use them |
 | `worker/pretend-twilio/` | A page for calling the assistant from a laptop with no phone account |
@@ -62,6 +63,7 @@ Inside `worker/src/`:
 | File | Its job |
 |---|---|
 | `index.js` | Every address Twilio calls, and the `Call` object that runs one call |
+| `webcall.js` | Calls that start from the button on consult-matt.com |
 | `route.js` | Who answers: Matthew first, the assistant, or only Matthew |
 | `referee.js` | Makes sure only one phone or the assistant gets a ringing call |
 | `voice.js`, `audio.js` | Connecting to Gemini, and converting sound between it and the phone network |

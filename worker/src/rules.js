@@ -1,6 +1,6 @@
 // Caller rules (docs/ASSISTANT.md): who, when, and what changes. The first rule that matches is the only one used.
 // Caller ID can be faked, so a rule changes how a call goes, never what a caller is trusted with.
-import { personNumber } from "./store.js";
+import { personNumber, isWeb } from "./store.js";
 import { inCentral } from "./reminders.js";
 import { validAccept } from "./collect.js";
 
@@ -65,6 +65,7 @@ const is = (w, number, groups, before) =>
   : (w.numbers ?? groups.find((g) => g.name === w.group)?.numbers ?? []).includes(number);
 
 export function matchRule({ rules = [], groups = [] }, { from = "", to = "" }, now, before) {
+  if (isWeb(from)) return null; // no number to go by, and it isn't hiding one either
   const number = personNumber(from, to);
   return rules.find((r) => !r.off && is(r.who, number, groups, before) && during(r.when, now)) ?? null;
 }
