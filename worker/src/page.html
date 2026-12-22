@@ -666,11 +666,15 @@ function sentText(t) {
 async function sendText() {
   const key = $("say").dataset.for, body = $("say").value.trim();
   if (!body) return;
-  const draft = (drafts[key] = { body, id: drafts[key]?.id || crypto.randomUUID() });
+  const was = drafts[key], id = was?.id && was.sent === body ? was.id : crypto.randomUUID();
+  const draft = (drafts[key] = { body, sent: body, id });
   keepDrafts();
-  const r = await ask("POST", `/api/conversations/${key}/text`, { id: draft.id, body });
-  if (r.ok && r.state !== "failed") { delete drafts[key]; if ($("say").dataset.for === key && $("say").value.trim() === body) $("say").value = ""; }
-  else if (r.ok) delete draft.id; // it didn't go, so the next press is a new try
+  const r = await ask("POST", `/api/conversations/${key}/text`, { id, body });
+  if (r.ok && r.state !== "failed") {
+    if ($("say").dataset.for === key && $("say").value.trim() === body) $("say").value = "";
+    if (drafts[key]?.body.trim() === body || drafts[key] === draft) delete drafts[key];
+    else if (drafts[key]) delete drafts[key].id; // newer words, still being written
+  } else if (r.ok) delete drafts[key]?.id; // it didn't go, so the next press is a new try
   keepDrafts();
   await load();
   if (!r.ok && r.status !== 401) error(r.status ? r.error : `${r.error} Pressing Send again won't text twice.`);
@@ -1350,7 +1354,7 @@ const send = () => busy(async () => {
 });
 $("send").onclick = $("again").onclick = send;
 $("everywhere").onclick = () => busy(() => signOut("/api/devices"));
-$("say").oninput = () => { drafts[$("say").dataset.for] = { body: $("say").value }; keepDrafts(); };
+$("say").oninput = () => { drafts[$("say").dataset.for] = { ...drafts[$("say").dataset.for], body: $("say").value }; keepDrafts(); };
 $("compose").onsubmit = (e) => { e.preventDefault(); busy(sendText); };
 $("enter").onsubmit = (e) => {
   e.preventDefault();
