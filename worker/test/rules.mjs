@@ -1,6 +1,7 @@
 // Caller rules. Run by run.mjs.
 import { WebSocket } from "ws";
 import { planFor } from "../src/setup.js";
+import { explain } from "../src/rules.js";
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const MOM = "+16205550142", SUPPLIER = "+16205550143", BOTH = "+16205550144";
@@ -35,6 +36,21 @@ export function matchingTests(ok) {
 
   const plan = planFor(env, { id: 1, data: { rules: [rule("Secret rule name", { numbers: [MOM] }, { then: { greetingOpen: "Hi Mom.", facts: [{ title: "Hours", text: "Always." }], urgent: true, minutes: 3 } })] } }, { from: MOM });
   ok("rules: what it changes, and the automated notice stays", plan.greeting.startsWith("Hi Mom. I'm Matthew's automated assistant") && plan.instructions.includes("- Hours: Always.") && !plan.instructions.includes("500 dollars") && plan.urgent && plan.minutes === 3 && !plan.instructions.includes("Secret rule name"), x(plan.greeting));
+}
+
+// "Try a number" says what happened to every rule.
+export function explainTests(ok) {
+  const rules = [
+    { name: "Off", off: true, who: { numbers: [MOM] }, then: {} },
+    { name: "Suppliers", who: { group: "Suppliers" }, then: {} },
+    { name: "Nights", who: { numbers: [MOM] }, when: { days: [5], from: "22:00", to: "06:00" }, then: {} },
+    { name: "Mom", who: { numbers: [MOM] }, then: {} },
+    { name: "Later", who: { numbers: [MOM] }, then: {} },
+  ];
+  const got = (time) => explain({ rules, groups: [{ name: "Suppliers", numbers: [SUPPLIER] }] }, MOM, time, false);
+  const noon = got({ day: 1, time: "12:00" }), x = JSON.stringify(noon);
+  ok("try: the first match is used, and each rule says why or why not", noon.rule === "Mom" && /off/i.test(noon.checks[0].why) && /group "Suppliers"/.test(noon.checks[1].why) && /day or at this time/.test(noon.checks[2].why) && /used/.test(noon.checks[3].why) && /above/.test(noon.checks[4].why), x);
+  ok("try: a chosen day and time is read as Central, across midnight", got({ day: 6, time: "03:00" }).rule === "Nights" && got({ day: 5, time: "03:00" }).rule === "Mom");
 }
 
 export async function rulesTests({ BASE, ok, emails, sql, post, mk, seen }) {
@@ -132,4 +148,28 @@ export async function rulesTests({ BASE, ok, emails, sql, post, mk, seen }) {
   await post("/voice", one); await wait(700); await post("/voice", two); await wait(700);
   ok("rules: first call, then a returning caller", called(one.CallSid).rule === "New" && called(two.CallSid).rule === "Back", x([called(one.CallSid), called(two.CallSid)]));
   await publish({});
+
+  // What the screen sends: numbers typed any usual way, and "Try a number".
+  const typed = { rules: [{ name: "Mom", who: { numbers: ["(620) 555-0142"] }, then: {} }, { name: "Pals", who: { group: "Pals" }, then: {} }], groups: [{ name: "Pals", numbers: ["620.555.0143"] }] };
+  const tried = (number, more) => go("POST", "/api/setup/try", { ...typed, number, ...more });
+  let t = await tried("620-555-0143");
+  ok("try: answers for the rules on the screen, without saving them", t.status === 200 && t.rule === "Pals" && t.number === SUPPLIER && !(await go("GET", "/api/setup")).draft, x(t));
+  t = await tried("");
+  ok("try: an empty number is a withheld one", t.status === 200 && t.rule === null && t.number === null, x(t));
+  ok("try: half a number or half a time is refused", (await tried("555")).status === 400 && (await tried(MOM, { when: { day: 1 } })).status === 400);
+  await go("PUT", "/api/line/blocked", { number: MOM });
+  t = await tried(MOM);
+  ok("try: a blocked number is said to be blocked first", /blocked/.test(t.first), x(t));
+  await go("DELETE", "/api/line/blocked", { number: MOM });
+  const bad = await go("PUT", "/api/setup/draft", { data: { rules: [{ name: "Mom", who: { numbers: ["12"] }, then: {} }] }, base: version });
+  ok("rules: a number that isn't one is named", bad.status === 400 && /"12" in the rule "Mom"/.test(bad.error), x(bad));
+  const saved = await publish(typed);
+  ok("rules: typed numbers are saved in one form", saved.live?.data.rules[0].who.numbers[0] === MOM && saved.live.data.groups[0].numbers[0] === SUPPLIER, x(saved));
+  await publish({});
+
+  // The phone company vouching for a number is kept with the call and shown, nothing more.
+  const vouched = { ...from("+16205550166"), StirVerstat: "TN-Validation-Passed-A" }, not = { ...from("+16205550167"), StirVerstat: "TN-Validation-Passed-B" };
+  await post("/voice", vouched); await post("/voice", not); await wait(700);
+  const marks = await Promise.all([vouched, not].map(async (c) => (await go("GET", `/api/calls/${c.CallSid}`)).call?.verified));
+  ok("verified: only a full pass is marked", marks[0] === true && marks[1] === false, x(marks));
 }

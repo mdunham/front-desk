@@ -92,7 +92,9 @@ export default {
       // The rule is picked once, here, and kept for the rest of the call.
       const picked = within(2000, livePlan(env, { from, to, id: sid }).then((plan) => env.CALL.get(env.CALL.idFromName(sid)).keepPlan(plan)))
         .catch((e) => void console.error("setup", e.message));
-      const [, caller, plan] = await Promise.all([save(), ask("arrive", from, to), picked]); // saved before anything else can fail
+      // "A" means the caller's own phone company vouches for the number. Shown, never trusted.
+      const verified = p.get("StirVerstat") === "TN-Validation-Passed-A";
+      const [, caller, plan] = await Promise.all([save(verified ? { verified } : {}), ask("arrive", from, to), picked]); // saved before anything else can fail
       // A transferred call that your cell forwards straight back would loop forever. Send it to voicemail.
       if (from === to) return twiml(voicemail());
       // Blocked callers never ring Matthew or cost assistant time, but someone blocked by mistake can still leave word.

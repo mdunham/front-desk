@@ -156,6 +156,25 @@ textarea { display: block; width: 100%; box-sizing: border-box; margin-bottom: 1
 #publishBar { position: sticky; bottom: 0; margin-top: 20px; padding: 12px 0; background: #fff; border-top: 1px solid var(--line) }
 #assistant #draftState { margin: 0 0 10px; font-weight: 600; color: var(--ink) }
 #past li button { min-height: 44px; font-size: 15px; padding: 0 16px }
+#panels { margin: 16px 0 4px }
+#callers input, .rule select, .rule textarea { font-size: 16px; letter-spacing: 0 }
+#callers input { height: 44px; margin-bottom: 12px }
+#callers input[type=checkbox] { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--ink) }
+.rule, .group { margin-bottom: 10px; padding: 4px 16px 12px; border: 1px solid var(--line); border-radius: 14px }
+.group { padding-top: 12px }
+.rule summary { display: block; padding: 8px 0 0; text-decoration: none; overflow-wrap: anywhere }
+.rule summary b { display: block; font-size: 17px } .rule summary span { display: block; font-size: 14px; color: var(--muted) }
+.rule.off summary b { color: var(--muted) }
+.rule label, .rule .label { display: block; margin: 12px 0 6px }
+.rule select, #try select { width: 100%; max-width: none; margin-bottom: 4px }
+.rule .check { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0; font-weight: 600 }
+.days { display: flex; flex-wrap: wrap; gap: 0 14px }
+.rule .row button, .rule > div button, .group button { min-height: 44px; padding: 0 14px; font-size: 15px }
+.rule .item { border: 0; padding: 0 }
+.faked { padding: 10px 12px; border-radius: 10px; background: var(--panel); color: var(--ink); font-weight: 600 }
+#try .row { align-items: center; flex-wrap: nowrap } #try input { margin-bottom: 10px } #try .row input { margin: 0 } #try .row input { width: 140px; flex: none } #try select { flex: 1; min-width: 0 }
+#rules { margin-top: 14px } #tried ul { margin: 8px 0 0 }
+#tried li { display: block; padding: 8px 0; font-size: 14px }
 [hidden] { display: none !important }
 </style>
 </head>
@@ -227,6 +246,8 @@ textarea { display: block; width: 100%; box-sizing: border-box; margin-bottom: 1
 <section id="assistant" hidden>
   <h1>Assistant</h1>
   <p>Callers hear the published version. A draft is only for you.</p>
+  <div class="filters" id="panels" role="group" aria-label="What to set up"><button type="button" data-panel="answers">How it answers</button><button type="button" data-panel="callers">Caller rules</button></div>
+  <div id="answers">
   <article class="blue" id="heard"><div class="head"><div class="label blue"><span class="mark" aria-hidden="true"></span>Callers will hear</div></div><p id="heardText" aria-live="polite"></p></article>
   <h2>Voice</h2>
   <div id="voices" role="group" aria-label="Voice"></div>
@@ -251,6 +272,23 @@ textarea { display: block; width: 100%; box-sizing: border-box; margin-bottom: 1
   <h2>Your instructions</h2>
   <label class="unseen" for="own">Your instructions</label><textarea id="own" rows="5" maxlength="2000" placeholder="For example: offer Thursday visits first."></textarea>
   <p>Plain sentences. A caller could be told anything written here.</p>
+  </div>
+  <div id="callers" hidden>
+  <p>The first rule that matches a caller is the only one used. Blocked numbers are checked before any rule, and anyone can still press 0 to try you.</p>
+  <div id="rules"></div>
+  <button type="button" class="plain add" id="addRule">Add a rule</button>
+  <h2>Groups</h2>
+  <p>A named list of numbers that rules can share, such as Suppliers.</p>
+  <div id="groups"></div>
+  <button type="button" class="plain add" id="addGroup">Add a group</button>
+  <h2>Try a number</h2>
+  <p>Checks the rules as they are on this screen. Times are Central. Leave the number empty to try a withheld one.</p>
+  <form id="try">
+    <label class="unseen" for="tryNumber">Number to try</label><input id="tryNumber" type="tel" autocomplete="off" maxlength="24" placeholder="Phone number">
+    <div class="row"><select id="tryDay" aria-label="Day"></select><input id="tryTime" type="time" aria-label="Time, Central" value="12:00" hidden><button>Try</button></div>
+  </form>
+  <div id="tried" aria-live="polite"></div>
+  </div>
   <div id="publishBar">
     <p id="draftState" role="status"></p>
     <div class="row"><button type="button" class="plain" id="saveDraft">Save draft</button><button type="button" id="publish">Publish</button></div>
@@ -270,6 +308,7 @@ textarea { display: block; width: 100%; box-sizing: border-box; margin-bottom: 1
       <h1 id="title"></h1>
       <p id="sub"></p>
       <div id="callBack" role="status"></div>
+      <div id="makeRule"></div>
       <div id="calls"></div>
     </div>
   </section>
@@ -315,7 +354,8 @@ const openId = () => route()[1];
 function forget() {
   offFlag(false);
   asked++; drawn = "";
-  for (const id of ["rows", "callBack", "calls", "title", "sub", "hits", "count", "blocked", "lineNumber", "total", "parts"]) $(id).replaceChildren();
+  ruleFor = null; $("tryNumber").value = "";
+  for (const id of ["rules", "groups", "tried", "makeRule", "rows", "callBack", "calls", "title", "sub", "hits", "count", "blocked", "lineNumber", "total", "parts"]) $(id).replaceChildren();
   setup = null; dirty = false; audio.pause();
   for (const id of ["voices", "past", "heardText", "draftState", "facts", "questions"]) $(id).replaceChildren();
   for (const id of ["greetingOpen", "greetingClose", "manner", "own"]) $(id).value = "";
@@ -403,7 +443,7 @@ function card(call, next, head, { dated, link, tagged } = {}) {
     make("div", { className: "head" },
       make("div", { className: `label ${color}` }, color === "blue" && make("span", { className: "mark", ariaHidden: "true" }), text),
       make("time", { className: "quiet", textContent: dated ? `${day(call.at)}, ${clock(call.at)}` : clock(call.at) })),
-    ...lines, tagged && call.rule && make("div", { className: "quiet who", textContent: `Rule: ${call.rule}` }), tags.length && make("div", { className: "tags" }, ...tags), more.length && make("div", { className: "actions" }, ...more), waiting && remind);
+    ...lines, tagged && (call.rule || call.verified) && make("div", { className: "quiet who", textContent: [call.verified && "Number verified", call.rule && `Rule: ${call.rule}`].filter(Boolean).join(". ") }), tags.length && make("div", { className: "tags" }, ...tags), more.length && make("div", { className: "actions" }, ...more), waiting && remind);
 }
 // The message first, then what was said.
 function said(one, head) {
@@ -462,6 +502,9 @@ async function load() {
   const head = { name: one?.name, company: one?.company || one?.call?.messages.findLast((m) => m.company)?.company };
   $("sub").textContent = one?.ok ? [head.company, one.name && phone(one.number)].filter(Boolean).join(", ") : id ? "That conversation isn't here any more." : first ? "Calls will appear here after someone calls your business line." : list.conversations.length ? "Select a conversation." : "";
   $("callBack").replaceChildren(...(one?.callBack ? [callBack(one.callBack, sid ? one.conversation : id)] : []));
+  // A withheld number can't have a rule of its own.
+  const caller = one?.ok && (sid ? one.conversation : id).startsWith("p") && one.number;
+  $("makeRule").replaceChildren(...(caller ? [make("div", { className: "actions" }, button("Make a rule for this caller", () => { ruleFor = { number: caller, name: head.name || phone(caller) }; location.hash = "#assistant"; }))] : []));
   $("calls").replaceChildren(...(one?.ok ? (sid ? said(one, head) : timeline(one, head, id)) : []));
 }
 
@@ -527,6 +570,8 @@ async function showAssistant(mine) {
   // Unsaved typing survives a look at another tab. An old draft is refused when saved.
   if (!dirty) fill(r);
   show("assistant");
+  if (ruleFor) ruleForCaller(ruleFor);
+  ruleFor = null;
 }
 function fill(r) {
   setup = r; dirty = false;
@@ -536,6 +581,9 @@ function fill(r) {
   $("own").value = form.own || "";
   $("facts").replaceChildren(...(form.facts ?? r.builtIn.facts).map(factRow));
   $("questions").replaceChildren(...(form.questions ?? r.builtIn.questions).map(questionRow));
+  $("groups").replaceChildren(...(form.groups ?? []).map(groupRow));
+  $("rules").replaceChildren(...(form.rules ?? []).map(ruleRow));
+  $("tried").replaceChildren();
   draw();
   const when = (v) => v.publishedAt ? `Published ${day(v.publishedAt).replace(/^[TY]/, (c) => c.toLowerCase())}, ${clock(v.publishedAt)}` : "Built-in setup";
   $("past").replaceChildren(...r.past.map((v) => make("li", {}, make("div", {}, make("b", { textContent: when(v) })),
@@ -604,6 +652,7 @@ audio.onplay = audio.onpause = audio.onended = () => setup && draw();
 // Saves what's on the screen as the draft. Says whether it worked.
 async function saveDraft() {
   const data = { ...form, greetingOpen: $("greetingOpen").value, greetingClose: $("greetingClose").value, manner: $("manner").value.trim(), own: $("own").value.trim(), facts: typedFacts(), questions: typedQuestions() };
+  try { Object.assign(data, typedRules()); } catch (e) { panel("callers"); error(e.message); return false; }
   if (!data.manner) delete data.manner;
   if (!data.own) delete data.own;
   if (data.facts.some((f) => !f.title || !f.text)) { error("Each fact needs a name and what it says."); return false; }
@@ -625,6 +674,194 @@ const goBack = (id) => busy(async () => {
   if (dirty) return error("Save your changes as a draft first.");
   settle(await ask("POST", `/api/setup/versions/${id}/live`));
 });
+// Caller rules. Each rule and group keeps what's typed in its boxes until it's saved.
+let ruleFor = null; // a caller picked in the inbox, waiting for the screen to load
+const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const ANSWER = [["", "As usual"], ["ring", "Ring me first"], ["assistant", "Assistant answers first"], ["voicemail", "Straight to voicemail"]];
+const WHO = [["numbers", "These numbers"], ["group", "A group"], ["first", "First-time callers"], ["returning", "People who've called before"], ["withheld", "Callers who hide their number"]];
+function panel(name) {
+  for (const b of document.querySelectorAll("[data-panel]")) {
+    b.setAttribute("aria-pressed", String(b.dataset.panel === name));
+    $(b.dataset.panel).hidden = b.dataset.panel !== name;
+  }
+}
+const lines = (text) => text.split(/[\n,;]+/).map((n) => n.trim()).filter(Boolean);
+const select = (choices, value) => {
+  const s = make("select", {}, ...choices.map(([v, textContent]) => make("option", { value: v, textContent })));
+  // A value the screen has no name for is kept, not quietly dropped on the next save.
+  if (value && !choices.some(([v]) => v === value)) s.append(make("option", { value, textContent: value }));
+  s.value = value ?? "";
+  return s;
+};
+const field = (text, control) => make("label", {}, text, control);
+const area = (value, rows, maxLength, placeholder) => make("textarea", { value: value || "", rows, maxLength, placeholder });
+const check = (text, checked) => { const box = make("input", { type: "checkbox", checked }); return [box, make("label", { className: "check" }, box, text)]; };
+const groupNames = () => [...$("groups").children].map((g) => g.querySelector("input").value.trim()).filter(Boolean);
+
+function groupRow(g) {
+  const item = make("div", { className: "group" },
+    make("input", { value: g.name, maxLength: 60, ariaLabel: "Group name", placeholder: "Name, such as Suppliers" }),
+    area(g.numbers.map(phone).join("\n"), 3, 2000, "One number per line"),
+    small("Remove group", `Remove group ${g.name}`, () => { item.remove(); syncGroups(); edited(); }));
+  item.querySelector("textarea").setAttribute("aria-label", "Numbers in this group");
+  item.dataset.name = g.name;
+  return item;
+}
+// A renamed group takes its rules with it.
+function syncGroups() {
+  const renamed = new Map([...$("groups").children].map((g) => [g.dataset.name, g.querySelector("input").value.trim()]));
+  for (const g of $("groups").children) g.dataset.name = g.querySelector("input").value.trim();
+  for (const r of $("rules").children) r.groups(renamed);
+}
+
+function ruleRow(rule) {
+  const then = rule.then, when = rule.when || {};
+  let off = !!rule.off;
+  const name = make("input", { value: rule.name, maxLength: 60, placeholder: "Name, such as Mom" });
+  const who = select(WHO, rule.who.kind || (rule.who.group ? "group" : "numbers"));
+  const numbers = area((rule.who.numbers || []).map(phone).join("\n"), 2, 2000, "One number per line");
+  const group = select([], "");
+  const setGroups = (value) => {
+    const names = [...new Set([...groupNames(), ...(value ? [value] : [])])];
+    group.replaceChildren(...[["", "Pick a group"], ...names.map((n) => [n, n])].map(([v, textContent]) => make("option", { value: v, textContent })));
+    group.value = value;
+  };
+  setGroups(rule.who.group || "");
+  const timed = select([["", "Always"], ["some", "Only certain days or hours"]], rule.when ? "some" : "");
+  const days = DAYS.map((d, i) => check(d, when.days ? when.days.includes(i) : true));
+  const from = make("input", { type: "time", value: when.from || "" }), to = make("input", { type: "time", value: when.to || "" });
+  const answer = select(ANSWER, then.answer);
+  const [urgent, urgentRow] = check("Mark the message urgent", !!then.urgent);
+  const minutes = select([["", "As usual"], ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => [String(n), `${n} minute${n > 1 ? "s" : ""}`])], then.minutes && String(then.minutes));
+  const voice = select([["", "As usual"], ...setup.screen.voices.map((v) => [v.id, `${v.name} (${v.about})`])], then.voice);
+  const tone = select([["", "As usual"], ...CHOICES.tone], then.tone), talk = select([["", "As usual"], ...CHOICES.talk], then.talk);
+  const pause = select([["", "As usual"], ...CHOICES.pauseMs.map(([v, n]) => [String(v), n])], then.pauseMs && String(then.pauseMs));
+  const open = area(then.greetingOpen, 2, 300, "Leave empty for the usual words"), close = area(then.greetingClose, 2, 300, "Leave empty for the usual words");
+  const manner = area(then.manner, 2, 600, "Leave empty for the usual"), own = area(then.own, 3, 2000, "Leave empty for the usual");
+  // Facts and questions replace the usual list only when ticked.
+  const list = (text, items, row, blank, addText) => {
+    const [box, label] = check(text, !!items);
+    const rows = make("div", {}, ...(items || []).map(row));
+    const add = small(addText, addText, () => { rows.append(row(blank)); edited(); });
+    const holder = make("div", {}, rows, add);
+    box.onchange = () => { if (box.checked && !rows.children.length) rows.append(row(blank)); };
+    return { box, rows, holder, all: [label, holder] };
+  };
+  const facts = list("Use different facts", then.facts, factRow, { title: "", text: "" }, "Add a fact");
+  const questions = list("Ask different questions", then.questions, questionRow, "", "Add a question");
+  const numbersField = field("Numbers", numbers), groupField = field("Group", group);
+  const hours = make("div", {}, make("div", { className: "days" }, ...days.map(([, l]) => l)), field("From (Central time)", from), field("To", to), make("span", { className: "quiet", textContent: "Leave both times empty for the whole day." }));
+  const faked = make("p", { className: "faked", textContent: "Anyone who fakes this number can hear this." });
+  const title = make("b"), about = make("span");
+
+  const item = make("details", { className: "rule" });
+  const onOff = small("", "", () => { off = !off; look(); edited(); });
+  const move = (step) => {
+    const other = step < 0 ? item.previousElementSibling : item.nextElementSibling;
+    if (!other) return;
+    step < 0 ? other.before(item) : other.after(item);
+    edited();
+  };
+  item.append(make("summary", {}, title, about),
+    field("Name", name),
+    make("div", { className: "row" }, small("Move up", "Move this rule up", () => move(-1)), small("Move down", "Move this rule down", () => move(1)), onOff,
+      small("Remove", "Remove this rule", () => { item.remove(); edited(); })),
+    field("Who", who), numbersField, groupField, field("When", timed), hours,
+    field("Who answers", answer), urgentRow, field("Longest assistant call", minutes),
+    make("h2", { textContent: "What changes for them" }), faked,
+    field("Voice", voice), field("Opening words", open), field("Closing words", close), field("How it sounds", tone), field("How much it says", talk), field("When a caller pauses", pause),
+    field("How to come across", manner), field("Your instructions", own), ...facts.all, ...questions.all);
+
+  // The heading, and which boxes matter for what's picked.
+  function look() {
+    numbersField.hidden = who.value !== "numbers";
+    groupField.hidden = who.value !== "group";
+    hours.hidden = !timed.value;
+    facts.holder.hidden = !facts.box.checked;
+    questions.holder.hidden = !questions.box.checked;
+    faked.hidden = !["numbers", "group"].includes(who.value) || !(open.value.trim() || close.value.trim() || manner.value.trim() || own.value.trim() || facts.box.checked || questions.box.checked);
+    onOff.textContent = off ? "Turn on" : "Turn off";
+    item.classList.toggle("off", off);
+    title.textContent = `${name.value.trim() || "New rule"}${off ? " (off)" : ""}`;
+    const n = lines(numbers.value).length;
+    const whom = who.value === "numbers" ? (n === 1 ? lines(numbers.value)[0] : `${n} numbers`) : who.value === "group" ? group.value || "a group" : WHO.find(([v]) => v === who.value)[1];
+    about.textContent = [whom, timed.value ? "certain times" : "always", answer.value ? ANSWER.find(([v]) => v === answer.value)[1].toLowerCase() : "", urgent.checked ? "urgent" : ""].filter(Boolean).join(", ");
+  }
+  item.addEventListener("input", look);
+  item.addEventListener("change", look);
+  item.addEventListener("click", () => queueMicrotask(look));
+  item.groups = (renamed) => { setGroups(renamed.get(group.value) ?? (groupNames().includes(group.value) ? group.value : "")); look(); };
+  item.numbers = () => (who.value === "numbers" ? lines(numbers.value) : []);
+  item.read = () => {
+    const called = name.value.trim(), stop = (text) => { item.open = true; throw new Error(`${called ? `"${called}"` : "A rule"}: ${text}`); };
+    if (!called) stop("give it a name.");
+    const whom = who.value === "numbers" ? { numbers: lines(numbers.value) } : who.value === "group" ? { group: group.value } : { kind: who.value };
+    if (whom.numbers && !whom.numbers.length) stop("add at least one number.");
+    if (whom.group === "") stop("pick a group.");
+    let times;
+    if (timed.value) {
+      const picked = days.flatMap(([box], i) => (box.checked ? [i] : []));
+      if (!picked.length) stop("pick at least one day.");
+      if (!from.value !== !to.value) stop("fill in both times, or neither.");
+      if (from.value && from.value === to.value) stop("the two times can't be the same.");
+      // Every day and no hours is the same as always.
+      if (picked.length < 7 || from.value) times = { ...(picked.length < 7 && { days: picked }), ...(from.value && { from: from.value, to: to.value }) };
+    }
+    const changes = {};
+    for (const [key, control] of Object.entries({ answer, voice, tone, talk })) if (control.value) changes[key] = control.value;
+    for (const [key, control] of Object.entries({ greetingOpen: open, greetingClose: close, manner, own })) if (control.value.trim()) changes[key] = control.value.trim();
+    if (minutes.value) changes.minutes = +minutes.value;
+    if (pause.value) changes.pauseMs = +pause.value;
+    if (urgent.checked) changes.urgent = true;
+    if (facts.box.checked) {
+      changes.facts = [...facts.rows.children].map((i) => ({ title: i.querySelector("input").value.trim(), text: i.querySelector("textarea").value.trim() })).filter((f) => f.title || f.text);
+      if (changes.facts.some((f) => !f.title || !f.text)) stop("each fact needs a name and what it says.");
+    }
+    if (questions.box.checked) changes.questions = [...questions.rows.children].map((i) => i.querySelector("textarea").value.trim()).filter(Boolean);
+    return { name: called, ...(off && { off }), who: whom, ...(times && { when: times }), then: changes };
+  };
+  look();
+  return item;
+}
+// Empty lists are left out, so a setup without rules stays as it was.
+function typedRules() {
+  const rules = [...$("rules").children].map((r) => r.read());
+  const groups = [...$("groups").children].map((g) => {
+    const name = g.querySelector("input").value.trim(), numbers = lines(g.querySelector("textarea").value);
+    if (!name && !numbers.length) return null;
+    if (!name || !numbers.length) throw new Error("Each group needs a name and at least one number.");
+    return { name, numbers };
+  }).filter(Boolean);
+  return { rules: rules.length ? rules : undefined, groups: groups.length ? groups : undefined };
+}
+function addRule(rule, first) {
+  const item = ruleRow(rule);
+  item.open = true;
+  first ? $("rules").prepend(item) : $("rules").append(item);
+  item.querySelector("input").focus();
+  item.scrollIntoView({ block: "nearest" });
+  edited();
+}
+// A new rule for one number goes first, or it could be hidden by a broader one.
+function ruleForCaller({ number, name }) {
+  panel("callers");
+  const had = [...$("rules").children].find((r) => r.numbers().some((n) => n.replace(/\D/g, "").slice(-10) === number.replace(/\D/g, "").slice(-10)));
+  if (!had) return addRule({ name: name.slice(0, 60), who: { numbers: [number] }, then: {} }, true);
+  had.open = true;
+  had.scrollIntoView({ block: "nearest" });
+}
+async function tryNumber() {
+  let data;
+  try { data = typedRules(); } catch (e) { return error(e.message); }
+  const day = $("tryDay").value;
+  const r = await ask("POST", "/api/setup/try", { ...data, number: $("tryNumber").value, ...(day && { when: { day: +day, time: $("tryTime").value } }) });
+  if (r.status === 401) return load();
+  if (!r.ok) return error(r.error);
+  error();
+  $("tried").replaceChildren(make("article", {},
+    make("p", { className: "reason", textContent: r.first || (r.rule ? `Uses the rule "${r.rule}"` : "No rule matches, so the usual setup is used") }),
+    r.checks.length && make("ul", {}, ...r.checks.map((c) => make("li", {}, make("b", { textContent: c.name }), c.why)))));
+}
 const money = (n) => `$${(n / 1e6).toFixed(2)}`;
 const NAMES = {
   monthlyLimit: (v) => `$${v}`, callsPerDay: (v) => `${v} calls`, minutes: (v) => `${v} minutes`,
@@ -769,7 +1006,15 @@ $("block").onsubmit = (e) => {
 };
 $("saveDraft").onclick = () => busy(saveDraft);
 $("publish").onclick = publish;
-for (const id of ["greetingOpen", "greetingClose", "manner", "own", "facts", "questions"]) $(id).oninput = edited;
+for (const id of ["greetingOpen", "greetingClose", "manner", "own", "facts", "questions", "rules"]) $(id).oninput = edited;
+$("groups").oninput = () => { syncGroups(); edited(); };
+for (const b of document.querySelectorAll("[data-panel]")) b.onclick = () => panel(b.dataset.panel);
+panel("answers");
+$("addRule").onclick = () => addRule({ name: "", who: { numbers: [] }, then: {} });
+$("addGroup").onclick = () => addRow("groups", groupRow({ name: "", numbers: [] }));
+$("tryDay").replaceChildren(make("option", { value: "", textContent: "Right now" }), ...DAYS.map((d, i) => make("option", { value: i, textContent: d })));
+$("tryDay").onchange = () => ($("tryTime").hidden = !$("tryDay").value);
+$("try").onsubmit = (e) => { e.preventDefault(); busy(tryNumber); };
 $("addFact").onclick = () => addRow("facts", factRow({ title: "", text: "" }));
 $("addQuestion").onclick = () => addRow("questions", questionRow(""));
 $("q").oninput = () => { clearTimeout(typing); typing = setTimeout(find, 300); };
