@@ -1,5 +1,6 @@
 // The web page on a poor connection: its own functions, with a pretend screen.
 import { readFileSync } from "node:fs";
+import { TABLES } from "../src/line.js";
 
 const page = readFileSync(new URL("../src/page.html", import.meta.url), "utf8");
 const code = page.slice(page.indexOf("async function ask("), page.indexOf("// One tap, one request"));
@@ -71,4 +72,20 @@ said = { status: 200, ok: true, note: "Demo" }; meanwhile = "Demo at 8";
 ok("page: words typed while saving are a new draft", !(await saveNote(call, words)) && posted.at(-1).was === "Theirs" && notes.a.text === "Demo at 8" && notes.a.was === "Demo");
 said.note = "Demo at 8";
 ok("page: then a saved note leaves no draft", (await saveNote(call, words)) && !notes.a && call.note === "Demo at 8");
+// The data download: the page's own code, and the file it saves.
+const kept = Object.fromEntries(TABLES.map((t) => [t, [{ from: t, n: 1 }, { from: t, n: 2 }]])), saving = page.slice(page.indexOf("const download = "), page.indexOf("function showDevices("));
+let file, broken = null;
+const download = new Function("$", "busy", "ask", "load", "error", "make", "URL", `${saving}; return download;`)(
+  () => ({}), (job) => job(), async (m, path) => {
+    if (path === "/api/line") return { ok: true, settings: { minutes: 5 }, blocked: [] };
+    const [, table, from] = path.match(/^\/api\/download\/(\w+)\?after=(\d+)$/);
+    return table === broken ? { ok: false, status: 500 } : { ok: true, rows: [kept[table][+from]], next: +from ? null : 1 };
+  }, () => {}, (t) => (shown = t), () => ({ click() {} }), { createObjectURL: (blob) => ((file = blob), "blob:1"), revokeObjectURL() {} });
+await download();
+const saved = JSON.parse(await file.text());
+ok("page: the downloaded file has the texts he sent", saved.sent_texts?.length === 2);
+ok("page: and every row of everything else the server offers", TABLES.every((t) => JSON.stringify(saved[t]) === JSON.stringify(kept[t])) && saved.settings.minutes === 5);
+file = null; broken = "sent_texts";
+await download();
+ok("page: a piece that fails means no file", file === null && /didn't finish/.test(shown));
 process.exit(fails ? 1 : 0);

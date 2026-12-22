@@ -1592,7 +1592,7 @@ const download = () => busy(async () => {
     const line = await ask("GET", "/api/line");
     if (!line.ok) return line.status === 401 ? load() : error(line.error);
     Object.assign(file, { settings: line.settings, blocked: line.blocked });
-    for (const table of ["people", "calls", "messages", "transcript_lines", "reminders", "usage", "topics", "call_topics", "texts"]) {
+    for (const table of ["people", "calls", "messages", "transcript_lines", "reminders", "usage", "topics", "call_topics", "texts", "sent_texts"]) {
       file[table] = [];
       for (let after = 0; after !== null;) {
         const part = await ask("GET", `/api/download/${table}?after=${after}`);

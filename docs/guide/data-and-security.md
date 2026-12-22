@@ -48,7 +48,7 @@ Database triggers copy anything searchable into `search_docs` as it is saved, an
 
 Transcripts are deleted after a year. The Business line screen can change that to anything from 30 days to 2 years. Messages, notes and the list of calls stay. Deleting one call isn't built yet.
 
-**Download** on the Business line screen saves everything as one file. One known gap: the file leaves out texts Matthew sent. Sending is off today, so nothing is missing yet.
+**Download** on the Business line screen saves people, calls, messages, transcripts, reminders, usage, topics, texts both ways, and the line's settings as one file. The page asks for each table in pieces and puts them together. If any piece fails, no file is saved. The assistant's setup (greeting, facts, caller rules and their saved versions) and sign-ins aren't in it.
 
 ## Sign-in
 
