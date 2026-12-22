@@ -35,6 +35,7 @@ li span { font-size: 14px; color: var(--muted) }
 #thread { flex: 1; min-width: 0; overflow-y: auto; background: #FAFAF9 }
 #thread > div { max-width: 680px; margin: 0 auto; padding: 24px 28px 40px }
 .filters { display: flex; gap: 2px; margin-bottom: 10px; padding: 3px; border-radius: 12px; background: var(--panel) }
+#about { width: 100%; max-width: none; min-height: 44px; margin-bottom: 10px }
 .filters button { flex: 1; min-height: 44px; padding: 0 6px; font-size: 15px; border: 0; border-radius: 9px; background: none; color: var(--muted) }
 .filters button[aria-pressed="true"] { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgba(20,22,26,.14) }
 #rows a { display: flex; gap: 12px; padding: 12px 10px; border-radius: 12px; color: inherit; text-decoration: none; overflow-wrap: anywhere }
@@ -140,6 +141,7 @@ select { flex: none; max-width: 55%; min-height: 44px; padding: 0 12px; border: 
 #hits a:hover { background: #FAFAF9 }
 #hits .top { font-size: 14px; color: var(--muted) }
 #hits .label { display: block; margin: 6px 0 2px; font-size: 13px }
+#hits .quiet { display: block; white-space: normal }
 #hits .found { display: block; font-size: 18px; line-height: 1.35; font-weight: 600 }
 mark { background: #FFE27A; color: inherit; border-radius: 3px }
 #assistant h1 { font-size: 24px; margin: 0 }
@@ -243,7 +245,7 @@ textarea { display: block; width: 100%; box-sizing: border-box; margin-bottom: 1
 <section id="search" hidden>
   <h1>Search</h1>
   <label class="unseen" for="q">Search calls</label>
-  <input id="q" type="search" autocomplete="off" maxlength="100" placeholder="Names, numbers or anything said">
+  <input id="q" type="search" autocomplete="off" maxlength="100" placeholder="Names, numbers, topics or anything said">
   <p id="count" aria-live="polite"></p>
   <div id="hits"></div>
 </section>
@@ -315,6 +317,7 @@ textarea { display: block; width: 100%; box-sizing: border-box; margin-bottom: 1
 <div id="inbox" hidden>
   <section id="threads" aria-label="Conversations">
     <div class="filters"><button data-filter="all">All</button><button data-filter="needs">Needs you</button><button data-filter="missed">Missed</button></div>
+    <select id="about" aria-label="Topic" hidden></select>
     <div id="rows"></div>
   </section>
   <section id="thread" aria-label="Conversation">
@@ -360,7 +363,7 @@ async function busy(work) {
   try { await work(); } finally { buttons.forEach((b) => (b.disabled = false)); }
 }
 const make = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(Boolean)); return e; };
-let filter = "all", drawn = "", asked = 0;
+let filter = "all", about = "", drawn = "", asked = 0; // "about" is the topic the inbox is narrowed to
 let asking = null; // a shorter time for transcripts, waiting for a yes
 // The call opened from a search result, so the way back leads to the results.
 let fromSearch = null, searched = 0, typing;
@@ -369,9 +372,9 @@ const route = () => location.hash.match(/^#(p\d+|CA[0-9a-f]{32})(?:\/(CA[0-9a-f]
 const openId = () => route()[1];
 function forget() {
   offFlag(false);
-  asked++; drawn = "";
+  asked++; drawn = ""; about = ""; $("about").hidden = true;
   ruleFor = null; $("tryNumber").value = "";
-  for (const id of ["rules", "groups", "tried", "filled", "makeRule", "rows", "callBack", "calls", "title", "sub", "hits", "count", "blocked", "lineNumber", "total", "parts"]) $(id).replaceChildren();
+  for (const id of ["rules", "groups", "tried", "filled", "makeRule", "about", "rows", "callBack", "calls", "title", "sub", "hits", "count", "blocked", "lineNumber", "total", "parts"]) $(id).replaceChildren();
   setup = null; dirty = false; audio.pause();
   for (const id of ["voices", "past", "heardText", "draftState", "facts", "questions", "topicList"]) $(id).replaceChildren();
   for (const id of ["greetingOpen", "greetingClose", "manner", "own", "words"]) $(id).value = "";
@@ -499,7 +502,7 @@ async function load() {
   if (location.hash === "#assistant") return showAssistant(mine);
   if (location.hash === "#line") return showLine(await ask("GET", "/api/line"), mine);
   const [list, one] = await Promise.all([
-    ask("GET", devices ? "/api/devices" : `/api/inbox?filter=${filter}`),
+    ask("GET", devices ? "/api/devices" : `/api/inbox?filter=${filter}&topic=${about}`),
     !devices && id ? ask("GET", sid ? `/api/calls/${sid}` : `/api/conversations/${id}`) : null,
   ]);
   if (mine !== asked) return; // something newer was asked for
@@ -507,6 +510,8 @@ async function load() {
   if (!list.ok) return error(list.error);
   if (devices) return showDevices(list.devices);
   if (list.lineOff !== undefined) offFlag(list.lineOff);
+  // A retired topic whose last tag was just removed can't be picked any more.
+  if (about && !list.topics.some((t) => String(t.id) === about)) { about = ""; return load(); }
   if (one && !one.ok && one.status !== 404) return error(one.error);
   error();
   show("inbox");
@@ -516,13 +521,18 @@ async function load() {
     b.textContent = { all: "All", needs: "Needs you", missed: "Missed" }[b.dataset.filter] + (n ? ` ${n}` : "");
     b.setAttribute("aria-pressed", String(b.dataset.filter === filter));
   }
-  const now = JSON.stringify([filter, id, sid, fromSearch, day(Date.now()), list.conversations, one]);
+  const now = JSON.stringify([filter, about, list.topics, id, sid, fromSearch, day(Date.now()), list.conversations, one]);
   if (now === drawn) return;
   drawn = now;
+  $("about").replaceChildren(...[["", "All topics"], ...list.topics.map((t) => [String(t.id), t.retired ? `${t.name} (retired)` : t.name])].map(([value, textContent]) => make("option", { value, textContent })));
+  $("about").value = about;
+  $("about").hidden = !list.topics.length;
+  const topic = list.topics.find((t) => String(t.id) === about)?.name;
   $("rows").replaceChildren(...(list.conversations.length ? list.conversations.map(row)
-    : [make("p", { textContent: { all: "No calls yet.", needs: "Nothing needs you.", missed: "No missed calls." }[filter] })]));
+    : [make("p", { textContent: topic ? { all: `No calls about ${topic}.`, needs: `Nothing about ${topic} needs you.`, missed: `No missed calls about ${topic}.` }[filter]
+      : { all: "No calls yet.", needs: "Nothing needs you.", missed: "No missed calls." }[filter] })]));
   // Nothing has ever called: say so once, and don't ask for a pick from an empty list.
-  const first = !id && filter === "all" && !list.conversations.length;
+  const first = !id && filter === "all" && !about && !list.conversations.length;
   $("inbox").classList.toggle("first", first);
   $("title").textContent = first ? "No calls yet" : one?.ok ? one.name || phone(one.number) : "";
   $("up").hidden = !sid;
@@ -547,7 +557,7 @@ function callBack({ calling }, key) {
 
 // "Caller said", "Your note" and so on, above the words that matched.
 const where = (r) => r.source === "line" ? [r.who === "Caller" ? "Caller said" : r.who === "Assistant" ? "Assistant said" : `${r.who} said`, r.who === "Assistant" ? "blue" : ""]
-  : [{ message: "Message", note: "Your note", number: "Phone number", person: "Name" }[r.source], ""];
+  : [{ topic: "Topic", message: "Message", note: "Your note", number: "Phone number", person: "Name" }[r.source], ""];
 function marked(text, marks) {
   let at = 0;
   return [...marks.flatMap(([a, b]) => { const before = text.slice(at, a); at = b; return [before, make("mark", { textContent: text.slice(a, b) })]; }), text.slice(at)];
@@ -557,9 +567,10 @@ function hit(r) {
   return make("a", { href: `#${r.conversation}/${r.id}`, onclick: () => (fromSearch = r.id) },
     make("span", { className: "top" }, make("span", { textContent: r.name || phone(r.number) }), make("time", { textContent: day(r.at) === "Today" ? clock(r.at) : day(r.at) })),
     make("span", { className: `label ${color}`, textContent: what }),
-    make("span", { className: "found" }, ...(r.source === "number" ? [phone(r.number)] : marked(r.text, r.marks))));
+    make("span", { className: "found" }, ...(r.source === "number" ? [phone(r.number)] : marked(r.text, r.marks))),
+    r.source !== "topic" && r.topics.length && make("span", { className: "quiet", textContent: r.topics.join(", ") }));
 }
-const HINT = "Names, numbers, anything said, and notes. Type at least 2 characters.";
+const HINT = "Names, numbers, topics, anything said, and notes. Type at least 2 characters.";
 async function find() {
   const mine = ++searched, q = $("q").value.trim();
   if (q.length < 2) { $("count").textContent = HINT; return $("hits").replaceChildren(); }
@@ -1128,6 +1139,7 @@ $("addFact").onclick = () => addRow("facts", factRow({ title: "", text: "" }));
 $("addQuestion").onclick = () => addRow("questions", questionRow(""));
 $("q").oninput = () => { clearTimeout(typing); typing = setTimeout(find, 300); };
 for (const b of document.querySelectorAll("[data-filter]")) b.onclick = () => { filter = b.dataset.filter; load(); };
+$("about").onchange = () => { about = $("about").value; load(); };
 onhashchange = () => { audio.pause(); closeConfirm(); error(); load(); };
 // New calls show up by themselves while the tab is in view.
 const refresh = () => { if (!document.hidden && !$("nav").hidden) load(); };
