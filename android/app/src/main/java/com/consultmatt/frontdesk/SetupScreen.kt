@@ -57,7 +57,7 @@ val EditingSaver: Saver<Editing?, Any> = listSaver<Editing?, String>(
 )
 
 @Composable
-fun AssistantScreen(api: Api, showing: Boolean, editing: Editing?, change: (Editing?) -> Unit, signedOut: () -> Unit) {
+fun AssistantScreen(api: Api, showing: Boolean, mayTalk: Boolean, editing: Editing?, change: (Editing?) -> Unit, signedOut: () -> Unit) {
     var error by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var again by remember { mutableIntStateOf(0) }
@@ -104,7 +104,7 @@ fun AssistantScreen(api: Api, showing: Boolean, editing: Editing?, change: (Edit
         },
         test = { e ->
             TypedTest(e, !busy, tested, talk = { number, day, time ->
-                TalkToDraft(showing, !busy) { session ->
+                TalkToDraft(showing && mayTalk, !busy) { session ->
                     // What's on the screen is saved first, so that's what answers.
                     run {
                         val (next, problem) = api.save(e, publish = false)

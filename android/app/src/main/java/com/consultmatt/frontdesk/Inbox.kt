@@ -19,7 +19,11 @@ data class Inbox(val rows: List<Row>, val needs: Int, val missed: Int, val lineO
 
 internal fun JSONObject.text(name: String) = if (isNull(name)) null else optString(name).ifEmpty { null }
 
+/** From the website. The rest is a scrambled mark, never shown. */
+fun isWeb(number: String) = number.startsWith("web:")
+
 fun phone(number: String): String {
+    if (isWeb(number)) return "Website visitor"
     val us = Regex("""\+1(\d{3})(\d{3})(\d{4})""").matchEntire(number)
     if (us != null) return us.destructured.let { (a, b, c) -> "($a) $b-$c" }
     return if (Regex("""\+\d+|\d{3,8}""").matches(number)) number else "Number withheld"
@@ -48,8 +52,10 @@ fun outcome(c: JSONObject): Pair<String, Tone> {
         collect == "accepted" -> "Collect call accepted" + (if (took) ", message taken" else "") + assistant to Tone.ASSISTANT
         collect != null -> "Collect call, not accepted" + (if (collect == "limit") " (limit used up)" else "") to Tone.MISSED
         kind == "owner" -> "You talked" + long(c.optInt("ownerSeconds")) to Tone.OWNER
+        c.optBoolean("chat") -> (if (took) "Website chat, message taken" else "Website chat") to Tone.ASSISTANT
         kind == "assistant" -> (if (took) "Assistant took a message" else "Assistant answered") + assistant to Tone.ASSISTANT
         kind == "voicemail" -> "Voicemail$voicemail" to Tone.MISSED
+        c.optBoolean("web") && took -> "Website message" to Tone.PLAIN
         else -> "Missed call" to Tone.MISSED
     }
 }

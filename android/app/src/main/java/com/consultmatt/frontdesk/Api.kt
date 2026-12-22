@@ -38,6 +38,8 @@ class Api(private val jar: Jar, internal val server: String = SERVER) {
     fun live() = ask("GET", "/api/live")
     fun takeOver(sid: String) = ask("POST", "/api/calls/$sid/takeover")
     fun handOff(sid: String) = ask("POST", "/api/calls/$sid/handoff")
+    /** "Can't talk now": the visitor can leave a message. [round] says which ring, so a late tap can't stop another. */
+    fun passOn(sid: String, round: Int) = ask("POST", "/api/calls/$sid/ring", JSONObject().put("action", "assistant").put("round", round))
     fun conversation(id: String) = ask("GET", "/api/conversations/$id")
     /** [id] names this text, so asking twice sends it once. */
     fun sendText(conversation: String, id: String, body: String) = ask("POST", "/api/conversations/$conversation/text", JSONObject().put("id", id).put("body", body))

@@ -115,5 +115,8 @@ fun talkAbout(draft: Long?, number: String, day: Int, time: String): String {
     return body.toString()
 }
 
-fun Api.talkRequest(): Request = Request.Builder().url("$server/api/setup/talk")
+fun Api.talkRequest(): Request = socketRequest("/api/setup/talk")
+
+/** Opens a WebSocket with the sign-in. */
+fun Api.socketRequest(path: String): Request = Request.Builder().url(server + path)
     .header("Origin", server).header("User-Agent", "FrontDeskApp (Android)").header("Cookie", "$SESSION=${session.orEmpty()}").build()

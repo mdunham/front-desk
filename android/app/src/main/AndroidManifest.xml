@@ -4,8 +4,12 @@
     <!-- Message alerts: notifications, and the check that looks for them starts again after a restart. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <!-- Only for "Talk to the draft", and asked for when it's first pressed. -->
+    <!-- For website calls and "Talk to the draft", and asked for when one is first pressed. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- A website call: the speaker, and staying on it when the app isn't on screen. -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <!-- The sign-in never leaves this phone: no backup, and no copy to a new phone. -->
     <application
@@ -27,5 +31,9 @@
             android:name=".AlertJob"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+        <service
+            android:name=".OnCall"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
     </application>
 </manifest>
