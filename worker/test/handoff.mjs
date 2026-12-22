@@ -1,6 +1,7 @@
 // Handing a call Matthew is on to the assistant: the caller reaches it, and a refused move changes nothing.
 import { createHash, randomBytes } from "node:crypto";
 import { WebSocket } from "ws";
+import { marks } from "../src/handoff.js";
 
 export async function handOffTests({ BASE, ok, sql, post, mk, placed, twilio, hold, seen }) {
   const token = randomBytes(32).toString("hex"), hashed = createHash("sha256").update(token).digest("hex");
@@ -120,4 +121,23 @@ export async function handOffTests({ BASE, ok, sql, post, mk, placed, twilio, ho
   w = await listen((await post("/handoff", p)).text, p);
   w.close();
   await wait(500);
+}
+
+// Twilio can report Matthew's phone dropping at any moment, so nothing may start the assistant before the
+// money for it is set aside.
+export async function handOffMarkTests(ok) {
+  const kept = new Map([["ring", { round: 1, state: "owner", owner: true }]]), rec = { ownerAt: 1 };
+  const call = {
+    ctx: { storage: { get: async (k) => kept.get(k), put: async (k, v) => void kept.set(k, v), delete: async (k) => void kept.delete(k) } },
+    record: async () => rec, save: async (more) => void Object.assign(rec, more),
+  };
+  await marks.start(call);
+  ok("hand off: before the money is set aside, nothing can start the assistant", !(await marks.handed(call)) && kept.get("ring").owner === true);
+  ok("hand off: and a second tap is already refused", (await marks.start(call)).why === "asked");
+  ok("hand off: with the money set aside, it can", (await marks.ready(call)) === true && (await marks.handed(call)) && kept.get("ring").owner === false);
+  await marks.release(call);
+  ok("hand off: released, the call is as it was", !(await marks.handed(call)) && kept.get("ring").owner === true && rec.ownerAt === 1);
+  await marks.start(call);
+  rec.endedAt = 2; // he hung up while the money was being set aside
+  ok("hand off: a call that ended meanwhile isn't handed over", (await marks.ready(call)) === false && !(await marks.handed(call)));
 }

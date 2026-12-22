@@ -15,6 +15,42 @@ const REFUSED = {
   day: "Today's assistant calls are used up.",
 };
 
+// What the call's own object notes while it is handed over. "start" only shuts out a second tap. Nothing
+// sends the caller to the assistant until "ready", once the money is set aside. Only storage is awaited
+// between the check and the mark, so two taps can't both get through.
+export const marks = {
+  async start(call) {
+    const storage = call.ctx.storage, rec = await call.record();
+    if (await storage.get("handed")) return { why: "asked" };
+    if (!rec.ownerAt || rec.endedAt) return { why: "gone" };
+    const { paidSeconds, voiceCost, assistantSeconds, ownerAt } = rec;
+    await storage.put("handed", { paidSeconds, voiceCost, assistantSeconds, ownerAt });
+    // He is off the call, so a later tap is refused until he takes it again. No cost here, so the money about
+    // to be set aside isn't replaced by the old figure.
+    await call.save({ ownerAt: undefined, voiceCost: undefined });
+    await call.copying;
+    return {};
+  },
+  // False if the call ended while the money was being set aside.
+  async ready(call) {
+    const storage = call.ctx.storage, rec = await call.record(), h = await storage.get("handed");
+    if (!h || rec.endedAt) return false;
+    const ring = await storage.get("ring");
+    await storage.put("handed", { ...h, ring, ready: true });
+    // A ring from before is over: a later one must not think Matthew already took it.
+    if (ring) await storage.put("ring", { ...ring, state: "handed", owner: false, key: undefined });
+    return true;
+  },
+  async release(call) {
+    const storage = call.ctx.storage, h = await storage.get("handed");
+    if (!h) return;
+    await storage.delete("handed");
+    if (h.ring) await storage.put("ring", h.ring);
+    await call.save({ ownerAt: h.ownerAt, voiceCost: h.voiceCost });
+  },
+  async handed(call) { return !!(await call.ctx.storage.get("handed"))?.ready; },
+};
+
 // The setup the call already has, cut down to the one job.
 export const handedPlan = (plan) => ({
   ...plan, accept: undefined, questions: [],
@@ -34,6 +70,11 @@ export async function handOffApi(env, sid, origin) {
   if (room.why) {
     await call.releaseHandoff();
     return [409, { error: REFUSED[room.why] }];
+  }
+  if (!(await call.readyHandoff())) {
+    await line(env, "unhandoff", sid, most, room.was);
+    await call.releaseHandoff();
+    return [409, { error: REFUSED.gone }];
   }
   const moved = await twilioApi(env, `Calls/${sid}.json`, { Url: `${env.PUBLIC_URL || origin}/handoff` });
   if (moved) return [200, { handed: true }];

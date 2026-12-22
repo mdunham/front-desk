@@ -6,7 +6,7 @@ import { api, webPage, forgetOldSignIns } from "./signin.js";
 import { sendReminders } from "./reminders.js";
 import { callBackTwiml } from "./callback.js";
 import { takeOverTwiml } from "./takeover.js";
-import { handedPlan, HANDOFF_MINUTES } from "./handoff.js";
+import { handedPlan, marks, HANDOFF_MINUTES } from "./handoff.js";
 import { line, runLine, pausedEmail } from "./line.js";
 import { phoneCost, reportedCost, guessedCost } from "./prices.js";
 import { says, isCollect, LISTEN_MS, QUIET_MS } from "./collect.js";
@@ -269,30 +269,11 @@ export class Call extends DurableObject {
   // Matthew is on the call. An assistant that had it first will have marked it ended.
   ownerOn(more) { return this.save({ ...more, outcome: "owner", ownerAt: Date.now(), endedAt: undefined }); }
 
-  // Handing the call to the assistant (handoff.js). Only storage is awaited between the check and the mark,
-  // so two taps can't both get through.
-  async startHandoff() {
-    const rec = await this.record();
-    if (await this.ctx.storage.get("handed")) return { why: "asked" };
-    if (!rec.ownerAt || rec.endedAt) return { why: "gone" };
-    const ring = await this.ctx.storage.get("ring"), { paidSeconds, voiceCost, assistantSeconds, ownerAt } = rec;
-    await this.ctx.storage.put("handed", { paidSeconds, voiceCost, assistantSeconds, ownerAt, ring });
-    // A ring from before is over: a later one must not think Matthew already took it.
-    if (ring) await this.ctx.storage.put("ring", { ...ring, state: "handed", owner: false, key: undefined });
-    // He is off the call, so a later tap is refused until he takes it again. No cost here, so the money just
-    // set aside isn't replaced by the old figure.
-    await this.save({ ownerAt: undefined, voiceCost: undefined });
-    await this.copying;
-    return {};
-  }
-  async releaseHandoff() {
-    const h = await this.ctx.storage.get("handed");
-    if (!h) return;
-    await this.ctx.storage.delete("handed");
-    if (h.ring) await this.ctx.storage.put("ring", h.ring);
-    await this.save({ ownerAt: h.ownerAt, voiceCost: h.voiceCost });
-  }
-  async handed() { return !!(await this.ctx.storage.get("handed")); }
+  // Handing the call to the assistant. The marks are in handoff.js.
+  startHandoff() { return marks.start(this); }
+  readyHandoff() { return marks.ready(this); }
+  releaseHandoff() { return marks.release(this); }
+  handed() { return marks.handed(this); }
   async handoffDone() { await this.ctx.storage.delete("handed"); }
   // Starts a second voice for this call, adding to what is already written down.
   async warmHandoff(from) {
