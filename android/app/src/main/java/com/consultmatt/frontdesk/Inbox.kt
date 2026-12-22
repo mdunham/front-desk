@@ -17,7 +17,7 @@ data class Row(
 
 data class Inbox(val rows: List<Row>, val needs: Int, val missed: Int, val lineOff: Boolean?)
 
-private fun JSONObject.text(name: String) = if (isNull(name)) null else optString(name).ifEmpty { null }
+internal fun JSONObject.text(name: String) = if (isNull(name)) null else optString(name).ifEmpty { null }
 
 fun phone(number: String): String {
     val us = Regex("""\+1(\d{3})(\d{3})(\d{4})""").matchEntire(number)

@@ -2,8 +2,8 @@
 
 Keep this under 60 lines. Replace old lines instead of adding to them.
 
-**Phase:** 4 started (4.1a); 5 done except 5.13; 6 started (phase 1 waits on 1.4, which needs Matthew)
-**Next item:** 3.2 (bare Android app; waits on Matthew). Next free: 4.1b (in `android/`, see its README). 5.13 waits for 4.1, so phase 5 isn't finished. 2.7 waits on Matthew
+**Phase:** 4 started (4.1a, b); 5 done except 5.13; 6 started (phase 1 waits on 1.4, which needs Matthew)
+**Next item:** 3.2 (bare Android app; waits on Matthew). Next free: 4.1c (in `android/`, see its README). 5.13 waits for 4.1, so phase 5 isn't finished. 2.7 waits on Matthew
 
 ## Waiting on Matthew
 
@@ -16,6 +16,7 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 ## Needs a real phone
 Nothing here has taken a real call yet.
 - [ ] Android app (4.1a): install it, sign in with the emailed code, see the inbox, turn the line off and on. So far it has only run on a computer, against a local copy of the server.
+- [ ] Android app (4.1b): open a caller, read a transcript, tap Done, Reopen and the reminder button, and use Android's back gesture.
 - [ ] Referee: hang up while the cell is still ringing, and check no assistant starts. "Let assistant answer" from an app moves a ringing call (needs the 3.2 app).
 - [ ] Collect calls: whether one reaches a Twilio number at all, whether Google writes down a recording's words while the assistant stays quiet, and whether the service accepts the tone. A listed caller who talks without a 4-second pause hears no greeting for up to 45 seconds.
 - [ ] Pressing 0 while the assistant talks rings Matthew, and a 3 PM reminder email arrives from the uploaded Worker.
@@ -30,7 +31,7 @@ Nothing here has taken a real call yet.
 
 ## Finished
 
-- 4.1a: the Android app (`android/`): the web's email-code sign-in, the inbox with its three filters, and the line switch. Throwaway signing key until Matthew makes one. Tested with `./gradlew testDebugUnitTest`, and once by walking the screens against a local Worker (Dec 22, 2026)
+- 4.1a and b: the Android app (`android/`): email-code sign-in, inbox, line switch, and one caller's history, transcripts, Done and 3 PM reminder. No Call back button yet. Throwaway signing key until Matthew makes one. Tested with `./gradlew testDebugUnitTest` and by walking the screens against a local Worker (Dec 22, 2026)
 - 6.1: incoming texts (`worker/src/texts.js`, `migrations/0011_texts.sql`). `/sms` saves them into the sender's conversation, the inbox, search and the download. Nothing is texted back; Twilio answers STOP and HELP, and opt-outs are remembered. Their cost isn't in the month's estimate. Tested with pretend texts in `npm test` and a browser (Dec 22, 2026)
 - 3.1: the referee (`worker/src/referee.js`). One winner between the cell, app taps, timeout and hang-up; late taps are told why; `GET`/`POST /api/calls/<sid>/ring` for the app; `/status` for hang-ups. 3.2 rings the app with `<Client>` and reports its pickup as `connect`. Tested with every pair and pretend calls (Dec 22, 2026)
 - 5.10 to 5.12: "Fix this" on a transcript (`fix.js`), and the Test tab: typed questions (`typed.js`) and "Talk to the draft" (`talk.js`, `voice.js`; 3 minutes, 5 a day). Tested with pretend models and a browser (Dec 22, 2026)

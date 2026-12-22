@@ -31,6 +31,13 @@ class Api(private val jar: Jar, private val server: String = SERVER) {
     fun enterCode(code: String) = ask("POST", "/api/session", JSONObject().put("code", code))
     fun inbox(filter: String) = ask("GET", "/api/inbox?filter=$filter")
     fun line() = ask("GET", "/api/line")
+    fun conversation(id: String) = ask("GET", "/api/conversations/$id")
+    fun call(sid: String) = ask("GET", "/api/calls/$sid")
+    fun setDone(message: String, done: Boolean) = ask(if (done) "PUT" else "DELETE", "/api/messages/$message/done")
+
+    /** Sends the time on the button, so a tap on an old screen can't set a different day. */
+    fun remind(sid: String, at: Long) = ask("PUT", "/api/calls/$sid/reminder", JSONObject().put("at", at))
+    fun cancelReminder(sid: String) = ask("DELETE", "/api/calls/$sid/reminder")
 
     /** Says which way, so a tap on an old screen can't flip the line back. */
     fun setLineOff(off: Boolean) = ask("PUT", "/api/line", JSONObject().put("name", "off").put("value", off))
