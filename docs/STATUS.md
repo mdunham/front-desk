@@ -9,6 +9,7 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 
 - [ ] Upgrade Twilio (auto-recharge off) and buy one 620 number. Set "A call comes in" to POST `https://fd.consult-matt.com/voice`.
 - [ ] Then run the five calls in `docs/phase-1-test.md`.
+- [ ] Clear the billing issue on your GitHub account (github.com, Settings, Billing), so tests can run on pull requests.
 
 ## Needs a real phone
 
@@ -32,7 +33,7 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 
 ## Open problem
 
-- GitHub Actions: every `test` run ends in `startup_failure` with no jobs, so run `npm test` yourself before merging. Matthew was asked for the error on the run page.
+- GitHub Actions: no `test` run can start. GitHub says "account is locked due to a billing issue". Run `npm test` yourself before merging.
 
 ## Learned the hard way
 
