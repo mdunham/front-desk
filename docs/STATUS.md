@@ -16,6 +16,7 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 
 - [ ] Whether a collect-style call reaches a Twilio number at all (plan 5.9).
 - [ ] Everything. Nothing here has taken a real call yet.
+- [ ] Off switch: turn the line off, call, and hear voicemail with no ring on your cell.
 - [ ] Call back: the cell rings, pressing 1 connects, the other phone shows the business number, and the cell's voicemail never connects anyone.
 - [ ] Pressing 0 while the assistant talks rings Matthew.
 - [ ] A reminder email arriving at 3 PM from the uploaded Worker.
@@ -24,6 +25,7 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 
 ## Finished
 
+- Off switch on the Business line screen (the `off` setting): callers get voicemail, nothing rings, no assistant time. "Line is off" shows in the header. Tested with pretend calls (Dec 22, 2026)
 - 2.8: "Call back" on a conversation rings Matthew's cell, then connects after a press of 1 (`worker/src/callback.js`). One at a time, US and Canada only, 30 minutes at most. Tested with pretend Twilio in `npm test` (Dec 22, 2026)
 - 2.6: Business line screen (the "M" circle): this month's estimate, limits, blocked numbers, transcripts kept, data download (`worker/src/line.js`, `prices.js`, `migrations/0004_blocked.sql`). Tested with made-up calls in `npm test` and a local browser (Dec 22, 2026)
 - Plan for the flexible assistant: phase 5 rewritten and moved ahead of Android, design in `docs/ASSISTANT.md`. Matthew picked the voice `en-us-varo`. It is set in `worker/wrangler.jsonc` and needs an upload (Dec 21, 2026)

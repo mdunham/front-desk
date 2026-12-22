@@ -90,6 +90,8 @@ export default {
       if (from === to) return twiml(voicemail());
       // Blocked callers never ring Matthew or cost assistant time, but someone blocked by mistake can still leave word.
       if (caller.blocked) { save({ blocked: true }); return twiml(voicemail(true)); }
+      // Matthew switched the line off: a message and voicemail. Nothing rings and no assistant time starts.
+      if (caller.off) return twiml(voicemail());
       // At a limit there is no assistant to follow, so ring Matthew once, then voicemail.
       if (caller.why) return twiml(ringOwner(env, to, sid, "One moment while I connect you."));
       const secs = +env.RING_ME_SECONDS || 0;
@@ -110,10 +112,10 @@ export default {
         return twiml("<Hangup/>");
       }
       save(url.pathname === "/ai" ? { cellFirst: +p.get("DialCallDuration") || 0 } : {});
-      const { minutes } = await ask("claim", sid);
+      const { minutes, off } = await ask("claim", sid);
       // No assistant time: the limit was reached while this call rang, or the settings can't be read.
       // Matthew's cell has already rung if this is /ai, so don't make the caller sit through it twice.
-      if (!minutes) return twiml(url.pathname === "/ai" ? voicemail() : ringOwner(env, to, sid, "One moment while I connect you."));
+      if (!minutes) return twiml(off || url.pathname === "/ai" ? voicemail() : ringOwner(env, to, sid, "One moment while I connect you."));
       // Start waking the voice now, while Twilio is still opening the audio line.
       ctx.waitUntil(env.CALL.get(env.CALL.idFromName(sid)).warm(from, minutes));
       const wss = (env.PUBLIC_URL || url.origin).replace(/^http/, "ws") + `/media/${sid}/${await ticket(env, sid)}`;

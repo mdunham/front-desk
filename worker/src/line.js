@@ -13,6 +13,7 @@ const CHOICES = {
   minutes: [3, 4, 5, 6, 8, 10],
   transcriptDays: [30, 90, 182, 365, 730],
   hidden: ["answer", "voicemail"], // callers who hide their number
+  off: [false, true], // the whole line: a message and voicemail only
 };
 const MOST_BLOCKED = 500;
 const RINGING = 90e3; // long enough to ring the cell and press 1
@@ -21,7 +22,7 @@ const days = (now) => { const { year, month, day } = inCentral(now), two = (n) =
 
 function settings(sql, env) {
   const or = (value, other) => (+value >= 1 ? +value : other);
-  const s = { monthlyLimit: or(env.MONTHLY_LIMIT, 20), callsPerDay: or(env.MAX_CALLS_PER_DAY, 60), minutes: or(env.MAX_MINUTES, 6), transcriptDays: or(env.TRANSCRIPT_DAYS, 365), hidden: "answer" };
+  const s = { monthlyLimit: or(env.MONTHLY_LIMIT, 20), callsPerDay: or(env.MAX_CALLS_PER_DAY, 60), minutes: or(env.MAX_MINUTES, 6), transcriptDays: or(env.TRANSCRIPT_DAYS, 365), hidden: "answer", off: false };
   for (const { name, value } of sql.exec("SELECT name, value FROM settings")) if (name in s) s[name] = JSON.parse(value);
   return s;
 }
@@ -54,14 +55,17 @@ const methods = {
   // A call came in: is the caller blocked, and could the assistant take it?
   arrive(sql, env, from, to, now = Date.now()) {
     const number = personNumber(from, to);
-    const blocked = number ? isBlocked(sql, number) : settings(sql, env).hidden === "voicemail";
+    const { hidden, off } = settings(sql, env);
+    const blocked = number ? isBlocked(sql, number) : hidden === "voicemail";
+    if (off) return { blocked, off }; // no notice about limits: nothing is going to ring
     const { paused } = costs(sql, env, now);
     return { blocked, ...(!blocked && paused && refusal(sql, paused, now)) };
   },
   // Asks for assistant time. The longest it could cost is set aside until the call reports what it really cost.
   claim(sql, env, id, now = Date.now()) {
-    const { minutes } = settings(sql, env), [known] = sql.exec("SELECT started FROM costs WHERE call_id = ?", id);
+    const { minutes, off } = settings(sql, env), [known] = sql.exec("SELECT started FROM costs WHERE call_id = ?", id);
     if (known?.started) return { minutes }; // Twilio may ask twice
+    if (off) return { off }; // switched off while this call was ringing your cell
     const { paused } = costs(sql, env, now), { month, day } = days(now);
     if (paused) return refusal(sql, paused, now);
     sql.exec(`INSERT INTO costs (call_id, month, day, started, assistant) VALUES (?, ?, ?, 1, ?)
