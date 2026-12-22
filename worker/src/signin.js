@@ -3,6 +3,7 @@ import page from "./page.html";
 import { BUSINESS } from "./store.js";
 import { inbox, conversation, transcript, CONVERSATION } from "./inbox.js";
 import { search } from "./search.js";
+import { lineApi, downloadPart } from "./line.js";
 import { nextThree, setReminder, cancelReminder, setDone } from "./reminders.js";
 
 const MINUTE = 60e3, DAY = 86400e3;
@@ -100,6 +101,14 @@ async function signedInApi(request, env, path, me) {
   if (path === "/api/search" && request.method === "POST") {
     if (+(request.headers.get("content-length") || 0) > 1000) return reply(413, { error: "Too long." });
     return reply(200, await search(env, (await request.json().catch(() => null))?.q ?? ""));
+  }
+  if (path === "/api/line" || path === "/api/line/blocked") {
+    const done = await lineApi(request, env, path);
+    if (done) return reply(...done);
+  }
+  if (path.startsWith("/api/download/") && request.method === "GET") {
+    const part = await downloadPart(env, path.slice(14), +new URL(request.url).searchParams.get("after") || 0);
+    if (part) return reply(200, part);
   }
   const thread = path.match(CONVERSATION);
   if (thread && request.method === "GET") {

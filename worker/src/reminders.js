@@ -3,16 +3,16 @@ import { BUSINESS } from "./store.js";
 
 const ZONE = "America/Chicago";
 const inZone = new Intl.DateTimeFormat("en-US", { timeZone: ZONE, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric" });
-const parts = (t) => Object.fromEntries(inZone.formatToParts(t).map((p) => [p.type, +p.value]));
+export const inCentral = (t) => Object.fromEntries(inZone.formatToParts(t).map((p) => [p.type, +p.value]));
 
 // The next 3 PM in Matthew's zone: today if that's still ahead, otherwise tomorrow. Daylight saving
 // moves 3 PM between 20:00 and 21:00 UTC.
 export function nextThree(now = Date.now()) {
-  const { year, month, day } = parts(now);
+  const { year, month, day } = inCentral(now);
   for (const d of [day, day + 1])
     for (const utc of [20, 21]) {
       const t = Date.UTC(year, month - 1, d, utc);
-      if (parts(t).hour === 15 && t > now) return t;
+      if (inCentral(t).hour === 15 && t > now) return t;
     }
 }
 

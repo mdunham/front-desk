@@ -17,7 +17,7 @@ export async function writeCall(env, rec) {
     id: `${rec.id}:${i}`, kind: "message", name: text(m.name), callback: text(m.callback), company: text(m.business),
     reason: text(m.reason), best_time: text(m.best_time), urgent: m.urgent ? 1 : 0, at: m.at,
   }));
-  if (rec.voicemail) messages.push({ id: `${rec.id}:voicemail`, kind: "voicemail", urgent: 0, ...rec.voicemail });
+  if (rec.voicemail) messages.push({ id: `${rec.id}:voicemail`, kind: "voicemail", urgent: 0, ...rec.voicemail, ...(rec.blocked && { done_at: rec.voicemail.at }) }); // blocked: nothing for Matthew to do
   const lines = (rec.lines || []).map((l, n) => ({ n, who: l.who, text: l.text.trim(), at: l.at }));
   const usage = Object.entries({ assistant_seconds: rec.paidSeconds, owner_seconds: rec.ownerSeconds, voicemail_seconds: rec.voicemail?.seconds })
     .filter(([, amount]) => amount > 0).map(([kind, amount]) => ({ kind, amount }));
@@ -30,17 +30,17 @@ export async function writeCall(env, rec) {
   await db.batch([
     ...(person ? [db.prepare("INSERT INTO people (business_id, number, created_at) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING").bind(BUSINESS, person, start)] : []),
     // A call starts as missed and stays that way until someone takes it.
-    db.prepare(`INSERT INTO calls (id, business_id, person_id, from_number, to_number, started_at, ended_at, outcome, assistant_ended, assistant_seconds, owner_seconds, updated_at)
-      VALUES (?1, ?2, (SELECT id FROM people WHERE business_id = ?2 AND number = ?3), ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+    db.prepare(`INSERT INTO calls (id, business_id, person_id, from_number, to_number, started_at, ended_at, outcome, assistant_ended, assistant_seconds, owner_seconds, updated_at, blocked)
+      VALUES (?1, ?2, (SELECT id FROM people WHERE business_id = ?2 AND number = ?3), ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
       ON CONFLICT (id) DO UPDATE SET ended_at = excluded.ended_at, outcome = excluded.outcome, assistant_ended = excluded.assistant_ended,
-        assistant_seconds = excluded.assistant_seconds, owner_seconds = excluded.owner_seconds, updated_at = excluded.updated_at
+        assistant_seconds = excluded.assistant_seconds, owner_seconds = excluded.owner_seconds, updated_at = excluded.updated_at, blocked = excluded.blocked
       WHERE excluded.updated_at >= calls.updated_at`)
       .bind(rec.id, BUSINESS, person, rec.from || "unknown", rec.to || "", start, rec.endedAt ?? null, rec.outcome || "missed",
-        rec.assistantEnded ?? null, rec.assistantSeconds ?? null, rec.ownerSeconds ?? null, rec.updatedAt),
+        rec.assistantEnded ?? null, rec.assistantSeconds ?? null, rec.ownerSeconds ?? null, rec.updatedAt, rec.blocked ? 1 : 0),
     // Lists go in as one statement each, because the free plan limits queries per request.
-    ...(messages.length ? [db.prepare(`INSERT INTO messages (id, business_id, call_id, kind, name, callback, company, reason, best_time, urgent, recording_url, seconds, created_at)
+    ...(messages.length ? [db.prepare(`INSERT INTO messages (id, business_id, call_id, kind, name, callback, company, reason, best_time, urgent, recording_url, seconds, created_at, done_at)
       SELECT value->>'id', ?1, ?2, value->>'kind', value->>'name', value->>'callback', value->>'company', value->>'reason', value->>'best_time',
-        value->>'urgent', value->>'url', value->>'seconds', value->>'at' FROM json_each(?3) WHERE true ON CONFLICT DO NOTHING`).bind(BUSINESS, rec.id, JSON.stringify(messages))] : []),
+        value->>'urgent', value->>'url', value->>'seconds', value->>'at', value->>'done_at' FROM json_each(?3) WHERE true ON CONFLICT DO NOTHING`).bind(BUSINESS, rec.id, JSON.stringify(messages))] : []),
     ...(lines.length ? [db.prepare(`INSERT INTO transcript_lines (business_id, call_id, n, who, text, at)
       SELECT ?1, ?2, value->>'n', value->>'who', value->>'text', value->>'at' FROM json_each(?3) WHERE true
       ON CONFLICT DO UPDATE SET text = excluded.text WHERE length(excluded.text) > length(text)`).bind(BUSINESS, rec.id, JSON.stringify(lines))] : []),
@@ -52,9 +52,13 @@ export async function writeCall(env, rec) {
   ]);
 }
 
-// Transcripts are kept for a year unless TRANSCRIPT_DAYS says otherwise. Messages and calls stay.
-export async function forgetOldTranscripts(env, now = Date.now()) {
-  if (!env.DB) return;
-  const days = +env.TRANSCRIPT_DAYS >= 1 ? +env.TRANSCRIPT_DAYS : 365;
-  await env.DB.prepare("DELETE FROM transcript_lines WHERE at < ?1").bind(now - days * 86400e3).run();
+// Transcripts older than the setting on the Business line screen. Messages and calls stay. Triggers clear search.
+const before = (days) => Date.now() - days * 86400e3;
+export async function forgetOldTranscripts(env, days) {
+  if (!env.DB || !(days >= 1)) return;
+  await env.DB.prepare("DELETE FROM transcript_lines WHERE business_id = ?1 AND at < ?2").bind(BUSINESS, before(days)).run();
+}
+// How many calls that would touch.
+export async function oldTranscripts(env, days) {
+  return (await env.DB.prepare("SELECT count(DISTINCT call_id) AS n FROM transcript_lines WHERE business_id = ?1 AND at < ?2").bind(BUSINESS, before(days)).first()).n;
 }

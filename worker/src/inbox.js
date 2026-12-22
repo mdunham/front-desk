@@ -9,7 +9,7 @@ const freshSince = () => Date.now() - 60e3;
 
 // Each conversation's newest call, and what is still open in it. ?1 is the business, ?2 is freshSince().
 const THREADS = `WITH c AS (
-    SELECT id, person_id, from_number, started_at, ended_at, outcome, assistant_seconds, owner_seconds,
+    SELECT id, person_id, from_number, started_at, ended_at, outcome, assistant_seconds, owner_seconds, blocked,
       coalesce('p' || person_id, id) AS key,
       row_number() OVER (PARTITION BY coalesce('p' || person_id, id) ORDER BY started_at DESC, id DESC) AS rn
     FROM calls WHERE business_id = ?1),
@@ -18,7 +18,7 @@ const THREADS = `WITH c AS (
     WHERE m.business_id = ?1 AND m.done_at IS NULL GROUP BY c.key),
   t AS (
     SELECT c.*, coalesce(open, 0) AS open, coalesce(urgent, 0) AS urgent, ${FRESH} AS fresh,
-      outcome IN ('missed', 'voicemail') AND NOT ${FRESH} AS missed
+      outcome IN ('missed', 'voicemail') AND NOT blocked AND NOT ${FRESH} AS missed
     FROM c LEFT JOIN waiting USING (key) WHERE rn = 1)`;
 const FILTERS = { all: "true", needs: "open > 0", missed: "missed" };
 
@@ -30,7 +30,7 @@ export async function inbox(env, filter) {
   const bind = (sql) => env.DB.prepare(sql).bind(BUSINESS, freshSince());
   const [list, counts] = await env.DB.batch([
     bind(`${THREADS}
-      SELECT key, from_number, started_at, outcome, assistant_seconds, owner_seconds, open, urgent, fresh,
+      SELECT key, from_number, started_at, outcome, assistant_seconds, owner_seconds, blocked, open, urgent, fresh,
         coalesce((SELECT name FROM people WHERE id = t.person_id), ${said("name", "m.name IS NOT NULL")}) AS name,
         coalesce(${said("reason", "k.id = t.id AND m.reason IS NOT NULL")}, ${said("reason", "m.done_at IS NULL AND m.reason IS NOT NULL")}) AS reason,
         ${said("seconds", "k.id = t.id AND m.kind = 'voicemail'")} AS voicemail_seconds,
@@ -41,7 +41,7 @@ export async function inbox(env, filter) {
   return {
     counts: counts.results[0],
     conversations: list.results.map((r) => ({
-      id: r.key, number: r.from_number, name: r.name, at: r.started_at, outcome: r.outcome, fresh: !!r.fresh, open: r.open, urgent: !!r.urgent,
+      id: r.key, number: r.from_number, name: r.name, at: r.started_at, outcome: r.outcome, fresh: !!r.fresh, blocked: !!r.blocked, open: r.open, urgent: !!r.urgent,
       assistantSeconds: r.assistant_seconds, ownerSeconds: r.owner_seconds, tookMessage: !!r.took_message, voicemailSeconds: r.voicemail_seconds, reason: r.reason,
     })),
   };
@@ -50,7 +50,7 @@ export async function inbox(env, filter) {
 export const CONVERSATION = /^\/api\/conversations\/(p\d{1,15}|CA[0-9a-f]{32})$/;
 
 // One call as the page shows it, for every call in "ids" (an SQL query using ?1, ?2 and maybe more).
-const CALLS = (ids) => `SELECT id, person_id, from_number, started_at, outcome, assistant_seconds, owner_seconds,
+const CALLS = (ids) => `SELECT id, person_id, from_number, started_at, outcome, assistant_seconds, owner_seconds, blocked,
   (outcome = 'missed' AND ended_at IS NULL AND started_at > ?3) AS fresh,
   EXISTS (SELECT 1 FROM transcript_lines l WHERE l.call_id = calls.id) AS transcript,
   (SELECT due_at FROM reminders r WHERE r.call_id = calls.id AND r.done_at IS NULL) AS remind_at
@@ -58,7 +58,7 @@ const CALLS = (ids) => `SELECT id, person_id, from_number, started_at, outcome, 
 const MESSAGES = (ids) => `SELECT id, call_id, kind, name, callback, company, reason, best_time, urgent, seconds, done_at FROM messages
   WHERE business_id = ?1 AND call_id IN (${ids}) ORDER BY created_at, id`;
 const shown = (c, messages) => ({
-  id: c.id, at: c.started_at, outcome: c.outcome, fresh: !!c.fresh, assistantSeconds: c.assistant_seconds, ownerSeconds: c.owner_seconds,
+  id: c.id, at: c.started_at, outcome: c.outcome, fresh: !!c.fresh, blocked: !!c.blocked, assistantSeconds: c.assistant_seconds, ownerSeconds: c.owner_seconds,
   transcript: !!c.transcript, remindAt: c.remind_at,
   messages: messages.filter((m) => m.call_id === c.id).map((m) => ({
     id: m.id, kind: m.kind, name: m.name, callback: m.callback, company: m.company, reason: m.reason, bestTime: m.best_time,
