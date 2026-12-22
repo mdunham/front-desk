@@ -4,7 +4,7 @@ import { BUSINESS } from "./store.js";
 import { inbox, conversation, transcript, CONVERSATION, CALL_BACK } from "./inbox.js";
 import { search } from "./search.js";
 import { lineApi, downloadPart, line } from "./line.js";
-import { setupApi } from "./setup.js";
+import { setupApi, voiceSample } from "./setup.js";
 import { callBackState, startCallBack } from "./callback.js";
 import { nextThree, setReminder, cancelReminder, setDone } from "./reminders.js";
 
@@ -116,6 +116,8 @@ async function signedInApi(request, env, path, me) {
     const done = await setupApi(request, env, path);
     if (done) return reply(...done);
   }
+  if (path.startsWith("/api/voices/") && request.method === "GET")
+    return (await voiceSample(request, env, path.slice(12))) || reply(404, { error: "No sample for that voice." });
   if (path.startsWith("/api/download/") && request.method === "GET") {
     const part = await downloadPart(env, path.slice(14), +new URL(request.url).searchParams.get("after") || 0);
     if (part) return reply(200, part);
@@ -190,7 +192,7 @@ export function webPage() {
   const nonce = secret();
   return new Response(page.replaceAll("NONCE", nonce), { headers: {
     "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer",
-    "content-security-policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'`,
+    "content-security-policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self'; media-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'`,
   } });
 }
 

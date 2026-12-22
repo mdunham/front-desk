@@ -267,9 +267,10 @@ export class Call extends DurableObject {
     else if (m.event === "stop") this.finish("done");
   }
 
-  async connect() {
+  // `plain` is the second try, with the built-in voice, after Google turned down the chosen one.
+  async connect(plain) {
     // The setup is read once, here, so a call keeps its version even if another is published meanwhile.
-    const setup = livePlan(this.env, this.from);
+    const setup = plain ? { ...this.plan, voice: this.env.VOICE } : livePlan(this.env, this.from);
     const base = this.env.GEMINI_URL || "https://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
     const r = await fetch(`${base}?key=${encodeURIComponent(this.env.GEMINI_API_KEY)}`, { headers: { upgrade: "websocket" } });
     if (!r.webSocket) throw new Error("no connection, status " + r.status);
@@ -284,7 +285,16 @@ export class Call extends DurableObject {
         this.fromGemini(JSON.parse(typeof d === "string" ? d : d instanceof ArrayBuffer ? new TextDecoder().decode(d) : await d.text()));
       }).catch((err) => console.error("voice message", err.message));
     });
-    g.addEventListener("close", (e) => { if (!this.over) { console.error("voice closed", e.code, e.reason); this.finish(this.leaving || "failed"); } });
+    g.addEventListener("close", (e) => {
+      // After any messages still queued, so a setup that was accepted isn't taken for a refusal.
+      this.queue = this.queue.then(() => {
+        if (this.over) return;
+        console.error("voice closed", e.code, e.reason);
+        // Closed before the setup was accepted: it may be the voice, so try once with the built-in one.
+        if (!this.ready && plan.voice !== this.env.VOICE) return void this.connect(true).catch((x) => { console.error("voice service", x.message); this.finish("failed"); });
+        this.finish(this.leaving || "failed");
+      });
+    });
     this.send({ setup: {
       model: "models/" + this.env.GEMINI_MODEL,
       generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: plan.voice } } } },
