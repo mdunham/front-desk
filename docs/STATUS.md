@@ -3,13 +3,12 @@
 Keep this under 60 lines. Replace old lines instead of adding to them.
 
 **Phase:** 2, the inbox on the web (phase 1 waits on 1.4, which needs Matthew)
-**Next item:** 5.2, the voice and personality screen (`docs/ASSISTANT.md`). 2.7 waits on Matthew
+**Next item:** 5.3, what it knows and asks. 2.7 waits on Matthew
 
 ## Waiting on Matthew
 
 - [ ] Upgrade Twilio (auto-recharge off) and buy one 620 number. Set "A call comes in" to POST `https://fd.consult-matt.com/voice`.
 - [ ] Then run the five calls in `docs/phase-1-test.md`.
-- [ ] For "Call back": in Cloudflare, Worker `frontdesk`, add secrets `TWILIO_ACCOUNT_SID`, `TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET`. Until then the button is hidden.
 - [ ] For 2.7: connect Cloudflare to GitHub once. Unverified whether the GitHub billing lock affects Cloudflare's builds.
 
 ## Needs a real phone
@@ -24,7 +23,8 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 
 ## Finished
 
-- 5.1: the setup is saved in versions (one draft, one live, all past ones), with server requests to save, publish and go back under `/api/setup` (`worker/src/setup.js`, `migrations/0005_versions.sql`). No screen yet (5.2). A call reads the live one once; with no database it uses `profile.js`. Also fixed issue #15. Tested with pretend calls in `npm test` (Dec 22, 2026)
+- 5.2: the Assistant screen on the web: voice (with saved samples in `worker/voices`), greeting, how much it says, tone, pauses, his own words, Save draft, Publish, earlier versions. A voice Google refuses gets one retry with `VOICE`; how Google really refuses one is a guess. Tested with pretend calls in `npm test` and a local browser (Dec 22, 2026)
+- 5.1: the setup is saved in versions (one draft, one live, all past ones), with server requests to save, publish and go back under `/api/setup` (`worker/src/setup.js`, `migrations/0005_versions.sql`). A call reads the live one once; with no database it uses `profile.js`. Also fixed issue #15. Tested with pretend calls in `npm test` (Dec 22, 2026)
 - 2.8: "Call back" on a conversation rings Matthew's cell, then connects after a press of 1 (`worker/src/callback.js`). One at a time, US and Canada only, 30 minutes at most. Tested with pretend Twilio in `npm test` (Dec 22, 2026)
 - 2.6: Business line screen (the "M" circle): this month's estimate, limits, blocked numbers, transcripts kept, data download (`worker/src/line.js`, `prices.js`, `migrations/0004_blocked.sql`). Tested with made-up calls in `npm test` and a local browser (Dec 22, 2026)
 - Plan for the flexible assistant: phase 5 rewritten and moved ahead of Android, design in `docs/ASSISTANT.md`. Matthew picked the voice `en-us-varo`. It is set in `worker/wrangler.jsonc` and needs an upload (Dec 21, 2026)
@@ -43,8 +43,8 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 
 - Address: https://fd.consult-matt.com (Twilio webhook: POST `/voice`). It answers from outside; live audio through it is unproven. Fallback: https://frontdesk.md-inventory.workers.dev.
 - DNS stays at Hostinger. `fd` points at the Pages project `frontdesk-door`, whose only code is `worker/door/_worker.js`.
-- The Worker there runs `main` at 5cbf27b (search included), and the every-minute schedule runs cleanly. Matthew signed in with a real emailed code (Dec 21). Uploads are manual until plan 2.7. Not yet proven there: a call saving to the live database.
-- The next upload needs, in this order: first apply `worker/migrations/0004_blocked.sql` and then `0005_versions.sql` to the database (without them, new code can't save calls or show the inbox), then every file in `worker/src`, including the new `line.js`, `prices.js` and `setup.js`, plus the plain settings `MONTHLY_LIMIT` = `20` (new) and `VOICE` = `en-us-varo` (changed). No new Durable Object class. Call back adds no migration, but needs the new `callback.js` and the three Twilio secrets above.
+- The Worker there runs `main` at 2487033 (up to 2.8 and the new voice), uploaded Dec 22, 1:09 AM Central, with the three Twilio secrets. Uploads are manual until plan 2.7. Not yet proven there: a call saving to the live database, or a real call back.
+- The next upload needs: first apply `worker/migrations/0005_versions.sql` to the database, then every file in `worker/src`, including the new `setup.js`. No new secrets, settings or Durable Object class. Voice samples aren't uploaded: the Worker reads them from `main` on GitHub, so they stop playing if the repository is made private.
 
 ## Learned the hard way
 

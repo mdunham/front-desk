@@ -25,7 +25,7 @@ export async function builtInCall({ ok, post, mk, seen }) {
   await call.finish();
 }
 
-export async function setupTests({ BASE, ok, emails, sql, post, mk, seen }) {
+export async function setupTests({ BASE, ok, emails, sql, post, mk, seen, refused }) {
   const slow = { DB: { prepare: () => ({ bind: () => ({ first: () => new Promise(() => {}) }) }) }, VOICE: "v" };
   const t0 = Date.now(), plan = await livePlan(slow, "+16205550111", 100);
   ok("setup: a database that hangs isn't waited for", plan.version === null && plan.voice === "v" && Date.now() - t0 < 1000);
@@ -85,5 +85,34 @@ export async function setupTests({ BASE, ok, emails, sql, post, mk, seen }) {
   c = await assistant();
   ok("setup: and callers hear it again", c.heard.includes(BUILT_IN), c.heard);
   await c.finish();
+  // How it talks (5.2).
+  r = await go("GET", "/api/setup");
+  ok("setup: the screen is told the voices and what's built in", r.screen.voices.length === 5 && r.screen.voice === "en-us-varo" && r.screen.pauseMs === 500 && /keep a transcript/.test(r.screen.automated), x(r.screen));
+  c = await assistant();
+  let style = c.setup.systemInstruction.parts[0].text;
+  ok("setup: unset, it talks as before", style.includes("STYLE: Warm and plain. One or two short sentences per turn") && !style.includes("WANTS YOU TO COME ACROSS"), style);
+  await c.finish();
+  ok("setup: unknown choices are refused", (await save({ tone: "rude", talk: "constructor", manner: "x".repeat(601) })).status === 400);
+  const mine = await save({ tone: "formal", talk: "chatty", manner: "Be upbeat." });
+  await publish(mine.draft.id);
+  c = await assistant();
+  style = c.setup.systemInstruction.parts[0].text;
+  ok("setup: tone, length and his own words are used, with the rules after them", style.includes("Polite and professional.") && style.includes("Be conversational") && style.indexOf("Be upbeat.") > 0 && style.indexOf("Be upbeat.") < style.indexOf("RULES\n"), style);
+  await c.finish();
+
+  const odd = await save({ voice: "no-such-voice" });
+  await publish(odd.draft.id);
+  const before = refused();
+  c = await assistant();
+  ok("setup: a refused voice gets one more try with the built-in one, and the caller is greeted", refused() === before + 1 && c.setup?.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName === "en-us-varo" && c.heard?.includes("automated assistant"), x([refused() - before, c.heard]));
+  await c.finish();
+
+  const cookies = Object.entries(jar).map((c) => c.join("=")).join("; ");
+  const sample = (id, headers = {}) => fetch(`${BASE}/api/voices/${id}`, { headers: { cookie: cookies, ...headers } });
+  let s = await sample("achird");
+  ok("setup: a voice sample plays", s.status === 200 && s.headers.get("content-type") === "audio/mpeg" && (await s.text()) === "0123456789");
+  s = await sample("achird", { range: "bytes=2-4" });
+  ok("setup: and in parts, for Safari", s.status === 206 && s.headers.get("content-range") === "bytes 2-4/10" && (await s.text()) === "234");
+  ok("setup: no sample for other names, or without signing in", (await sample("nobody")).status === 404 && (await fetch(`${BASE}/api/voices/achird`)).status === 401);
   ok("setup: one live at most", sql("SELECT count(*) AS n FROM versions WHERE state = 'live'")[0].n === 1);
 }

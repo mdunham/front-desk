@@ -11,11 +11,11 @@ import { lineTests } from "./line.mjs";
 import { callbackTests } from "./callback.mjs";
 import { setupTests, builtInCall } from "./setup.mjs";
 const TOKEN = "test-token", PORT = 8799, BASE = `http://127.0.0.1:${PORT}`, emails = [];
-let script = "ok", fails = 0, seen = {}, usage = null;
+let script = "ok", fails = 0, seen = {}, usage = null, refused = 0;
 const ok = (n, c, x = "") => { console.log(c ? "PASS" : "FAIL", n, c ? "" : x); if (!c) fails++; };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const placed = []; let twilio = 201; // what pretend Twilio's REST API was asked, and how it answers
-const mock = createServer((q, r) => { let b = ""; q.on("data", (d) => (b += d)); q.on("end", () => { if (q.url.endsWith("/Calls.json")) { placed.push({ url: q.url, auth: q.headers.authorization, form: Object.fromEntries(new URLSearchParams(b)) }); return r.writeHead(twilio).end("{}"); } if (script === "nomail") return r.writeHead(500).end(); emails.push(JSON.parse(b)); r.end("{}"); }); });
+const mock = createServer((q, r) => { let b = ""; q.on("data", (d) => (b += d)); q.on("end", () => { if (q.url.endsWith("/Calls.json")) { placed.push({ url: q.url, auth: q.headers.authorization, form: Object.fromEntries(new URLSearchParams(b)) }); return r.writeHead(twilio).end("{}"); } if (q.url.startsWith("/voices/")) return r.end("0123456789"); if (script === "nomail") return r.writeHead(500).end(); emails.push(JSON.parse(b)); r.end("{}"); }); });
 const wss = new WebSocketServer({ noServer: true });
 mock.on("upgrade", (q, s, h) => script === "down" ? s.end("HTTP/1.1 503 no\r\n\r\n") : setTimeout(() => wss.handleUpgrade(q, s, h, (w) => {
   seen = { url: q.url, audio: 0, msgs: [], texts: [] };
@@ -25,6 +25,7 @@ mock.on("upgrade", (q, s, h) => script === "down" ? s.end("HTTP/1.1 503 no\r\n\r
   const speak = (t) => { say({ serverContent: { outputTranscription: { text: t } } }); for (let i = 0; i < 10; i++) say({ serverContent: { modelTurn: { parts: [{ inlineData: { mimeType: "audio/pcm;rate=24000", data: Buffer.from(tone.buffer, i * 4800, 4800).toString("base64") } }] } } }); };
   w.on("message", async (d) => {
     const m = JSON.parse(d); seen.msgs.push(m);
+    if (m.setup && m.setup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName === "no-such-voice") { refused++; return w.close(1007, "bad voice"); }
     if (m.setup) { seen.setup = m.setup; if (script !== "mute") say({ setupComplete: {} }); }
     if (m.realtimeInput?.text) { seen.first ??= m.realtimeInput.text; seen.texts.push(m.realtimeInput.text); if (!["stall", "cut"].includes(script) || seen.texts.length === 1) { speak("Hi there."); if (usage && seen.texts.length === 1) say({ usageMetadata: usage }); } }
     if (m.realtimeInput?.audio) {
@@ -47,7 +48,7 @@ mock.on("upgrade", (q, s, h) => script === "down" ? s.end("HTTP/1.1 503 no\r\n\r
   });
 }), script === "late" ? 1500 : 0));
 await new Promise((r) => mock.listen(9133, r));
-const V = { TWILIO_AUTH_TOKEN: TOKEN, GEMINI_API_KEY: "k", OWNER_CELL: "+16205550123", OWNER_EMAIL: "me@example.com", RESEND_API_KEY: "r", RESEND_URL: "http://127.0.0.1:9133/emails", GEMINI_URL: "http://127.0.0.1:9133/live", MAX_CALLS_PER_DAY: "19", RING_ME_SECONDS: "18", TWILIO_ACCOUNT_SID: "ACtest", TWILIO_API_KEY_SID: "SKtest", TWILIO_API_KEY_SECRET: "made-up", TWILIO_URL: "http://127.0.0.1:9133" };
+const V = { TWILIO_AUTH_TOKEN: TOKEN, GEMINI_API_KEY: "k", OWNER_CELL: "+16205550123", OWNER_EMAIL: "me@example.com", RESEND_API_KEY: "r", RESEND_URL: "http://127.0.0.1:9133/emails", GEMINI_URL: "http://127.0.0.1:9133/live", MAX_CALLS_PER_DAY: "19", RING_ME_SECONDS: "18", TWILIO_ACCOUNT_SID: "ACtest", TWILIO_API_KEY_SID: "SKtest", TWILIO_API_KEY_SECRET: "made-up", TWILIO_URL: "http://127.0.0.1:9133", VOICES_URL: "http://127.0.0.1:9133/voices" };
 let log = "";
 const quiet = { env: { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" }, encoding: "utf8" };
 const d1 = (dir, ...a) => spawnSync("npx", ["wrangler", "d1", ...a, "--local", "--persist-to", dir], quiet).stdout;
@@ -169,7 +170,7 @@ try {
   await reminderTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), mail: (on) => (script = on ? "ok" : "nomail") });
   await lineTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), post, mk, call, usage: (u) => (usage = u) });
   await callbackTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), post, mk, placed, twilio: (s) => (twilio = s) });
-  await setupTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), post, mk, seen: () => seen });
+  await setupTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), post, mk, seen: () => seen, refused: () => refused });
 } catch (e) { fails++; console.log("FAIL crashed", e, log.slice(-2500)); }
 try { process.kill(-srv.pid); } catch {}
 console.log(fails ? `\n${fails} failed\n${log.slice(-1500)}` : "\nAll passed"); process.exit(fails ? 1 : 0);

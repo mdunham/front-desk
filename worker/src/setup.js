@@ -1,18 +1,30 @@
 // The assistant's setup in versions: one draft, one live, all past ones kept (docs/ASSISTANT.md).
 // A call reads the live one once, as it starts, and keeps it to the end.
 import { BUSINESS } from "./store.js";
-import { profile, greeting, instructions } from "./profile.js";
+import { profile, greeting, automated, instructions, TONES, TALK } from "./profile.js";
 
 // The parts of the setup a version holds. Owner, business name and the demo stay in code.
 const { greetingOpen, greetingClose, facts } = profile;
 export const builtIn = { greetingOpen, greetingClose, facts };
+
+// The voices the screen offers, all tried on the live model. Each has a saved sample in worker/voices.
+export const VOICES = [
+  { id: "en-us-varo", name: "Laid back", about: "36, Northwest, encouraging" },
+  { id: "en-us-csagent-3", name: "Relaxed", about: "36, Northwest, customer service" },
+  { id: "en-us-tutor-3", name: "Clear", about: "37, Northwest, friendly" },
+  { id: "en-us-concierge-4", name: "Lively", about: "35, Midwest" },
+  { id: "achird", name: "Warm", about: "General American" },
+];
 
 const short = (v, most) => typeof v === "string" && !!v.trim() && v.length <= most;
 const FIELDS = {
   greetingOpen: (v) => short(v, 300),
   greetingClose: (v) => short(v, 300),
   facts: (v) => Array.isArray(v) && v.length <= 60 && v.every((f) => f && short(f.title, 80) && short(f.text, 1000)) && JSON.stringify(v).length <= 12000,
-  // Both are optional. Empty means the Worker's own VOICE and PAUSE_MS.
+  // All the rest are optional. Empty means the built-in way, and the Worker's own VOICE and PAUSE_MS.
+  tone: (v) => Object.hasOwn(TONES, v),
+  talk: (v) => Object.hasOwn(TALK, v),
+  manner: (v) => short(v, 600),
   voice: (v) => typeof v === "string" && /^[A-Za-z0-9_-]{1,60}$/.test(v),
   pauseMs: (v) => Number.isInteger(v) && v >= 200 && v <= 2000,
 };
@@ -58,7 +70,24 @@ const goLive = (env, id, from, now) => [
 
 async function show(env) {
   const { results } = await env.DB.prepare("SELECT id, state, created_at, published_at FROM versions WHERE business_id = ?1 AND state = 'past' ORDER BY published_at DESC, id DESC LIMIT 100").bind(BUSINESS).all();
-  return { builtIn, draft: (await one(env, "draft")) || null, live: (await one(env, "live")) || null, past: results.map((r) => ({ id: r.id, createdAt: r.created_at, publishedAt: r.published_at })) };
+  const screen = { voices: VOICES, voice: env.VOICE, pauseMs: +env.PAUSE_MS || 500, automated: automated(profile) };
+  return { builtIn, screen, draft: (await one(env, "draft")) || null, live: (await one(env, "live")) || null, past: results.map((r) => ({ id: r.id, createdAt: r.created_at, publishedAt: r.published_at })) };
+}
+
+// A saved sample of one voice, so listening never costs a call to Google. The files are in the public
+// repository, which saves putting audio into every upload.
+const SAMPLES = "https://raw.githubusercontent.com/mdunham/front-desk/main/worker/voices";
+export async function voiceSample(request, env, id) {
+  if (!VOICES.some((v) => v.id === id)) return null;
+  const r = await fetch(`${env.VOICES_URL || SAMPLES}/${id}.mp3`, { signal: AbortSignal.timeout(8000), cf: { cacheTtl: 86400, cacheEverything: true } });
+  if (!r.ok) return null;
+  const all = await r.arrayBuffer();
+  const headers = { "content-type": "audio/mpeg", "cache-control": "private, max-age=86400", "x-content-type-options": "nosniff", "accept-ranges": "bytes" };
+  // Safari only plays audio from a server that can send part of a file.
+  const [, from, to] = request.headers.get("range")?.match(/^bytes=(\d+)-(\d*)$/) || [];
+  if (from === undefined || +from >= all.byteLength) return new Response(all, { headers });
+  const end = Math.min(to ? +to : all.byteLength - 1, all.byteLength - 1);
+  return new Response(all.slice(+from, end + 1), { status: 206, headers: { ...headers, "content-range": `bytes ${from}-${end}/${all.byteLength}` } });
 }
 
 // What the setup screens ask for. Only reached with a signed-in session.

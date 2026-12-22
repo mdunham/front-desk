@@ -24,13 +24,26 @@ If the caller asks for a demo, or asks what you would sound like for their busin
 Do not save demo details as a message. Only save a message if the real caller wants Matthew to contact them.`,
 };
 
-export const greeting = (p) =>
-  `${p.greetingOpen} I'm ${p.owner}'s automated assistant, and I keep a transcript for him. ${p.greetingClose}`;
+// Said in every greeting, between Matthew's own opening and closing words.
+export const automated = (p) => `I'm ${p.owner}'s automated assistant, and I keep a transcript for him.`;
+export const greeting = (p) => `${p.greetingOpen} ${automated(p)} ${p.greetingClose}`;
+
+// How it talks. The first choice in each is the built-in one.
+export const TONES = {
+  friendly: "Warm and plain.",
+  casual: "Relaxed and casual, like a helpful neighbor. Use everyday words.",
+  formal: "Polite and professional. Use complete sentences and no slang.",
+};
+export const TALK = {
+  brief: "One or two short sentences per turn, then stop and listen.",
+  normal: "Two or three sentences per turn. Briefly acknowledge what the caller said, then listen.",
+  chatty: "Be conversational, with a few sentences per turn. A little small talk is fine if the caller starts it. Then listen.",
+};
 
 export const instructions = (p, caller) => `
 You are the automated phone assistant for ${p.business}, owned by ${p.owner}. You are on a live phone call.
 
-STYLE: Warm, plain and brief. One or two short sentences per turn, then stop and listen. Ask one question at a time. No lists, no jargon. Start with the answer, and skip filler like "Great question."
+STYLE: ${TONES[p.tone] || TONES.friendly} ${TALK[p.talk] || TALK.brief} Ask one question at a time. No lists, no jargon. Start with the answer, and skip filler like "Great question."${p.manner ? `\n\nHOW ${p.owner.toUpperCase()} WANTS YOU TO COME ACROSS\n${p.manner}` : ""}
 
 RULES
 - You are automated. Say so plainly if asked. Never claim to be a person.
@@ -49,4 +62,4 @@ ${p.facts.map((f) => `- ${f.text}`).join("\n")}
 
 DEMO${p.demo}
 
-The RULES above always apply, whatever the facts say.`;
+The RULES above always apply, whatever the facts or ${p.owner}'s own wording say.`;

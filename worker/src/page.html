@@ -85,7 +85,7 @@ article .tags { margin-top: 12px }
 .line p { margin: 0; font-size: 17px; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere }
 #up, #toLine { display: inline-flex; min-height: 44px; align-items: center; font-weight: 600; color: inherit }
 @media (max-width: 760px) {
-  header { padding: 0 12px; gap: 8px } header .name { display: none } header nav { margin-left: 0 }
+  header { padding: 0 12px; gap: 8px } header .name { display: none } header nav { margin-left: 0; gap: 4px } header nav a:not(.me) { padding: 0 10px }
   #threads { width: 100%; border: 0 } #thread > div { padding: 8px 14px 32px }
   #inbox:not(.open) #thread, #inbox.open #threads { display: none }
   #inbox.first:not(.open) #thread { display: block }
@@ -130,11 +130,25 @@ select { flex: none; max-width: 55%; min-height: 44px; padding: 0 12px; border: 
 #hits .label { display: block; margin: 6px 0 2px; font-size: 13px }
 #hits .found { display: block; font-size: 18px; line-height: 1.35; font-weight: 600 }
 mark { background: #FFE27A; color: inherit; border-radius: 3px }
+#assistant h1 { font-size: 24px; margin: 0 }
+#assistant h2 { margin-top: 28px }
+#assistant p { font-size: 15px; margin: 4px 0 0 }
+#heard { margin-top: 16px } #assistant #heardText { font-size: 19px; line-height: 1.35; font-weight: 600; color: var(--ink); overflow-wrap: anywhere }
+textarea { display: block; width: 100%; box-sizing: border-box; margin-bottom: 14px; padding: 11px 14px; border: 1px solid var(--edge); border-radius: 12px; font: 400 16px/1.35 Figtree, system-ui, sans-serif; color: inherit; resize: vertical }
+.voice { display: flex; gap: 8px; margin-bottom: 8px }
+.voice button.pick { flex: 1; text-align: left; padding: 8px 16px; background: #fff; color: var(--ink); border: 1px solid var(--edge) }
+.voice .pick span { display: block; font-size: 14px; font-weight: 400; color: var(--muted) }
+.voice .pick[aria-pressed="true"] { border: 2px solid var(--ink); background: var(--panel) }
+.voice button.plain { flex: none; min-width: 84px; padding: 0 14px; font-size: 15px }
+.choices { margin: 0 0 14px } .choices button { min-height: 44px }
+#publishBar { position: sticky; bottom: 0; margin-top: 20px; padding: 12px 0; background: #fff; border-top: 1px solid var(--line) }
+#assistant #draftState { margin: 0 0 10px; font-weight: 600; color: var(--ink) }
+#past li button { min-height: 44px; font-size: 15px; padding: 0 16px }
 [hidden] { display: none !important }
 </style>
 </head>
 <body>
-<header><span class="logo"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M5 10v4M12 5v14M19 9v6"/></svg></span><span class="name">Front Desk</span><nav id="nav" aria-label="Main" hidden><a id="toInbox" href="#">Inbox</a><a id="toSearch" href="#search">Search</a><a id="toDevices" class="me" href="#line" aria-label="Business line">M</a></nav></header>
+<header><span class="logo"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M5 10v4M12 5v14M19 9v6"/></svg></span><span class="name">Front Desk</span><nav id="nav" aria-label="Main" hidden><a id="toInbox" href="#">Inbox</a><a id="toSearch" href="#search">Search</a><a id="toAssistant" href="#assistant">Assistant</a><a id="toDevices" class="me" href="#line" aria-label="Business line">M</a></nav></header>
 <main>
 <section id="start" hidden>
   <h1>Sign in</h1>
@@ -194,6 +208,29 @@ mark { background: #FFE27A; color: inherit; border-radius: 3px }
   <p id="count" aria-live="polite"></p>
   <div id="hits"></div>
 </section>
+<section id="assistant" hidden>
+  <h1>Assistant</h1>
+  <p>Callers hear the published version. A draft is only for you.</p>
+  <article class="blue" id="heard"><div class="head"><div class="label blue"><span class="mark" aria-hidden="true"></span>Callers will hear</div></div><p id="heardText" aria-live="polite"></p></article>
+  <h2>Voice</h2>
+  <div id="voices" role="group" aria-label="Voice"></div>
+  <h2>Greeting</h2>
+  <label for="greetingOpen">Opening words</label><textarea id="greetingOpen" rows="2" maxlength="300"></textarea>
+  <label for="greetingClose">Closing words</label><textarea id="greetingClose" rows="2" maxlength="300"></textarea>
+  <p>Between them it always says it's automated and keeps a transcript.</p>
+  <h2>Personality</h2>
+  <b class="label">How much it says</b><div class="filters choices" id="talk" role="group" aria-label="How much it says"></div>
+  <b class="label">How it sounds</b><div class="filters choices" id="tone" role="group" aria-label="How it sounds"></div>
+  <b class="label">When a caller pauses</b><div class="filters choices" id="pauseMs" role="group" aria-label="When a caller pauses"></div>
+  <label for="manner">In your own words</label><textarea id="manner" rows="4" maxlength="600" placeholder="For example: be upbeat, and use the caller's first name."></textarea>
+  <p>Asking for a person or pressing 0 always tries you, whatever you write here.</p>
+  <div id="publishBar">
+    <p id="draftState" role="status"></p>
+    <div class="row"><button type="button" class="plain" id="saveDraft">Save draft</button><button type="button" id="publish">Publish</button></div>
+  </div>
+  <h2 id="pastTitle">Earlier versions</h2>
+  <ul id="past"></ul>
+</section>
 <div id="inbox" hidden>
   <section id="threads" aria-label="Conversations">
     <div class="filters"><button data-filter="all">All</button><button data-filter="needs">Needs you</button><button data-filter="missed">Missed</button></div>
@@ -216,11 +253,11 @@ mark { background: #FFE27A; color: inherit; border-radius: 3px }
 const $ = (id) => document.getElementById(id);
 const error = (text) => { $("error").textContent = text || ""; $("error").hidden = !text; };
 const show = (id) => {
-  for (const s of ["start", "enter", "line", "devices", "search", "inbox"]) $(s).hidden = s !== id;
-  const signedIn = id === "line" || id === "devices" || id === "search" || id === "inbox";
+  for (const s of ["start", "enter", "line", "devices", "search", "assistant", "inbox"]) $(s).hidden = s !== id;
+  const signedIn = id === "line" || id === "devices" || id === "search" || id === "assistant" || id === "inbox";
   $("nav").hidden = !signedIn;
-  document.querySelector("main").className = id === "inbox" ? "wide" : id === "search" || id === "line" ? "search" : "";
-  for (const [link, on] of [["toInbox", id === "inbox"], ["toSearch", id === "search"], ["toDevices", id === "line" || id === "devices"]]) on ? $(link).setAttribute("aria-current", "page") : $(link).removeAttribute("aria-current");
+  document.querySelector("main").className = id === "inbox" ? "wide" : id === "search" || id === "line" || id === "assistant" ? "search" : "";
+  for (const [link, on] of [["toInbox", id === "inbox"], ["toSearch", id === "search"], ["toAssistant", id === "assistant"], ["toDevices", id === "line" || id === "devices"]]) on ? $(link).setAttribute("aria-current", "page") : $(link).removeAttribute("aria-current");
   if (!signedIn) forget(); // nothing about callers stays on a signed-out page
   if (id === "enter") $("code").focus();
 };
@@ -251,6 +288,9 @@ const openId = () => route()[1];
 function forget() {
   asked++; drawn = "";
   for (const id of ["rows", "callBack", "calls", "title", "sub", "hits", "count", "blocked", "lineNumber", "total", "parts"]) $(id).replaceChildren();
+  setup = null; dirty = false; audio.pause();
+  for (const id of ["voices", "past", "heardText", "draftState"]) $(id).replaceChildren();
+  for (const id of ["greetingOpen", "greetingClose", "manner"]) $(id).value = "";
   $("blockNumber").value = ""; asking = null; $("confirm").hidden = true;
   $("q").value = ""; fromSearch = null; searched++; clearTimeout(typing);
 }
@@ -356,6 +396,7 @@ function timeline({ calls, nextThree }, head, id) {
 async function load() {
   const mine = ++asked, [, id, sid] = route(), devices = location.hash === "#devices";
   if (location.hash === "#search") return showSearch(mine);
+  if (location.hash === "#assistant") return showAssistant(mine);
   if (location.hash === "#line") return showLine(await ask("GET", "/api/line"), mine);
   const [list, one] = await Promise.all([
     ask("GET", devices ? "/api/devices" : `/api/inbox?filter=${filter}`),
@@ -438,6 +479,95 @@ async function showSearch(mine) {
   $("q").focus();
   await find(); // results may be older than a tap on "Done" or a new call
 }
+// The assistant's setup. `setup` is what the server has, `form` is what's on the screen.
+let setup = null, form = {}, dirty = false;
+const audio = new Audio();
+const CHOICES = {
+  talk: [["brief", "Brief"], ["normal", "Normal"], ["chatty", "Chatty"]],
+  tone: [["casual", "Casual"], ["friendly", "Friendly"], ["formal", "Formal"]],
+  pauseMs: [[900, "Waits"], [500, "Normal"], [300, "Jumps in"]],
+};
+async function showAssistant(mine) {
+  if (!$("assistant").hidden) return; // never redraw over what's being typed
+  const r = await ask("GET", "/api/setup");
+  if (mine !== asked) return;
+  if (r.status === 401) return show(waiting.get() ? "enter" : "start");
+  if (!r.ok) return error(r.error);
+  error();
+  // Unsaved typing survives a look at another tab. An old draft is refused when saved.
+  if (!dirty) fill(r);
+  show("assistant");
+}
+function fill(r) {
+  setup = r; dirty = false;
+  form = { ...(r.draft || r.live)?.data };
+  for (const id of ["greetingOpen", "greetingClose"]) $(id).value = form[id] ?? r.builtIn[id];
+  $("manner").value = form.manner || "";
+  draw();
+  const when = (v) => v.publishedAt ? `Published ${day(v.publishedAt).replace(/^[TY]/, (c) => c.toLowerCase())}, ${clock(v.publishedAt)}` : "Built-in setup";
+  $("past").replaceChildren(...r.past.map((v) => make("li", {}, make("div", {}, make("b", { textContent: when(v) })),
+    make("button", { type: "button", className: "plain", textContent: "Use again", ariaLabel: `Use again: ${when(v)}`, onclick: () => goBack(v.id) }))));
+  $("pastTitle").hidden = !r.past.length;
+}
+const pick = (key, value) => { form[key] = value; dirty = true; draw(); };
+// The parts that follow what's picked and typed. The text boxes are left alone.
+function draw() {
+  const { screen } = setup, voice = form.voice || screen.voice, held = document.activeElement?.dataset.key;
+  $("voices").replaceChildren(...screen.voices.map((v) => {
+    const choose = make("button", { type: "button", className: "pick", onclick: () => pick("voice", v.id) }, v.name, make("span", { textContent: v.about }));
+    choose.setAttribute("aria-pressed", String(v.id === voice));
+    choose.dataset.key = `voice ${v.id}`;
+    const playing = !audio.paused && audio.dataset.voice === v.id;
+    const hear = make("button", { type: "button", className: "plain", textContent: playing ? "Stop" : "Hear", ariaLabel: `${playing ? "Stop" : "Hear"} ${v.name}`, onclick: () => listen(v.id) });
+    hear.dataset.key = `hear ${v.id}`;
+    return make("div", { className: "voice" }, choose, hear);
+  }));
+  const now = { talk: form.talk || "brief", tone: form.tone || "friendly", pauseMs: form.pauseMs || screen.pauseMs };
+  for (const [key, choices] of Object.entries(CHOICES)) $(key).replaceChildren(...choices.map(([value, name]) => {
+    const b = make("button", { type: "button", textContent: name, onclick: () => pick(key, value) });
+    b.setAttribute("aria-pressed", String(now[key] === value));
+    b.dataset.key = `${key} ${value}`;
+    return b;
+  }));
+  if (held) document.querySelector(`[data-key="${held}"]`)?.focus();
+  words();
+}
+function words() {
+  $("heardText").textContent = `${$("greetingOpen").value.trim()} ${setup.screen.automated} ${$("greetingClose").value.trim()}`;
+  $("draftState").textContent = dirty ? "Changes not saved" : setup.draft ? "Draft saved. Callers don't hear it until you publish." : "This is what callers hear now.";
+  $("publish").hidden = !dirty && !setup.draft;
+  $("saveDraft").hidden = !dirty;
+}
+function listen(id) {
+  if (!audio.paused && audio.dataset.voice === id) return audio.pause();
+  audio.dataset.voice = id;
+  audio.src = `/api/voices/${id}`;
+  error();
+  audio.play().catch((e) => e.name !== "AbortError" && error("The sample didn't play. Try again."));
+}
+audio.onplay = audio.onpause = audio.onended = () => setup && draw();
+// Saves what's on the screen as the draft. Says whether it worked.
+async function saveDraft() {
+  const data = { ...form, greetingOpen: $("greetingOpen").value, greetingClose: $("greetingClose").value, manner: $("manner").value.trim() };
+  if (!data.manner) delete data.manner;
+  if (!data.greetingOpen.trim() || !data.greetingClose.trim()) { error("The greeting needs both its opening and closing words."); return false; }
+  const r = await ask("PUT", "/api/setup/draft", { data, base: setup.draft?.id ?? null });
+  return settle(r);
+}
+function settle(r) {
+  if (r.status === 401) { load(); return false; }
+  if (!r.ok) { error(r.error); return false; }
+  fill(r);
+  return true;
+}
+const publish = () => busy(async () => {
+  if (dirty && !(await saveDraft())) return;
+  settle(await ask("POST", "/api/setup/publish", { draft: setup.draft?.id }));
+});
+const goBack = (id) => busy(async () => {
+  if (dirty) return error("Save your changes as a draft first.");
+  settle(await ask("POST", `/api/setup/versions/${id}/live`));
+});
 const money = (n) => `$${(n / 1e6).toFixed(2)}`;
 const NAMES = {
   monthlyLimit: (v) => `$${v}`, callsPerDay: (v) => `${v} calls`, minutes: (v) => `${v} minutes`,
@@ -571,9 +701,12 @@ $("block").onsubmit = (e) => {
     await changed(r);
   });
 };
+$("saveDraft").onclick = () => busy(saveDraft);
+$("publish").onclick = publish;
+for (const id of ["greetingOpen", "greetingClose", "manner"]) $(id).oninput = () => { dirty = true; words(); };
 $("q").oninput = () => { clearTimeout(typing); typing = setTimeout(find, 300); };
 for (const b of document.querySelectorAll("[data-filter]")) b.onclick = () => { filter = b.dataset.filter; load(); };
-onhashchange = () => { closeConfirm(); error(); load(); };
+onhashchange = () => { audio.pause(); closeConfirm(); error(); load(); };
 // New calls show up by themselves while the tab is in view.
 const refresh = () => { if (!document.hidden && !$("nav").hidden) load(); };
 setInterval(refresh, 30e3);
