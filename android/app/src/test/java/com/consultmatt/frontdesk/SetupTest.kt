@@ -106,6 +106,14 @@ class SetupTest {
         assertEquals("Hello.", setupOf(JSONObject(body()))!!.form().greetingOpen)
     }
 
+    @Test fun aServerWithTheFirstAssistantScreenIsSaidSoInsteadOfCrashing() {
+        // The live server on Dec 22 (5.2): it has the screen, but no questions (5.3) or topics (5.7).
+        val old = JSONObject(body()).apply { remove("topics"); getJSONObject("builtIn").remove("questions") }
+        assertNull(setupOf(old)?.form())
+        // Questions but no topics: saving would lose what that server doesn't know.
+        assertNull(setupOf(JSONObject(body()).apply { remove("topics") }))
+    }
+
     @Test fun namesAnEarlierVersion() {
         assertEquals("Built-in setup", published(0))
         assertEquals("Published Jan 1, 12:00 AM", published(1, ZoneId.of("UTC")))
