@@ -10,7 +10,7 @@ import { reminderTests } from "./reminders.mjs";
 import { lineTests } from "./line.mjs";
 import { callbackTests } from "./callback.mjs";
 import { setupTests, builtInCall } from "./setup.mjs";
-import { matchingTests, rulesTests } from "./rules.mjs";
+import { matchingTests, explainTests, rulesTests } from "./rules.mjs";
 const TOKEN = "test-token", PORT = 8799, BASE = `http://127.0.0.1:${PORT}`, emails = [];
 let script = "ok", fails = 0, seen = {}, usage = null, refused = 0;
 const ok = (n, c, x = "") => { console.log(c ? "PASS" : "FAIL", n, c ? "" : x); if (!c) fails++; };
@@ -89,6 +89,7 @@ async function call(kind, { hangup, key, keyOnMark } = {}) {
 }
 try {
   matchingTests(ok);
+  explainTests(ok);
   ok("unsigned request refused", (await post("/voice", mk(), false)).status === 403);
   ok("made-up audio link refused", await new Promise((r) => { const w = new WebSocket(`ws://127.0.0.1:${PORT}/media/CA${"a".repeat(32)}/${"b".repeat(40)}`); w.on("open", () => r(false)); w.on("error", () => r(true)); }));
   let q = mk(), v = await post("/voice", q); sids.ring = q.CallSid;

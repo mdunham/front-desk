@@ -146,7 +146,7 @@ export function pausedEmail(env, why) {
 }
 
 // A number as Matthew might type it, in the form Twilio sends.
-function typedNumber(s) {
+export function typedNumber(s) {
   const d = String(s ?? "").replace(/[\s().-]/g, "");
   return /^\+[1-9]\d{6,14}$/.test(d) ? d : /^1?[2-9]\d{9}$/.test(d) ? `+1${d.slice(-10)}` : null;
 }

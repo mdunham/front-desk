@@ -1,7 +1,8 @@
 // The assistant's setup in versions: one draft, one live, all past ones kept (docs/ASSISTANT.md).
 // A call reads the live one once, as it starts, and keeps it to the end.
 import { BUSINESS } from "./store.js";
-import { validRules, validGroups, matchRule, needsHistory } from "./rules.js";
+import { validRules, validGroups, matchRule, needsHistory, explain } from "./rules.js";
+import { line, typedNumber } from "./line.js";
 import { profile, greeting, automated, instructions, TONES, TALK } from "./profile.js";
 
 // The parts of the setup a version holds. Owner, business name and the demo stay in code.
@@ -39,6 +40,37 @@ const OVERRIDES = { greetingOpen: _o, greetingClose: _c, ...Object.fromEntries(O
 
 // Only known fields with sensible values. Anything else, stored or sent, is dropped for the built-in one.
 const clean = (data) => Object.fromEntries(Object.entries(data || {}).filter(([k, v]) => Object.hasOwn(FIELDS, k) && FIELDS[k](v)));
+
+// Numbers in rules and groups may be typed any usual way. One that isn't a phone number is named.
+function tidyNumbers(data) {
+  let bad = null;
+  const fix = (list, where) => Array.isArray(list) ? list.map((n) => typedNumber(n) ?? ((bad ??= `"${String(n).slice(0, 30)}" in ${where} isn't a full phone number.`), n)) : list;
+  if (Array.isArray(data?.rules)) for (const r of data.rules) if (r?.who?.numbers) r.who.numbers = fix(r.who.numbers, `the rule "${r.name}"`);
+  if (Array.isArray(data?.groups)) for (const g of data.groups) if (g) g.numbers = fix(g.numbers, `the group "${g.name}"`);
+  return bad;
+}
+
+// "Try a number": which rule on the screen would take this call, and why. Nothing is saved.
+async function tryNumber(env, body) {
+  const typed = String(body?.number ?? "").trim(), number = typed ? typedNumber(typed) : null;
+  if (typed && !number) return [400, { error: "That isn't a full phone number. Leave it empty to try a withheld one." }];
+  const when = body.when;
+  if (when && !(Number.isInteger(when.day) && when.day >= 0 && when.day <= 6 && /^([01]\d|2[0-3]):[0-5]\d$/.test(when.time))) return [400, { error: "Pick both a day and a time." }];
+  const data = { rules: body.rules, groups: body.groups };
+  const problem = tidyNumbers(data);
+  if (problem) return [400, { error: problem }];
+  const { rules = [], groups = [] } = clean(data);
+  if (body.rules?.length && !rules.length) return [400, { error: "Check the rules and try again." }];
+  const [before, settings] = await Promise.all([
+    number ? calledBefore(env, { from: number }) : undefined,
+    line(env, "show").catch(() => null),
+  ]);
+  // These are settled before any rule is looked at.
+  const first = !settings ? null : number && settings.blocked.some((b) => b.number === number) ? "This number is blocked, so it goes to voicemail and no rule applies."
+    : !number && settings.settings.hidden === "voicemail" ? "Withheld numbers go straight to voicemail on the Business line screen, so no rule applies."
+    : settings.settings.off ? "Your line is off right now, so every call goes to voicemail." : null;
+  return [200, { number, first, ...explain({ rules, groups }, number, when, before) }];
+}
 
 // The finished plan for one call: the version, with the first matching caller rule laid over it.
 // `call` is { from, to }. The assistant only ever sees the result, never the rules or their names.
@@ -117,9 +149,16 @@ export async function setupApi(request, env, path) {
   const method = request.method, old = path.match(/^\/api\/setup\/versions\/(\d{1,15})\/live$/), now = Date.now();
   if (path === "/api/setup" && method === "GET") return [200, await show(env)];
 
+  if (path === "/api/setup/try" && method === "POST") {
+    if (+(request.headers.get("content-length") || 0) > 60000) return [413, { error: "Too long." }];
+    return tryNumber(env, await request.json().catch(() => null));
+  }
+
   if (path === "/api/setup/draft" && method === "PUT") {
     if (+(request.headers.get("content-length") || 0) > 60000) return [413, { error: "Too long." }];
-    const body = await request.json().catch(() => null), data = clean(body?.data);
+    const body = await request.json().catch(() => null), problem = tidyNumbers(body?.data);
+    if (problem) return [400, { error: problem }];
+    const data = clean(body?.data);
     const bad = Object.keys(body?.data || {}).filter((k) => !Object.hasOwn(data, k));
     if (!body?.data || bad.length) return [400, { error: `Check this and try again: ${bad.join(", ") || "nothing was sent"}.` }];
     const lost = data.rules?.find((r) => r.who.group && !data.groups?.some((g) => g.name === r.who.group));
