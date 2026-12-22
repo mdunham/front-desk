@@ -14,7 +14,7 @@ export const canCall = (env, number, business) =>
 const ready = (env) => !!(env.TWILIO_ACCOUNT_SID && env.TWILIO_API_KEY_SID && env.TWILIO_API_KEY_SECRET && env.OWNER_CELL);
 
 // Who a conversation's newest call was from, and which business number they rang.
-async function who(env, key) {
+export async function who(env, key) {
   const person = key.startsWith("p");
   return env.DB.prepare(`SELECT c.from_number AS number, c.to_number AS business,
       coalesce((SELECT name FROM people WHERE id = c.person_id),

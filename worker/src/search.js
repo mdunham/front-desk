@@ -7,7 +7,8 @@ import { allTopics } from "./topics.js";
 const SHOWN = 30, WORDS = 8;
 // Calls and texts together.
 const ITEMS = `(SELECT id, business_id, person_id, from_number, started_at FROM calls
-  UNION ALL SELECT id, business_id, person_id, from_number, at FROM texts)`;
+  UNION ALL SELECT id, business_id, person_id, from_number, at FROM texts
+  UNION ALL SELECT id, business_id, person_id, to_number, at FROM sent_texts)`;
 const UNITS = Object.fromEntries("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(" ").map((w, i) => [w, String(i)]));
 UNITS.oh = UNITS.o = "0";
 const TENS = Object.fromEntries("twenty thirty forty fifty sixty seventy eighty ninety".split(" ").map((w, i) => [w, String(i + 2)]));

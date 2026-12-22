@@ -22,4 +22,23 @@ heard.inbox = 1; lost(r);
 ok("page: and which day", shown === `${r.error} Last updated Yesterday, 2:14 PM.`);
 screen.inbox.hidden = true; screen.line.hidden = false; lost(r);
 ok("page: another screen's time isn't borrowed", shown === r.error);
+// Sending a text on a connection that drops: the same words must keep the same id.
+const texting = page.slice(page.indexOf("async function sendText("), page.indexOf("\n}\n", page.indexOf("async function sendText(")) + 2);
+const box = { value: "See you at 2", dataset: { for: "p1" } }, posted = [], drafts = {}, typed = page.match(/\$\("say"\)\.oninput = (.*);\n/)[1];
+let n = 0, answer = { status: 0, ok: false, error: "offline" };
+const { sendText, oninput } = new Function("$", "drafts", "keepDrafts", "ask", "load", "error", "crypto", `${texting}; return { sendText, oninput: ${typed} };`)(
+  () => box, drafts, () => {}, async (m, p, body) => (posted.push(body), answer), async () => {}, () => {}, { randomUUID: () => `id${++n}` });
+await sendText();
+box.value += " "; oninput();
+await sendText();
+ok("page: a space added after a dropped send doesn't text twice", posted.length === 2 && posted[0].id === posted[1].id);
+box.value = "See you at 3"; oninput();
+await sendText();
+ok("page: different words are a new text", posted[2].id !== posted[0].id);
+answer = { status: 200, ok: true, state: "failed" };
+await sendText(); await sendText();
+ok("page: after one that didn't go, the next press is a new try", posted[4].id !== posted[3].id);
+answer = { status: 200, ok: true, state: "sent" };
+await sendText();
+ok("page: sent words leave the box", box.value === "" && !drafts.p1);
 process.exit(fails ? 1 : 0);

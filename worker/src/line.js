@@ -17,6 +17,7 @@ const CHOICES = {
 };
 const MOST_BLOCKED = 500;
 const DESCRIPTIONS_A_DAY = 20; // rules filled in from a description
+const TEXTS_A_DAY = 30; // ones Matthew sends
 const TALKS_A_DAY = 5; // each uses one of the voice connections that calls need too
 const RINGING = 90e3; // long enough to ring the cell and press 1
 
@@ -36,10 +37,11 @@ function costs(sql, env, now) {
   sql.exec("UPDATE costs SET phone = 0 WHERE phone > 0 AND call_id IN (SELECT 'back:' || id FROM callback WHERE until = at + ? AND until <= ?)", RINGING, now);
   const { assistant, calls } = sql.exec("SELECT coalesce(sum(assistant), 0) AS assistant, coalesce(sum(phone), 0) AS calls FROM costs WHERE month = ?", month).one();
   const { today } = sql.exec("SELECT count(*) AS today FROM costs WHERE day = ? AND started = 1", day).one();
+  const { texts } = sql.exec("SELECT coalesce(sum(phone), 0) AS texts FROM costs WHERE month = ? AND call_id LIKE 'text:%'", month).one();
   const total = NUMBER + assistant + calls;
   // There has to be room for one more call at its longest, so the estimate never passes the limit.
   const paused = total + longestCall(s.minutes) > s.monthlyLimit * 1e6 ? "month" : today >= s.callsPerDay ? "day" : null;
-  return { total, assistant, calls, number: NUMBER, today, paused };
+  return { total, assistant, calls: calls - texts, texts, number: NUMBER, today, paused };
 }
 // Why the assistant is paused, and whether Matthew still has to be told.
 function refusal(sql, why, now) {
@@ -105,6 +107,15 @@ const methods = {
     sql.exec("INSERT INTO costs (call_id, month, day, assistant) VALUES (?, ?, ?, ?)", id, month, day, most);
     return {};
   },
+  // Room to send one text. Counted before Twilio is asked, so taps together can't pass a limit.
+  text(sql, env, id, most, now = Date.now()) {
+    const { month, day } = days(now);
+    if (sql.exec("SELECT count(*) AS n FROM costs WHERE day = ? AND call_id LIKE 'text:%'", day).one().n >= TEXTS_A_DAY) return { why: "day" };
+    if (costs(sql, env, now).total + most > settings(sql, env).monthlyLimit * 1e6) return { why: "month" };
+    sql.exec("INSERT INTO costs (call_id, month, day, phone) VALUES (?, ?, ?, ?)", `text:${id}`, month, day, most);
+    return {};
+  },
+  unsent(sql, env, id) { sql.exec("UPDATE costs SET phone = 0 WHERE call_id = ?", `text:${id}`); },
   // What a call has cost so far. Safe to repeat. With no assistant cost yet, what was set aside stays.
   spent(sql, env, id, startedAt, phone, assistant) {
     const { month, day } = days(startedAt);
@@ -215,7 +226,7 @@ export async function lineApi(request, env, path) {
 
 // Everything kept about callers, one table and 1,000 rows at a time. The page puts the file together, because
 // the free plan limits how much one request can do.
-const TABLES = ["people", "calls", "messages", "transcript_lines", "reminders", "usage", "topics", "call_topics", "texts"];
+const TABLES = ["people", "calls", "messages", "transcript_lines", "reminders", "usage", "topics", "call_topics", "texts", "sent_texts"];
 export async function downloadPart(env, table, after) {
   if (!TABLES.includes(table)) return null;
   const { results } = await env.DB.prepare(`SELECT rowid AS part_row, * FROM ${table} WHERE business_id = ?1 AND rowid > ?2 ORDER BY rowid LIMIT 1000`).bind(BUSINESS, after).all();
