@@ -70,15 +70,34 @@ export async function startCallBack(env, key, origin) {
   return [502, { error: "Couldn't tell if the call went through. If your cell doesn't ring, try again in 2 minutes." }];
 }
 
+// Puts a finished call back in that person's history, as a call Matthew made. The call's own object keeps it
+// and copies it to the database, like any other call. Twilio's reports can come in any order, or not at all, so
+// each adds what it knows: "status" is how their side ended, and is left out when only his side is known.
+// It is saved once it's over, never during, so nothing mistakes it for a call that can be handed off.
+async function remember(env, id, sid, status, seconds) {
+  if (!/^CA[0-9a-f]{32}$/.test(sid || "")) return;
+  const c = await line(env, "calledBack", id);
+  if (!c) return;
+  await env.CALL.get(env.CALL.idFromName(sid)).save({ id: sid, from: c.number, to: c.business, startedAt: c.at, endedAt: Date.now(), outgoing: true,
+    ...(status && (status === "completed" ? { outcome: "owner", ownerSeconds: +seconds || 0 } : { outcome: "missed", ownerSeconds: 0 })) });
+}
+
 // Twilio's requests during a call back. index.js has already checked the signature.
-export async function callBackTwiml(env, url, params, { twiml, xml }) {
+export async function callBackTwiml(env, url, params, { twiml, xml, later }) {
   const id = url.searchParams.get("id") || "", path = url.pathname;
   if (path === "/callback/status") {
     await line(env, "endCallback", id, +params.get("CallDuration") || 0);
+    later(remember(env, id, params.get("CallSid")));
+    return twiml("");
+  }
+  // Their side ended. When Matthew hangs up first, this may be the only word on whether they answered.
+  if (path === "/callback/them") {
+    later(remember(env, id, params.get("ParentCallSid"), params.get("CallStatus"), params.get("CallDuration")));
     return twiml("");
   }
   if (path === "/callback/ended") {
     await line(env, "dialedCallback", id, +params.get("DialCallDuration") || 0).catch((e) => console.error("call back", e.message));
+    later(remember(env, id, params.get("CallSid"), params.get("DialCallStatus"), params.get("DialCallDuration")));
     return twiml(params.get("DialCallStatus") === "completed" ? "<Hangup/>" : "<Say>They didn't answer. Goodbye.</Say><Hangup/>");
   }
   const sorry = twiml("<Say>Sorry, that call back can't go through. Goodbye.</Say><Hangup/>");
@@ -92,7 +111,7 @@ export async function callBackTwiml(env, url, params, { twiml, xml }) {
     if (params.get("Digits") !== "1") return twiml("<Say>Not connected.</Say><Hangup/>");
     const c = await line(env, "connectCallback", id);
     if (!c) return sorry;
-    return twiml(`<Dial callerId="${xml(c.business)}" timeout="25" timeLimit="${CALLBACK_MINUTES * 60}" action="/callback/ended?id=${xml(id)}"><Number>${xml(c.number)}</Number></Dial>`);
+    return twiml(`<Dial callerId="${xml(c.business)}" timeout="25" timeLimit="${CALLBACK_MINUTES * 60}" action="/callback/ended?id=${xml(id)}"><Number statusCallback="/callback/them?id=${xml(id)}" statusCallbackEvent="completed">${xml(c.number)}</Number></Dial>`);
   }
   return new Response("not found", { status: 404 });
 }

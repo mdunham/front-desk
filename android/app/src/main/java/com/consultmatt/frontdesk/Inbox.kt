@@ -41,6 +41,9 @@ fun outcome(c: JSONObject): Pair<String, Tone> {
     return when {
         c.optBoolean("blocked") -> "Blocked caller" + (if (voicemail.isEmpty()) "" else ", voicemail$voicemail") to Tone.PLAIN
         kind == "text" -> "Text" to Tone.PLAIN
+        // A call back. Their voicemail picking up counts as an answer, so it doesn't say "You talked".
+        c.optBoolean("outgoing") && kind == "owner" -> "You called" + long(c.optInt("ownerSeconds")) to Tone.OWNER
+        c.optBoolean("outgoing") -> (if (c.optInt("ownerSeconds", -1) == 0) "You called, no answer" else "You called") to Tone.PLAIN
         c.optBoolean("fresh") -> "Just called" to Tone.PLAIN
         collect == "accepted" -> "Collect call accepted" + (if (took) ", message taken" else "") + assistant to Tone.ASSISTANT
         collect != null -> "Collect call, not accepted" + (if (collect == "limit") " (limit used up)" else "") to Tone.MISSED

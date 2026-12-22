@@ -14,6 +14,8 @@ class NotesTest {
         val call = endedCalls(emptyList(), reply, Notes()).single()
         assertEquals(listOf("Denise Harlan", "You talked, 4 min", "p1"), listOf(call.who, call.words, call.conversation))
         assertEquals(listOf(Request("CA0:0", "CA0", "message", "Call after 3.", null), Request("CA0:voicemail", "CA0", "voicemail", "Left a voicemail", 9)), call.requests)
+        reply.getJSONArray("ended").getJSONObject(0).put("outgoing", true)
+        assertEquals("You called, 4 min", endedCalls(emptyList(), reply, Notes()).single().words)
     }
 
     @Test fun aStartedNoteKeepsItsCallOnScreen() {

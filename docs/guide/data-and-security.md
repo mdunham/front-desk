@@ -25,7 +25,7 @@ What is kept, who can get at it, and what stops a surprise bill.
 | Table | One row for each |
 |---|---|
 | `people` | Phone number. Hidden callers don't get one, because they can't be told apart |
-| `calls` | Call: who, when, who took it, which version and rule were used, and Matthew's note |
+| `calls` | Call: who, when, who took it, whether Matthew made it with Call back, which version and rule were used, and Matthew's note |
 | `messages` | Message or voicemail, with the answers to the questions |
 | `transcript_lines` | Turn in a conversation |
 | `reminders` | "Remind me at 3" that was pressed |

@@ -128,6 +128,14 @@ From a number that isn't listed, a recording that says "collect call" and "press
 
 **Call back** (`callback.js`). Rings Matthew's cell first and calls the other person only after he presses 1. They see the business number. It is limited to the US and Canada, leaves out area codes that cost more, and ends at 30 minutes. The number comes from the database, never from the page, so nobody can make it dial something else.
 
+A finished call back goes into that person's history as a call Matthew made: "You called, 4 min", or "You called, no answer". If they answered, "After your call" comes up too.
+
+- **It never asks for anything.** It isn't a request, sends no email and doesn't count as missed. If they had been missed, calling without an answer leaves them under Missed. Getting an answer takes them off.
+- **It is saved when it's over, not during.** So Hand off never offers it.
+- **It is only saved if he pressed 1.** Before that, nobody was called.
+- **Their voicemail counts as an answer,** because Twilio can't tell the two apart without a paid extra. That's why it says "You called" and not "You talked".
+- **How it knows.** Twilio reports how the other person's side ended (`/callback/them`), even when Matthew hangs up first. If that report never comes, it says only "You called".
+
 One of these rings the cell at a time.
 
 ## What is saved, and when

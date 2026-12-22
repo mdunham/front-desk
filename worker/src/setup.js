@@ -155,7 +155,7 @@ export function planFor(env, version, call, now = Date.now(), before, topics = [
 
 // Whether this number has called before now. Nothing if the database can't say.
 const calledBefore = async (env, { from, id = "" }) =>
-  !!(await env.DB.prepare("SELECT 1 FROM calls c JOIN people p ON p.id = c.person_id WHERE p.business_id = ?1 AND p.number = ?2 AND c.id <> ?3 LIMIT 1").bind(BUSINESS, from, id).first());
+  !!(await env.DB.prepare("SELECT 1 FROM calls c JOIN people p ON p.id = c.person_id WHERE p.business_id = ?1 AND p.number = ?2 AND c.id <> ?3 AND NOT c.outgoing LIMIT 1").bind(BUSINESS, from, id).first());
 
 const read = (row) => row && { id: row.id, state: row.state, createdAt: row.created_at, publishedAt: row.published_at, data: JSON.parse(row.data) };
 const one = async (env, state) =>

@@ -32,16 +32,17 @@ export async function writeCall(env, rec) {
 
   await db.batch([
     ...(person ? [db.prepare("INSERT INTO people (business_id, number, created_at) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING").bind(BUSINESS, person, start)] : []),
-    // A call starts as missed and stays that way until someone takes it.
-    db.prepare(`INSERT INTO calls (id, business_id, person_id, from_number, to_number, started_at, ended_at, outcome, assistant_ended, assistant_seconds, owner_seconds, updated_at, blocked, version_id, rule, verified, collect)
-      VALUES (?1, ?2, (SELECT id FROM people WHERE business_id = ?2 AND number = ?3), ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+    // A call starts as missed and stays that way until someone takes it. On a call back, "missed" means they
+    // didn't answer (owner_seconds 0), or that Twilio never said (no owner_seconds).
+    db.prepare(`INSERT INTO calls (id, business_id, person_id, from_number, to_number, started_at, ended_at, outcome, assistant_ended, assistant_seconds, owner_seconds, updated_at, blocked, version_id, rule, verified, collect, outgoing)
+      VALUES (?1, ?2, (SELECT id FROM people WHERE business_id = ?2 AND number = ?3), ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
       ON CONFLICT (id) DO UPDATE SET ended_at = excluded.ended_at, outcome = excluded.outcome, assistant_ended = excluded.assistant_ended,
         assistant_seconds = excluded.assistant_seconds, owner_seconds = excluded.owner_seconds, updated_at = excluded.updated_at, blocked = excluded.blocked,
         version_id = coalesce(excluded.version_id, calls.version_id), rule = coalesce(excluded.rule, calls.rule),
         verified = max(excluded.verified, calls.verified), collect = coalesce(excluded.collect, calls.collect)
       WHERE excluded.updated_at >= calls.updated_at`)
       .bind(rec.id, BUSINESS, person, rec.from || "unknown", rec.to || "", start, rec.endedAt ?? null, rec.outcome || "missed",
-        rec.assistantEnded ?? null, rec.assistantSeconds ?? null, rec.ownerSeconds ?? null, rec.updatedAt, rec.blocked ? 1 : 0, rec.version ?? null, rec.rule ?? null, rec.verified ? 1 : 0, rec.collect ?? null),
+        rec.assistantEnded ?? null, rec.assistantSeconds ?? null, rec.ownerSeconds ?? null, rec.updatedAt, rec.blocked ? 1 : 0, rec.version ?? null, rec.rule ?? null, rec.verified ? 1 : 0, rec.collect ?? null, rec.outgoing ? 1 : 0),
     // Not once Matthew has changed this call's tags.
     ...(topics.length ? [db.prepare(`INSERT INTO call_topics (business_id, call_id, topic_id, set_by, at)
       SELECT ?1, ?2, t.id, j.value->>'by', ?4 FROM json_each(?3) AS j JOIN topics t ON t.id = j.value->>'id' AND t.business_id = ?1

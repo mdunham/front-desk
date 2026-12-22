@@ -122,6 +122,9 @@ class ApiTest {
         assertEquals("Blocked caller, voicemail, 32 sec" to Tone.PLAIN, said("""{"outcome":"voicemail","voicemailSeconds":32,"blocked":true}"""))
         assertEquals("Collect call, not accepted (limit used up)" to Tone.MISSED, said("""{"outcome":"assistant","collect":"limit"}"""))
         assertEquals("Just called" to Tone.PLAIN, said("""{"outcome":"missed","fresh":true}"""))
+        assertEquals("You called, 4 min" to Tone.OWNER, said("""{"outcome":"owner","ownerSeconds":240,"outgoing":true}"""))
+        assertEquals("You called, no answer" to Tone.PLAIN, said("""{"outcome":"missed","ownerSeconds":0,"outgoing":true}"""))
+        assertEquals("You called" to Tone.PLAIN, said("""{"outcome":"missed","ownerSeconds":null,"outgoing":true}"""))
         assertEquals("Text" to Tone.PLAIN, said("""{"outcome":"text"}"""))
     }
 
