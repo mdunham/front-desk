@@ -6,7 +6,7 @@ Each screen is a small HTML file in `docs/design/`. It has the exact colors, siz
 
 A smart assistant product that could be sold, built first for one person. Modern and utilitarian: the information is the design. The assistant's work (what was asked, who to call back, when) is the most readable thing on the screen. No decoration, stock art or made-up AI sparkle.
 
-On the web: 64px header, 376px conversation list, detail column no wider than 680px on `#FAFAF9`. Cards are white with a 1px line and 14px corners; buttons and segmented filters have 12px corners. A card for the assistant's work has a blue edge, a blue fade at the top and the small waveform mark, and lists caller details as label and value. "Needs you" and "Urgent" are solid tags with words. Where a screen file differs from this, follow this.
+On the web: 64px header, 376px conversation list, detail column no wider than 680px on `#FAFAF9`. Cards are white with a 1px line and 14px corners; buttons and segmented filters have 12px corners. A card for the assistant's work has a blue edge, a blue fade at the top and the small waveform mark, and lists caller details as label and value. "Needs you" and "Urgent" are solid tags with words. What the caller wants is the strongest text in a list row; open requests sit above a conversation's history; callback number and best time come before name and business. Where a screen file differs from this, follow this.
 
 ## Look
 

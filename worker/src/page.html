@@ -52,13 +52,16 @@ li span { font-size: 14px; color: var(--muted) }
 .top time, .quiet { font-weight: 400; font-size: 13px; color: var(--muted); white-space: nowrap }
 .label { font-size: 14px; font-weight: 600; color: var(--muted) }
 .blue { color: var(--ai) } .black { color: var(--ink) } .red { color: var(--missed) }
-.preview { font-size: 14px; color: #454A53; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.preview { font-size: 15px; line-height: 1.35; margin: 1px 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden }
+.outcome { font-size: 13px; color: var(--muted) }
 .tags { display: flex; gap: 6px; margin-top: 4px }
 .tag { padding: 1px 8px; border-radius: 6px; font-size: 12px; font-weight: 700; background: var(--ink); color: #fff }
 .tag.urgent { background: var(--missed) }
 #title { font-size: 22px; margin: 0; overflow-wrap: anywhere }
 #sub { margin: 2px 0 8px }
 #back { display: none }
+#inbox.first #threads { display: none }
+#inbox.first #thread > div { padding-top: 96px; text-align: center }
 h2 { margin: 22px 0 8px; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted) }
 article { margin-top: 10px; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--line); background: #fff; overflow-wrap: anywhere }
 article.blue { color: var(--ink); border-color: #CBD8FB; background: linear-gradient(var(--ai-tint), #fff 76px) }
@@ -69,10 +72,13 @@ article p.reason { font-size: 19px; line-height: 1.3; font-weight: 600; letter-s
 dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 12px 0 0; padding-top: 12px; border-top: 1px solid var(--line); font-size: 15px }
 dt { color: var(--muted) } dd { margin: 0; font-weight: 600 }
 article .tags { margin-top: 12px }
+.who { margin-top: 8px; white-space: normal }
 @media (max-width: 760px) {
   header { padding: 0 12px; gap: 8px } header .name { display: none } header nav { margin-left: 0 }
   #threads { width: 100%; border: 0 } #thread > div { padding: 8px 14px 32px }
   #inbox:not(.open) #thread, #inbox.open #threads { display: none }
+  #inbox.first:not(.open) #thread { display: block }
+  #inbox.first #back { display: none }
   #back { display: inline-flex; min-height: 44px; align-items: center; font-weight: 600; color: inherit }
 }
 #error { color: var(--missed); font-weight: 600; margin: 20px 0 0 }
@@ -179,33 +185,39 @@ function row(c) {
     make("span", { className: "face", ariaHidden: "true", textContent: initials }, color === "blue" && make("span", { className: "mark" })),
     make("span", { className: "what" },
       make("span", { className: "top" }, make("span", { textContent: who }), make("time", { textContent: day(c.at) === "Today" ? clock(c.at) : day(c.at) })),
-      make("span", { className: `label ${color}`, textContent: text }),
       c.reason && make("span", { className: "preview", textContent: c.reason }),
+      make("span", { className: `outcome ${color}`, textContent: text }),
       tags.length && make("span", { className: "tags" }, ...tags)));
   if (c.id === openId()) a.setAttribute("aria-current", "true");
   return a;
 }
 
 const tag = (text, more = "") => make("span", { className: `tag ${more}`, textContent: text });
-function card(call) {
+function card(call, dated) {
   const took = call.messages.some((m) => m.kind === "message");
   const voicemail = call.messages.find((m) => m.kind === "voicemail");
   const [text, color] = label(call, took, voicemail?.seconds);
   const lines = call.messages.flatMap((m) => {
     if (m.kind === "voicemail") return [make("p", { textContent: "Listen in the Twilio console." })];
-    const facts = [["Name", m.name], ["Business", m.company], ["Call back", m.callback], ["Best time", m.bestTime]].filter(([, v]) => v);
+    const facts = [["Call back", m.callback], ["Best time", m.bestTime]].filter(([, v]) => v);
+    const who = [m.name, m.company].filter(Boolean).join(", "); // kept per call, since a number can have several callers
     return [make("p", { className: "reason", textContent: m.reason || "No reason given" }),
-      facts.length && make("dl", {}, ...facts.flatMap(([k, v]) => [make("dt", { textContent: k }), make("dd", { textContent: v })]))].filter(Boolean);
+      facts.length && make("dl", {}, ...facts.flatMap(([k, v]) => [make("dt", { textContent: k }), make("dd", { textContent: v })])),
+      who && make("div", { className: "quiet who", textContent: who })].filter(Boolean);
   });
   const tags = [call.messages.some((m) => m.urgent && !m.done) && tag("Urgent", "urgent"), call.messages.some((m) => !m.done) && tag("Needs you")].filter(Boolean);
   return make("article", { className: color === "blue" ? "blue" : "" },
     make("div", { className: "head" },
       make("div", { className: `label ${color}` }, color === "blue" && make("span", { className: "mark", ariaHidden: "true" }), text),
-      make("time", { className: "quiet", textContent: clock(call.at) })),
+      make("time", { className: "quiet", textContent: dated ? `${day(call.at)}, ${clock(call.at)}` : clock(call.at) })),
     ...lines, tags.length && make("div", { className: "tags" }, ...tags));
 }
-// A heading for each day, then that day's calls.
-const timeline = (calls) => calls.flatMap((c, i) => [(!i || day(c.at) !== day(calls[i - 1].at)) && make("h2", { textContent: day(c.at) }), card(c)].filter(Boolean));
+// Open requests first, newest on top. Then the rest, under a heading for each day.
+function timeline(calls) {
+  const open = calls.filter((c) => c.messages.some((m) => !m.done)), rest = calls.filter((c) => !open.includes(c));
+  return [open.length && make("h2", { textContent: "Needs you" }), ...open.reverse().map((c) => card(c, true)),
+    ...rest.flatMap((c, i) => [(!i || day(c.at) !== day(rest[i - 1].at)) && make("h2", { textContent: day(c.at) }), card(c)])].filter(Boolean);
+}
 
 // Fetches the list and the open conversation. Only redraws when something changed, so focus stays put.
 async function load() {
@@ -232,8 +244,11 @@ async function load() {
   drawn = now;
   $("rows").replaceChildren(...(list.conversations.length ? list.conversations.map(row)
     : [make("p", { textContent: { all: "No calls yet.", needs: "Nothing needs you.", missed: "No missed calls." }[filter] })]));
-  $("title").textContent = one?.ok ? one.name || phone(one.number) : "";
-  $("sub").textContent = one?.ok ? [one.company, one.name && phone(one.number)].filter(Boolean).join(", ") : id ? "That conversation isn't here any more." : "Pick a conversation.";
+  // Nothing has ever called: say so once, and don't ask for a pick from an empty list.
+  const first = !id && filter === "all" && !list.conversations.length;
+  $("inbox").classList.toggle("first", first);
+  $("title").textContent = first ? "No calls yet" : one?.ok ? one.name || phone(one.number) : "";
+  $("sub").textContent = one?.ok ? [one.company, one.name && phone(one.number)].filter(Boolean).join(", ") : id ? "That conversation isn't here any more." : first ? "Calls will appear here after someone calls your business line." : list.conversations.length ? "Select a conversation." : "";
   $("calls").replaceChildren(...(one?.ok ? timeline(one.calls) : []));
 }
 

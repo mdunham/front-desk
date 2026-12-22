@@ -45,4 +45,9 @@ export async function inboxTests({ BASE, ok, emails, sql }) {
   ok("conversation: a withheld caller sees only that call", r.calls?.length === 1 && r.number === "anonymous", x(r));
   const hidden = await Promise.all(["p4", id(8), id(1), "p99", "p1%20OR%201"].map((k) => go(`/api/conversations/${k}`)));
   ok("conversation: nothing from another business, or by the call of a known number", hidden.every((h) => h.status === 404), x(hidden));
+  sql(`INSERT INTO calls (id, business_id, person_id, from_number, to_number, started_at, outcome, updated_at)
+    WITH RECURSIVE n(i) AS (SELECT 100 UNION ALL SELECT i + 1 FROM n WHERE i < 160)
+    SELECT 'CA' || printf('%032d', i), 'consult-matt', 1, '+16205550163', '+16205550999', ${now} - 1000000 + i, 'owner', 0 FROM n`);
+  r = await go("/api/conversations/p1");
+  ok("conversation: an old open request is never cut off", r.calls.length === 51 && r.calls[0].messages[0]?.reason === "Call after 3.", x([r.calls.length, r.calls[0]]));
 }

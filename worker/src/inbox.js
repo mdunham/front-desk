@@ -48,11 +48,13 @@ export async function inbox(env, filter) {
 
 export const CONVERSATION = /^\/api\/conversations\/(p\d{1,15}|CA[0-9a-f]{32})$/;
 
-// The newest 50 calls in one conversation, oldest first. Returns nothing if there is no such conversation.
+// The newest 50 calls in one conversation, plus any with an open request, oldest first. Returns nothing if there is no such conversation.
 export async function conversation(env, key) {
   const person = key.startsWith("p") ? +key.slice(1) : null;
   const which = person === null ? "id = ?2 AND person_id IS NULL" : "person_id = ?2";
-  const newest = `SELECT id FROM calls WHERE business_id = ?1 AND ${which} ORDER BY started_at DESC, id DESC LIMIT 50`;
+  // An open request is always included, however old, so "Needs you" never points at nothing.
+  const newest = `SELECT id FROM (SELECT id FROM calls WHERE business_id = ?1 AND ${which} ORDER BY started_at DESC, id DESC LIMIT 50)
+    UNION SELECT k.id FROM calls k JOIN messages o ON o.call_id = k.id AND o.done_at IS NULL WHERE k.business_id = ?1 AND k.id IN (SELECT id FROM calls WHERE business_id = ?1 AND ${which})`;
   const bind = (sql, ...more) => env.DB.prepare(sql).bind(BUSINESS, person ?? key, ...more);
   const [calls, messages, known] = await env.DB.batch([
     bind(`SELECT id, from_number, started_at, outcome, assistant_seconds, owner_seconds, ${FRESH.replace("?2", "?3")} AS fresh
