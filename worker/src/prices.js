@@ -5,6 +5,9 @@
 export const CHECKED = "December 22, 2026";
 export const NUMBER = 1_150_000; // the phone number, each month
 const CALL_IN = 8500, CALL_CELL = 14000, LIVE_AUDIO = 4400, RECORDING = 2500; // each a minute
+// A call back is two outgoing calls at once, and Twilio ends it at this many minutes.
+export const CALLBACK_MINUTES = 30;
+export const callbackCost = (cellSeconds, theirSeconds) => (Math.ceil(cellSeconds / 60) + Math.ceil(theirSeconds / 60)) * CALL_CELL;
 const HEARD = 3, HEARD_CACHED = 0.15, READ = 0.75, READ_CACHED = 0.0375, SPOKEN = 12, WRITTEN = 4.5; // each a token
 
 const minutes = (seconds) => Math.ceil((seconds || 0) / 60);

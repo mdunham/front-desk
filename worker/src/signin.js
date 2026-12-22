@@ -1,9 +1,10 @@
 // Sign-in for the web app. Only Matthew: a code goes to OWNER_EMAIL, and each device gets its own session.
 import page from "./page.html";
 import { BUSINESS } from "./store.js";
-import { inbox, conversation, transcript, CONVERSATION } from "./inbox.js";
+import { inbox, conversation, transcript, CONVERSATION, CALL_BACK } from "./inbox.js";
 import { search } from "./search.js";
 import { lineApi, downloadPart } from "./line.js";
+import { callBackState, startCallBack } from "./callback.js";
 import { nextThree, setReminder, cancelReminder, setDone } from "./reminders.js";
 
 const MINUTE = 60e3, DAY = 86400e3;
@@ -113,12 +114,14 @@ async function signedInApi(request, env, path, me) {
   const thread = path.match(CONVERSATION);
   if (thread && request.method === "GET") {
     const found = await conversation(env, thread[1]);
-    return found ? reply(200, found) : reply(404, { error: "Not found." });
+    return found ? reply(200, { ...found, callBack: await callBackState(env, thread[1]) }) : reply(404, { error: "Not found." });
   }
+  const back = path.match(CALL_BACK);
+  if (back && request.method === "POST") return reply(...(await startCallBack(env, back[1], new URL(request.url).origin)));
   const call = path.match(/^\/api\/calls\/(CA[0-9a-f]{32})(\/reminder)?$/);
   if (call && !call[2] && request.method === "GET") {
     const found = await transcript(env, call[1]);
-    return found ? reply(200, found) : reply(404, { error: "Not found." });
+    return found ? reply(200, { ...found, callBack: await callBackState(env, found.conversation) }) : reply(404, { error: "Not found." });
   }
   if (call?.[2] && request.method === "PUT") {
     // The page sends the time on the button, so a tap on an old page can't set a different day.

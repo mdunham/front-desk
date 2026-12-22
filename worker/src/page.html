@@ -59,6 +59,7 @@ li span { font-size: 14px; color: var(--muted) }
 .tag.urgent { background: var(--missed) }
 #title { font-size: 22px; margin: 0; overflow-wrap: anywhere }
 #sub { margin: 2px 0 8px }
+#callBack .actions { margin: 4px 0 8px }
 #back { display: none }
 #inbox.first #threads { display: none }
 #inbox.first #thread > div { padding-top: 96px; text-align: center }
@@ -204,6 +205,7 @@ mark { background: #FFE27A; color: inherit; border-radius: 3px }
       <a id="up" hidden>Back to conversation</a>
       <h1 id="title"></h1>
       <p id="sub"></p>
+      <div id="callBack" role="status"></div>
       <div id="calls"></div>
     </div>
   </section>
@@ -248,7 +250,7 @@ const route = () => location.hash.match(/^#(p\d+|CA[0-9a-f]{32})(?:\/(CA[0-9a-f]
 const openId = () => route()[1];
 function forget() {
   asked++; drawn = "";
-  for (const id of ["rows", "calls", "title", "sub", "hits", "count", "blocked", "lineNumber", "total", "parts"]) $(id).replaceChildren();
+  for (const id of ["rows", "callBack", "calls", "title", "sub", "hits", "count", "blocked", "lineNumber", "total", "parts"]) $(id).replaceChildren();
   $("blockNumber").value = ""; asking = null; $("confirm").hidden = true;
   $("q").value = ""; fromSearch = null; searched++; clearTimeout(typing);
 }
@@ -388,7 +390,14 @@ async function load() {
   $("up").textContent = back ? "Back to search" : "Back to conversation";
   const head = { name: one?.name, company: one?.company || one?.call?.messages.findLast((m) => m.company)?.company };
   $("sub").textContent = one?.ok ? [head.company, one.name && phone(one.number)].filter(Boolean).join(", ") : id ? "That conversation isn't here any more." : first ? "Calls will appear here after someone calls your business line." : list.conversations.length ? "Select a conversation." : "";
+  $("callBack").replaceChildren(...(one?.callBack ? [callBack(one.callBack, sid ? one.conversation : id)] : []));
   $("calls").replaceChildren(...(one?.ok ? (sid ? said(one, head) : timeline(one, head, id)) : []));
+}
+
+// The server rings Matthew's cell. Nobody else is called until he presses 1 there.
+function callBack({ calling }, key) {
+  if (calling) return make("p", { textContent: "Calling your cell. Answer it and press 1 to connect." });
+  return make("div", { className: "actions" }, button("Call back", () => act("POST", `/api/conversations/${key}/call`), ""), make("span", { className: "quiet", textContent: "Rings your cell first" }));
 }
 
 // "Caller said", "Your note" and so on, above the words that matched.

@@ -10,6 +10,9 @@ console.log("\n3. Private values. Paste each one when asked. What you type stays
 for (const [k, why] of [
   ["GEMINI_API_KEY", "from aistudio.google.com"],
   ["TWILIO_AUTH_TOKEN", "from the Twilio console home page"],
+  ["TWILIO_ACCOUNT_SID", "also on the Twilio console home page, starts with AC. Needed to call people back"],
+  ["TWILIO_API_KEY_SID", "Twilio console, Account, API keys & tokens. Starts with SK"],
+  ["TWILIO_API_KEY_SECRET", "shown once, when that API key is made"],
   ["OWNER_CELL", "your cell, like +16205551234"],
   ["OWNER_EMAIL", "where call notes go. Use the email you signed up to Resend with"],
   ["RESEND_API_KEY", "from resend.com"],
