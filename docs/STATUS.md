@@ -16,6 +16,7 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 
 - [ ] Whether a collect-style call reaches a Twilio number at all (plan 5.9).
 - [ ] Everything. Nothing here has taken a real call yet.
+- [ ] Off switch: turn the line off, call, and hear voicemail with no ring on your cell.
 - [ ] Call back: the cell rings, pressing 1 connects, the other phone shows the business number, and the cell's voicemail never connects anyone.
 - [ ] Pressing 0 while the assistant talks rings Matthew.
 - [ ] A reminder email arriving at 3 PM from the uploaded Worker.
@@ -24,6 +25,7 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 
 ## Finished
 
+- Off switch on the Business line screen (the `off` setting): callers get voicemail, nothing rings, no assistant time. "Line is off" shows in the header. Tested with pretend calls (Dec 22, 2026)
 - 5.1: the setup is saved in versions (one draft, one live, all past ones), with server requests to save, publish and go back under `/api/setup` (`worker/src/setup.js`, `migrations/0005_versions.sql`). No screen yet (5.2). A call reads the live one once; with no database it uses `profile.js`. Also fixed issue #15. Tested with pretend calls in `npm test` (Dec 22, 2026)
 - 2.8: "Call back" on a conversation rings Matthew's cell, then connects after a press of 1 (`worker/src/callback.js`). One at a time, US and Canada only, 30 minutes at most. Tested with pretend Twilio in `npm test` (Dec 22, 2026)
 - 2.6: Business line screen (the "M" circle): this month's estimate, limits, blocked numbers, transcripts kept, data download (`worker/src/line.js`, `prices.js`, `migrations/0004_blocked.sql`). Tested with made-up calls in `npm test` and a local browser (Dec 22, 2026)
@@ -36,7 +38,6 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 - 1.2: pressing 0 during the assistant's part rings Matthew. 35 of 35 tests pass (Dec 21, 2026)
 - 2.1: every call, message, voicemail and transcript is saved to a D1 database (`worker/migrations`, `worker/src/store.js`). 47 of 47 tests pass (Dec 21, 2026)
 - 2.2: sign-in with an emailed code, a session per device, sign out everywhere (`worker/src/signin.js`, `page.html`). Works in a real browser through a local copy of the forwarder. 71 of 71 checks pass, plus the pretend Twilio ones (Dec 21, 2026)
-- 1.3: phone test script in `docs/phase-1-test.md` (Dec 21, 2026)
 - Extra, not in the plan: pretend Twilio (`npm run call`, see `worker/pretend-twilio/README.md`) to talk to the assistant from a laptop. Matthew said the test call went great (Dec 21, 2026). It proves nothing about the phone network
 
 ## Cloudflare
