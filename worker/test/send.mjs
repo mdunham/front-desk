@@ -14,6 +14,7 @@ export async function sendTests({ BASE, ok, emails, sql, post, placed, twilio })
   const costs = async () => (await go("GET", "/api/line")).costs.texts;
 
   ok("send: texts are counted as Twilio bills them", x([segments("a".repeat(160)), segments("a".repeat(161)), segments("[".repeat(81)), segments("é".repeat(71))]) === x([1, 2, 2, 2]));
+  ok("send: a two-part character is never split between texts", x([segments("[".repeat(153)), segments("😀".repeat(67)), segments("a".repeat(152) + "[" + "a".repeat(152))]) === x([3, 3, 3]));
   ok("send: off until it's switched on", (await canText({ TEXTING: "off", TWILIO_ACCOUNT_SID: "a", TWILIO_API_KEY_SID: "b", TWILIO_API_KEY_SECRET: "c" }, "p1")) === false);
 
   sql("DELETE FROM sign_in_codes; DELETE FROM calls; DELETE FROM texts; DELETE FROM sent_texts; DELETE FROM people");

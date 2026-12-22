@@ -11,13 +11,18 @@ const UNSURE_AFTER = 60e3; // still no word from Twilio by now means the request
 // Off until texting registration is approved (plan 6.3).
 const ready = (env) => env.TEXTING === "on" && !!(env.TWILIO_ACCOUNT_SID && env.TWILIO_API_KEY_SID && env.TWILIO_API_KEY_SECRET);
 
-// How many texts Twilio bills this as. Anything beyond plain characters is counted the dearer way.
+// How many texts Twilio bills this as. Anything beyond plain characters is counted the dearer way. A
+// character that takes two places is never split between two texts, so parts are filled one at a time.
 export function segments(body) {
-  if (/^[\x20-\x5f\x61-\x7e\r\n]*$/.test(body)) {
-    const n = body.length + (body.match(/[[\\\]^{|}~]/g)?.length || 0);
-    return n <= 160 ? 1 : Math.ceil(n / 153);
+  const plain = /^[\x20-\x5f\x61-\x7e\r\n]*$/.test(body);
+  const sizes = [...body].map((c) => (plain ? (/[[\\\]^{|}~]/.test(c) ? 2 : 1) : c.length));
+  if (sizes.reduce((a, n) => a + n, 0) <= (plain ? 160 : 70)) return 1;
+  let parts = 1, used = 0;
+  for (const n of sizes) {
+    if (used + n > (plain ? 153 : 67)) { parts++; used = 0; }
+    used += n;
   }
-  return body.length <= 70 ? 1 : Math.ceil(body.length / 67);
+  return parts;
 }
 
 const lastWord = (env, person) => env.DB.prepare("SELECT keyword FROM texts WHERE business_id = ?1 AND person_id = ?2 AND keyword IS NOT NULL ORDER BY at DESC, rowid DESC LIMIT 1").bind(BUSINESS, person).first();
