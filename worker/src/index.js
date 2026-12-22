@@ -3,7 +3,7 @@ import { livePlan } from "./setup.js";
 import { decodeMulaw, Up2, Down3, fromB64, toB64, pcmBytes, bytesPcm } from "./audio.js";
 import { writeCall, forgetOldTranscripts, isWeb } from "./store.js";
 import { webCallApi } from "./webcall.js";
-import { screens, openScreens, ringScreens, passOn, startAssistant, afterAssistant, leave, joinOwner, tooFast } from "./webring.js";
+import { screens, openScreens, passOn, startAssistant, afterAssistant, leave, joinOwner, tooFast } from "./webring.js";
 import { api, webPage, visitorPage, forgetOldSignIns } from "./signin.js";
 import { sendReminders } from "./reminders.js";
 import { callBackTwiml } from "./callback.js";
@@ -440,8 +440,8 @@ export class Call extends DurableObject {
     const minutes = await this.ctx.storage.get("minutes"), { from } = await this.record();
     if (this.twilio) return new Response("busy", { status: 409 });
     // A visitor who was turned away also holds a way in, for a written message. Only a call whose limits were
-    // checked rings Matthew or has a voice started, so without one no sound is taken.
-    if (isWeb(from) && !(this.queue || this.calling || this.owner)) return new Response("no", { status: 409 });
+    // checked has a voice started, so without one no sound is taken.
+    if (isWeb(from) && !this.queue) return new Response("no", { status: 409 });
     this.minutes ??= minutes;
     const [client, server] = Object.values(new WebSocketPair());
     server.accept();
@@ -456,7 +456,6 @@ export class Call extends DurableObject {
   // A visitor's browser instead of Twilio (webcall.js). It sends sound as it is, 16 kHz, and gets the voice
   // back at 24 kHz. Everything else uses Twilio's own messages, so the rest of the call runs the same.
   openWeb(server, from) {
-    this.from = from;
     server.binaryType = "arraybuffer";
     let bytes = 0;
     const began = (this.frameAt = Date.now());
@@ -476,15 +475,12 @@ export class Call extends DurableObject {
     });
     // It ended before the page got here, so the page has to be told now.
     if (this.gone) { this.toVisitor({ event: "ended", how: this.gone, wrote: false }); return server.close(1000, "done"); }
-    if (this.queue) return this.startWeb();
-    this.stream = "web";
-    this.toVisitor(this.owner ? { event: "owner" } : { event: "ringing", next: this.calling?.next });
+    this.fromTwilio({ event: "start", start: { streamSid: "web", customParameters: { from } } });
   }
-  startWeb() { this.fromTwilio({ event: "start", start: { streamSid: "web", customParameters: { from: this.from } } }); }
   toVisitor(o) { try { this.twilio?.send(JSON.stringify(o)); } catch {} }
   // The visitor left. Once the assistant is off a website call, there is still a ring or Matthew to end.
   hungUp() {
-    if (this.web && (!this.queue || this.over)) return this.ctx.waitUntil(leave(this, "done"));
+    if (this.web && this.over) return this.ctx.waitUntil(leave(this, "done"));
     if (this.web) this.left = true; // nobody is there to ring him for
     this.finish("done");
   }
@@ -493,7 +489,6 @@ export class Call extends DurableObject {
   closeScreens(session) { screens.close(this.ctx, session); }
   webSocketMessage() {} // screens only say hello, which is answered without waking this object
   webSocketClose(socket) { try { socket.close(); } catch {} }
-  ringWeb(next, secs) { this.ringSecs = secs; return ringScreens(this, next, secs); }
   passWeb(by, round) { return passOn(this, by, round); }
   assistWeb() { return startAssistant(this); }
   email(subject, text) { return email(this.env, subject, text); }
@@ -522,7 +517,7 @@ export class Call extends DurableObject {
   async leaveWord(message) {
     const rec = await this.record();
     if (!isWeb(rec.from)) return { why: "That call is over. Please start again." };
-    if ((this.queue && !this.over) || (!this.gone && (this.calling || this.owner))) return { why: "The call is still going. Hang up first." };
+    if ((this.queue && !this.over) || (this.web && !this.gone)) return { why: "The call is still going. Hang up first." };
     if (rec.wrote) return { why: "Your message was already sent." };
     const messages = [...(this.messages || rec.messages || []), { ...message, at: Date.now() }];
     if (this.messages) this.messages = messages;

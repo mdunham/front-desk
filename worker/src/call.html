@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Call Matt</title>
+<title>Matthew's assistant</title>
 <style nonce="NONCE">
 /* Looks like consult-matt.com, where the visitor came from, not like Front Desk. */
 :root { color-scheme: dark; --ink: #f4f1ec; --muted: #a9afb9; --paper: #1b2430; --card: #232d3b; --line: #465267; --accent: #f5a44a; --danger: #ff8a78 }
@@ -29,12 +29,12 @@ input, textarea { width: 100%; min-height: 48px; padding: 11px 13px; border: 1px
 </head>
 <body>
 <main>
-  <h1 id="title" tabindex="-1">Call Matt</h1>
+  <h1 id="title" tabindex="-1">Talk to Matthew's assistant</h1>
   <p id="note" role="status">Talk right here, with your microphone and speakers. No phone needed, and it's free.</p>
   <section id="before">
     <button type="button" id="call">Start the call</button>
     <button type="button" id="write" class="quiet">Write a message instead</button>
-    <p class="small">If Matt can't pick up, his automated AI assistant answers and can take a message. It runs on Google's AI. What you both say is written down for Matt. The sound isn't kept.</p>
+    <p class="small">An automated AI assistant answers right away. It can answer questions, take a message, or try Matthew if you ask for him. It runs on Google's AI. What you both say is written down for Matthew. The sound isn't kept.</p>
   </section>
   <section id="during" hidden>
     <div id="clock" aria-hidden="true">0:00</div>
@@ -45,7 +45,7 @@ input, textarea { width: 100%; min-height: 48px; padding: 11px 13px; border: 1px
     <label>Your name<input id="name" autocomplete="name" maxlength="80" required></label>
     <label>Phone number or email<input id="contact" maxlength="120" required></label>
     <label>Message<textarea id="text" rows="4" maxlength="1500" required></textarea></label>
-    <button id="send">Send to Matt</button>
+    <button id="send">Send to Matthew</button>
   </form>
   <button type="button" id="again" class="quiet" hidden>Call again</button>
   <p id="error" role="alert" hidden></p>
@@ -71,7 +71,7 @@ async function post(path, body) {
 
 let way = null; // the call a written message belongs to
 const LEAVE = "Leave a message and he'll get back to you.";
-const WHY = { away: `Nobody can take a call right now. ${LEAVE}`, busy: `The line is busy right now. Try again in a few minutes, or leave a message.`, trouble: `The call couldn't be connected. ${LEAVE}`, missed: `Matt couldn't pick up. ${LEAVE}` };
+const WHY = { away: `Nobody can take a call right now. ${LEAVE}`, busy: `The line is busy right now. Try again in a few minutes, or leave a message.`, trouble: `The call couldn't be connected. ${LEAVE}`, missed: `Matthew couldn't pick up. ${LEAVE}` };
 function writeTo(title, note) { show("message", title, note); $("title").focus(); }
 
 // The microphone goes out as 16 kHz sound and the voice comes back at 24 kHz.
@@ -106,7 +106,7 @@ async function call() {
   $("note").textContent = "Connecting\u2026";
   const r = await post("/web/call", {});
   if (now !== t) return; // nobody comes for this call, so the server ends it
-  if (!r.ok) { stop(); show("before", "Call Matt", ""); return error(r.error); }
+  if (!r.ok) { stop(); show("before", "Talk to Matthew's assistant", ""); return error(r.error); }
   way = { id: r.id, key: r.key };
   if (r.why) { stop(); return writeTo("Leave a message", WHY[r.why] || WHY.away); }
   t.ws = new WebSocket(`${location.origin.replace(/^http/, "ws")}/media/${r.id}/${r.key}`);
@@ -121,9 +121,8 @@ async function call() {
   };
   t.ws.onclose = () => { if (now === t) over("failed"); };
   t.ws.onmessage = (e) => { if (now === t) typeof e.data === "string" ? said(t, JSON.parse(e.data)) : play(t, new Int16Array(e.data)); };
-  waitForVoice(t);
+  t.quiet = setTimeout(() => now === t && over("failed"), 15e3); // nothing heard at all
 }
-const waitForVoice = (t) => { clearTimeout(t.quiet); t.quiet = setTimeout(() => now === t && over("failed"), 15e3); }; // nothing heard at all
 // The sound of a phone ringing, so waiting isn't silence.
 function ringing(t) {
   const tone = () => { for (const hz of [440, 480]) {
@@ -143,9 +142,9 @@ function over(how, wrote) {
   const heard = now?.began;
   stop();
   if (how === "failed") return writeTo("The call dropped", `Sorry about that. ${LEAVE}`);
-  if (wrote) { show("", "Thanks for calling", "Matt has your message."); return $("title").focus(); }
+  if (wrote) { show("", "Thanks for calling", "Matthew has your message."); return $("title").focus(); }
   if (WHY[how]) return writeTo("Leave a message", WHY[how]);
-  writeTo("Call ended", heard ? "Want to add something for Matt? Leave a message here." : LEAVE);
+  writeTo("Call ended", heard ? "Want to add something for Matthew? Leave a message here." : LEAVE);
 }
 function said(t, m) {
   if (m.event === "clear") { t.playing.forEach((s) => s.stop()); t.playing = []; t.until = 0; }
@@ -166,15 +165,14 @@ function said(t, m) {
     clearTimeout(t.quiet); // the server decides how long
     t.assistant = false;
     ringing(t);
-    $("title").textContent = "Ringing Matt\u2026";
-    $("note").textContent = m.next === "assistant" ? "If he can't pick up, his AI assistant answers." : "If he can't pick up, you can leave a message.";
+    $("title").textContent = "Ringing Matthew\u2026";
+    $("note").textContent = "If he can't pick up, you can leave a message.";
   }
-  if (m.event === "assistant") waitForVoice(t); // it keeps ringing until the assistant speaks
   if (m.event === "owner") {
     clearTimeout(t.quiet); hush(t);
     t.rate = 16000; // straight from his microphone
     clock(t);
-    $("title").textContent = "You're talking with Matt";
+    $("title").textContent = "You're talking with Matthew";
     $("note").textContent = "This part isn't written down.";
   }
   if (m.event === "ended") over(m.how, m.wrote);
@@ -202,8 +200,8 @@ function play(t, pcm) {
   if (!t.assistant && !t.rate) {
     t.assistant = true;
     clearTimeout(t.quiet); hush(t); clock(t);
-    $("title").textContent = "Matt's assistant";
-    $("note").textContent = "You're talking with an automated assistant. It's writing this down for Matt.";
+    $("title").textContent = "Matthew's assistant";
+    $("note").textContent = "You're talking with an automated assistant. It's writing this down for Matthew.";
   }
   const sound = t.sound.createBuffer(1, pcm.length, t.rate || 24000), to = sound.getChannelData(0);
   for (let i = 0; i < pcm.length; i++) to[i] = pcm[i] / 32768;
@@ -217,8 +215,8 @@ function play(t, pcm) {
   s.onended = () => (t.playing = t.playing.filter((x) => x !== s));
 }
 $("call").onclick = call;
-$("again").onclick = () => { way = null; show("before", "Call Matt", ""); $("call").focus(); };
-$("write").onclick = () => { stop(); way = null; $("call").disabled = false; writeTo("Leave a message", "Matt gets this right away."); };
+$("again").onclick = () => { way = null; show("before", "Talk to Matthew's assistant", ""); $("call").focus(); };
+$("write").onclick = () => { stop(); way = null; $("call").disabled = false; writeTo("Leave a message", "Matthew gets this right away."); };
 $("hangUp").onclick = () => over("done");
 $("mute").onclick = () => { if (!now) return; now.muted = !now.muted; $("mute").textContent = now.muted ? "Unmute" : "Mute"; $("mute").setAttribute("aria-pressed", now.muted); };
 $("message").onsubmit = async (e) => {
@@ -231,7 +229,7 @@ $("message").onsubmit = async (e) => {
   $("send").disabled = false;
   if (!r.ok) return error(r.error);
   $("text").value = "";
-  show("", "Message sent", "Thanks. Matt will get back to you.");
+  show("", "Message sent", "Thanks. Matthew will get back to you.");
   $("title").focus();
 };
 addEventListener("pagehide", stop);

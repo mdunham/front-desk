@@ -104,7 +104,7 @@ const methods = {
     sql.exec("INSERT INTO web (id, visitor, day) VALUES (?, ?, ?)", id, from, day);
     if (isBlocked(sql, from)) return { why: "blocked" };
     if (s.off || !s.web) return { why: "off" };
-    return { route: route(s, null, now), ringSeconds: s.ringSeconds };
+    return {};
   },
   // Assistant time for a website call: its own limits, then the ones every call has.
   webClaim(sql, env, id, from, now = Date.now()) {
@@ -112,7 +112,7 @@ const methods = {
     if (!settings(sql, env).web) return { why: "off" };
     const { busy, today } = sql.exec("SELECT coalesce(sum(until > ?), 0) AS busy, coalesce(sum(day = ? AND until > 0), 0) AS today FROM web WHERE id <> ?", now, day, id).one();
     if (busy >= WEB_AT_ONCE) return { why: "busy" };
-    if (today >= WEB_CALLS) return { why: "web" };
+    if (today >= (+env.WEB_CALLS_PER_DAY || WEB_CALLS)) return { why: "web" };
     const room = methods.claim(sql, env, id, now);
     if (!room.minutes) return room;
     const minutes = Math.min(room.minutes, WEB_MINUTES);

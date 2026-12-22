@@ -7,8 +7,8 @@ A button on consult-matt.com that lets a visitor talk to Matthew from their brow
 ## The simple version
 
 1. The visitor presses the button and allows the microphone.
-2. The server checks the limits. If Front Desk is open and signed in on any of Matthew's screens, those ring, and he can answer there.
-3. If he doesn't answer, or no screen is open, the assistant does. It says it's automated and keeps a transcript, like on a phone call.
+2. The server checks the limits, then the assistant answers right away. It says it's automated and keeps a transcript, like on a phone call.
+3. If the visitor asks for Matthew, any screen where Front Desk is open and signed in rings, and he can answer there.
 4. The call lands in the inbox as "Website visitor", with its transcript and message, and Matthew gets the usual email.
 5. If nobody can talk, or the call breaks, the visitor can leave a written message instead.
 
@@ -16,8 +16,8 @@ A button on consult-matt.com that lets a visitor talk to Matthew from their brow
 
 `worker/src/call.html`, at fd.consult-matt.com/call. The button on consult-matt.com will open it in a small window, so the call keeps going while the visitor moves around the site. It also means that site needs no change except the button: its own settings block the microphone, and they can stay that way. The page uses that site's colors, because that's where the visitor came from.
 
-- **Before the call** it says that an AI assistant may answer, that it runs on Google's AI, and that the words are written down.
-- **While it rings** it plays a ringing sound and says who answers next.
+- **Before the call** it says that an AI assistant answers, that it runs on Google's AI, and that the words are written down.
+- **While Matthew's screens ring** it plays a ringing sound.
 - **During the call** it says who they are talking with, and shows the time, Mute, Hang up and the words as they are said, which also helps someone who can't hear well.
 - **It never leaves a visitor waiting.** If the microphone is refused, nobody can talk, no voice comes within 15 seconds of the assistant's turn, or the connection drops, it says so and offers the message form.
 - **Write a message instead** never starts the assistant. It shows in the inbox as "Website message".
@@ -26,19 +26,13 @@ It is the only Front Desk page that opens without signing in. It has no keys in 
 
 ## Answering on the Front Desk website
 
-Every signed-in Front Desk page keeps one connection open that says when a visitor is calling. A dark card comes up on any screen of the site, with a ring, **Answer** and **Let assistant answer**. If the page is in the background, the tab's title flashes and the browser shows an alert.
+Every signed-in Front Desk page keeps one connection open that says when a visitor has asked for him. A dark card comes up on any screen of the site, with a ring, **Answer** and **Can't talk now**. If the page is in the background, the tab's title flashes and the browser shows an alert.
 
 **Answer on this device**, on the Business line screen, asks for the microphone and alerts ahead of time and plays the ring. Do it once on each computer. A browser won't let a page make sound until it has been clicked once, so a page that was just reloaded in the background shows the call without a sound.
 
-**Who gets asked** follows "Who answers" and the work hours:
+**The assistant always answers first,** at once and with no ringing, whatever "Who answers" says for phone calls. Matthew chose this on December 22, 2026: he wants the assistant between him and anyone on the website. So a limit, or an assistant that breaks, leads to the message form and never straight to him.
 
-| Setting | What happens |
-|---|---|
-| Ring me first | Open screens ring for the usual time, then the assistant. With no screen open, the assistant answers right away |
-| The assistant answers | The assistant, right away. If a limit stops it, open screens ring |
-| Only ring me | Open screens ring, then the message form |
-
-**Asking for Matthew** during the assistant's part rings the open screens too. If he doesn't answer, the visitor gets the message form. With no screen open, the assistant says he can't be connected and takes a message. His cell never rings for these, because that takes Twilio.
+**Asking for Matthew** during the call rings the open screens for the usual ring time. If he doesn't answer, or presses **Can't talk now**, the visitor gets the message form. With no screen open, the assistant says he can't be connected and takes a message. His cell never rings for these, because that takes Twilio.
 
 **One winner.** The referee that settles phone calls settles these, so two screens can't both get a visitor and a late tap is told what happened. The server decides when the ringing ends.
 
@@ -61,8 +55,8 @@ Everything else on that connection uses the same messages Twilio uses ("clear", 
 | Address | What it does |
 |---|---|
 | `GET /call` | The page |
-| `POST /web/call` | Counts the visitor, saves the call, checks everything below, and rings Matthew's screens or starts the voice. Gives back the way in, or why nobody can talk |
-| `/media/<call>/<code>` | The live sound. The code is made the same way as for a phone call, and works only for that call. It is refused unless the checks passed and a screen is ringing or the voice was started, so a visitor who may only leave a message can't talk |
+| `POST /web/call` | Counts the visitor, saves the call, checks everything below, and starts the voice. Gives back the way in, or why nobody can talk |
+| `/media/<call>/<code>` | The live sound. The code is made the same way as for a phone call, and works only for that call. It is refused unless the checks passed and the voice was started, so a visitor who may only leave a message can't talk |
 | `POST /web/message` | A written message, one for each call |
 | `/api/screen` | A signed-in page waiting for calls. Closed when that device is signed out |
 | `/api/calls/<call>/talk` | Matthew answering. Signed in only |
