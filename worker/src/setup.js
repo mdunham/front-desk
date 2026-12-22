@@ -146,7 +146,7 @@ export function planFor(env, version, call, now = Date.now(), before, topics = [
     topic: on.some((t) => t.id === topic) ? topic : null,
     topics: on.map(({ id, name }) => ({ id, name })),
     greeting: greeting(p),
-    instructions: instructions({ ...p, questions: asks }, call.from, on),
+    instructions: instructions({ ...p, questions: asks }, call.from, on, call.chat),
     questions: [...p.questions, ...on.flatMap((t) => t.questions)],
     voice: p.voice || env.VOICE,
     pauseMs: p.pauseMs || +env.PAUSE_MS || 500,

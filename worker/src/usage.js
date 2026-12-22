@@ -40,7 +40,7 @@ export function twilioMeter({ why, left, spent, currency }) {
 }
 
 export function googleMeter(kind, { used, limit, overAt }) {
-  const what = kind === "voice" ? "Each time the assistant starts, on a call or a talk test." : "Describe a rule, Fix this and typed tests.";
+  const what = kind === "voice" ? "Each time the assistant starts, on a call or a talk test." : "Replies in website chats, Describe a rule, Fix this and typed tests.";
   const at = overAt && new Date(overAt).toLocaleTimeString("en-US", { timeZone: "America/Chicago", hour: "numeric", minute: "2-digit" });
   return {
     id: kind, name: kind === "voice" ? "Google voice, today" : "Google text, today",

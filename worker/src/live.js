@@ -5,7 +5,7 @@ import { BUSINESS } from "./store.js";
 const OLDEST = 15 * 60e3; // longer than ringing plus the longest call
 
 export async function liveCalls(env, now = Date.now()) {
-  const { results } = await env.DB.prepare(`SELECT id FROM calls WHERE business_id = ?1 AND started_at > ?2 AND outcome = 'assistant' AND ended_at IS NULL
+  const { results } = await env.DB.prepare(`SELECT id FROM calls WHERE business_id = ?1 AND started_at > ?2 AND outcome = 'assistant' AND NOT chat AND ended_at IS NULL
     ORDER BY started_at DESC, id LIMIT 5`).bind(BUSINESS, now - OLDEST).all();
   const calls = await Promise.all(results.map(async ({ id }) => {
     let t;

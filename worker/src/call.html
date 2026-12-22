@@ -25,16 +25,26 @@ section, form { display: flex; flex-direction: column; gap: 16px }
 label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; font-size: 15px }
 input, textarea { width: 100%; min-height: 48px; padding: 11px 13px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); font-family: inherit; font-size: 17px; line-height: 1.4 }
 #error { color: var(--danger) }
+/* The chat fills the window, and only what was said scrolls. */
+main.chatting { height: 100vh; height: 100dvh; padding-block: 20px; gap: 12px } main.chatting h1 { font-size: 24px }
+#before { flex: 1; min-height: 0; gap: 12px }
+#log { flex: 1; min-height: 120px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 4px 2px; font-size: 16px }
+#log p { max-width: 86%; padding: 10px 14px; border-radius: 14px; background: var(--card); white-space: pre-wrap; overflow-wrap: anywhere; align-self: flex-start }
+#log p.you { align-self: flex-end; background: #3a4a61 } #log p.aside { max-width: none; padding: 0; background: none; color: var(--muted); font-size: 15px }
+#log p.wait { color: var(--muted) } #log button { align-self: flex-start; min-height: 44px; font-size: 16px }
+#chat { flex-direction: row; align-items: flex-end; gap: 10px } #chat textarea { flex: 1; min-height: 52px; max-height: 132px; resize: none; field-sizing: content }
+.pair button { min-height: 46px; padding: 0 10px; font-size: 16px } #before .small { font-size: 14px; line-height: 1.4 }
 </style>
 </head>
 <body>
-<main>
+<main class="chatting">
   <h1 id="title" tabindex="-1">Talk to Matthew's assistant</h1>
-  <p id="note" role="status">Talk right here, with your microphone and speakers. No phone needed, and it's free.</p>
+  <p id="note" role="status"></p>
   <section id="before">
-    <button type="button" id="call">Start the call</button>
-    <button type="button" id="write" class="quiet">Write a message instead</button>
-    <p class="small">An automated AI assistant answers right away. It can answer questions, take a message, or try Matthew if you ask for him. It runs on Google's AI. What you both say is written down for Matthew. The sound isn't kept.</p>
+    <div class="pair"><button type="button" id="call" class="quiet">Call instead</button><button type="button" id="write" class="quiet">Leave a message</button></div>
+    <div id="log" role="log" aria-label="Chat" tabindex="0"><p>HELLO</p></div>
+    <form id="chat"><textarea id="say" rows="1" maxlength="500" aria-label="Your message" placeholder="Type a message" enterkeyhint="send"></textarea><button id="reply">Send</button></form>
+    <p class="small">This is an automated AI assistant, running on Google's AI. What's typed or said is written down for Matthew. A call uses your microphone, needs no phone, and its sound isn't kept.</p>
   </section>
   <section id="during" hidden>
     <div id="clock" aria-hidden="true">0:00</div>
@@ -47,7 +57,7 @@ input, textarea { width: 100%; min-height: 48px; padding: 11px 13px; border: 1px
     <label>Message<textarea id="text" rows="4" maxlength="1500" required></textarea></label>
     <button id="send">Send to Matthew</button>
   </form>
-  <button type="button" id="again" class="quiet" hidden>Call again</button>
+  <button type="button" id="again" class="quiet" hidden>Back to the chat</button>
   <p id="error" role="alert" hidden></p>
 </main>
 <script nonce="NONCE">
@@ -56,6 +66,7 @@ const error = (text) => { $("error").textContent = text || ""; $("error").hidden
 // One thing on screen at a time. The heading takes the focus, so a screen reader says what changed.
 function show(part, title, note) {
   for (const id of ["before", "during", "message"]) $(id).hidden = id !== part;
+  document.querySelector("main").classList.toggle("chatting", part === "before");
   $("call").disabled = false; // only once the screen changes, so a second tap can't start a second call
   $("again").hidden = part === "before" || part === "during";
   $("title").textContent = title;
@@ -69,7 +80,45 @@ async function post(path, body) {
   } catch { return { ok: false, error: "Can't connect. Check your internet connection and try again." }; }
 }
 
-let way = null; // the call a written message belongs to
+// The chat. It starts with the first message, so opening the page counts for nothing.
+let chat = null, asking = false;
+function bubble(text, kind) {
+  const p = document.createElement("p"), log = $("log");
+  p.className = kind; p.textContent = text; log.append(p); log.scrollTop = log.scrollHeight;
+  return p;
+}
+const ASIDE = { trouble: "The assistant couldn't answer that. Send another message to try again, call instead, or leave a message.", wait: "One moment, it's still answering." };
+async function say() {
+  const text = $("say").value.trim();
+  if (!text || asking) return;
+  asking = true; $("reply").disabled = true; $("say").value = ""; error();
+  const mine = bubble(text, "you"), wait = bubble("Typing\u2026", "wait");
+  const r = await post("/web/chat", { ...chat, text });
+  asking = false; $("reply").disabled = false; wait.remove();
+  if (r.id) chat = { ...chat, id: r.id, key: r.key };
+  if (r.reply) {
+    bubble(r.reply, "");
+    if (r.action === "owner") {
+      const b = document.createElement("button");
+      b.type = "button"; b.textContent = "Call and ask for Matthew"; b.onclick = call;
+      $("log").append(b); $("log").scrollTop = $("log").scrollHeight;
+    }
+    return;
+  }
+  if (ASIDE[r.why]) return void bubble(ASIDE[r.why], "aside");
+  // It didn't go through, so the words aren't lost.
+  mine.remove();
+  if (r.why === "gone") { chat = null; $("say").value = text; return void bubble("This chat ended a while ago. Press Send to start a new one.", "aside"); }
+  if (!r.why) { $("say").value ||= text; return error(r.error); }
+  way = ["long", "full"].includes(r.why) && !chat.wrote ? chat : null;
+  if (!$("text").value) $("text").value = text;
+  if ($("before").hidden) return; // they went on to a call meanwhile
+  writeTo("Leave a message", r.why === "long" ? `That's as long as one chat can go. ${LEAVE}` : r.why === "full" ? "The assistant can't take another message in this chat. Send it here and Matthew gets it right away." : r.why === "many" ? `That's all the chatting for today. ${LEAVE}` : `The assistant can't chat right now. ${LEAVE}`);
+}
+$("chat").onsubmit = (e) => { e.preventDefault(); say(); };
+$("say").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); say(); } };
+
+let way = null; // the call or chat a written message belongs to
 const LEAVE = "Leave a message and he'll get back to you.";
 const WHY = { away: `Nobody can take a call right now. ${LEAVE}`, busy: `The line is busy right now. Try again in a few minutes, or leave a message.`, trouble: `The call couldn't be connected. ${LEAVE}`, missed: `Matthew couldn't pick up. ${LEAVE}` };
 function writeTo(title, note) { show("message", title, note); $("title").focus(); }
@@ -104,7 +153,7 @@ async function call() {
   if (now !== t) return t.mic.getTracks().forEach((track) => track.stop()); // chose to write instead
   t.sound.resume();
   $("note").textContent = "Connecting\u2026";
-  const r = await post("/web/call", {});
+  const r = await post("/web/call", chat ? { chat } : {});
   if (now !== t) return; // nobody comes for this call, so the server ends it
   if (!r.ok) { stop(); show("before", "Talk to Matthew's assistant", ""); return error(r.error); }
   way = { id: r.id, key: r.key };
@@ -215,8 +264,8 @@ function play(t, pcm) {
   s.onended = () => (t.playing = t.playing.filter((x) => x !== s));
 }
 $("call").onclick = call;
-$("again").onclick = () => { way = null; show("before", "Talk to Matthew's assistant", ""); $("call").focus(); };
-$("write").onclick = () => { stop(); way = null; $("call").disabled = false; writeTo("Leave a message", "Matthew gets this right away."); };
+$("again").onclick = () => { way = null; show("before", "Talk to Matthew's assistant", ""); $("say").focus(); };
+$("write").onclick = () => { stop(); way = chat && !chat.wrote ? chat : null; $("call").disabled = false; writeTo("Leave a message", "Matthew gets this right away."); };
 $("hangUp").onclick = () => over("done");
 $("mute").onclick = () => { if (!now) return; now.muted = !now.muted; $("mute").textContent = now.muted ? "Unmute" : "Mute"; $("mute").setAttribute("aria-pressed", now.muted); };
 $("message").onsubmit = async (e) => {
@@ -228,11 +277,15 @@ $("message").onsubmit = async (e) => {
   const r = await post("/web/message", { ...way, name: $("name").value, contact: $("contact").value, message: $("text").value });
   $("send").disabled = false;
   if (!r.ok) return error(r.error);
+  way.wrote = true;
   $("text").value = "";
   show("", "Message sent", "Thanks. Matthew will get back to you.");
   $("title").focus();
 };
-addEventListener("pagehide", stop);
+addEventListener("pagehide", () => {
+  stop();
+  if (chat) navigator.sendBeacon("/web/chat", JSON.stringify({ ...chat, leaving: true })); // so Matthew hears about it sooner
+});
 </script>
 </body>
 </html>

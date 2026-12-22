@@ -531,6 +531,7 @@ function label(c, tookMessage, voicemailSeconds) {
   if (c.collect === "accepted") return [`Collect call accepted${tookMessage ? ", message taken" : ""}${long(c.assistantSeconds)}`, "blue"];
   if (c.collect) return [`Collect call, not accepted${c.collect === "limit" ? " (limit used up)" : ""}`, "red"];
   if (c.outcome === "owner") return [`You talked${long(c.ownerSeconds)}`, "black"];
+  if (c.chat) return [tookMessage ? "Website chat, message taken" : "Website chat", "blue"];
   if (c.outcome === "assistant") return [`${tookMessage ? "Assistant took a message" : "Assistant answered"}${long(c.assistantSeconds)}`, "blue"];
   if (c.outcome === "voicemail") return [`Voicemail${long(voicemailSeconds)}`, "red"];
   if (c.web && tookMessage) return ["Website message", ""];
@@ -1643,8 +1644,8 @@ function showLine(r, mine) {
   $("powerButton").textContent = s.off ? "Turn line on" : "Turn line off";
   $("powerButton").className = s.off ? "" : "plain";
   $("powerButton").onclick = () => save("off", !s.off); // says which way, so a tap on an old page can't flip it back
-  $("webTitle").textContent = s.web ? "Website calls are on" : "Website calls are off";
-  $("webNote").textContent = s.off && s.web ? "Your line is off, so visitors can only leave a message." : s.web ? "Visitors can talk with your assistant from consult-matt.com, up to 10 calls a day. If they ask for you, your open Front Desk screens ring." : "Visitors can only leave a written message.";
+  $("webTitle").textContent = s.web ? "Website calls and chats are on" : "Website calls and chats are off";
+  $("webNote").textContent = s.off && s.web ? "Your line is off, so visitors can only leave a message." : s.web ? "Visitors can call your assistant from consult-matt.com, up to 10 times a day, or chat with it by typing, up to 200 replies a day. If they ask for you, your open Front Desk screens ring." : "Visitors can only leave a written message.";
   $("webButton").textContent = s.web ? "Turn off" : "Turn on";
   $("webButton").className = "plain";
   answerReady();

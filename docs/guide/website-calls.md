@@ -1,12 +1,14 @@
-# Calls from the website
+# Calls and chats from the website
 
-A button on consult-matt.com that lets a visitor talk to Matthew from their browser, with no phone and no Twilio. The code is `worker/src/webcall.js` (starting a call), `worker/src/webring.js` (ringing Matthew and joining the two browsers) and the parts of the `Call` object marked `web`.
+A button on consult-matt.com that lets a visitor talk to Matthew's assistant from their browser, by typing or by voice, with no phone and no Twilio. The code is `worker/src/chat.js` (the text chat), `worker/src/webcall.js` (starting a chat or a call), `worker/src/webring.js` (ringing Matthew and joining the two browsers) and the parts of the `Call` object marked `web`.
 
-**Where it stands:** the server, the page visitors see and answering on the Front Desk website are built, and tested with pretend calls between two real browsers with pretend microphones. The button itself comes next (plan phase 8). It is off until Matthew turns it on, with "Website calls" on the Business line screen.
+**Where it stands:** the server, the page visitors see, the text chat, and answering on the Front Desk website are built, and tested with pretend calls between two real browsers with pretend microphones. Matthew has had one real call with the assistant from his phone's browser (December 22, 2026). The chat has only met a pretend model. The button itself comes next (plan phase 8). It is off until Matthew turns it on, with "Website calls" on the Business line screen.
 
 ## The simple version
 
-1. The visitor presses the button and allows the microphone.
+The button opens a [text chat](#the-text-chat). **Call instead** switches to a call, and the assistant on the call knows what was typed. A call goes like this:
+
+1. The visitor presses **Call instead** and allows the microphone.
 2. The server checks the limits, then the assistant answers right away. It says it's automated and keeps a transcript, like on a phone call.
 3. Matthew can watch the words live and take over. If the visitor asks for him, any screen where Front Desk is open and signed in rings, and he can answer there.
 4. The call lands in the inbox as "Website visitor", with its transcript and message, and Matthew gets the usual email.
@@ -23,6 +25,22 @@ A button on consult-matt.com that lets a visitor talk to Matthew from their brow
 - **Write a message instead** never starts the assistant. It shows in the inbox as "Website message".
 
 It is the only Front Desk page that opens without signing in. It has no keys in it, and it can't be put inside another site's page.
+
+## The text chat
+
+Matthew asked on December 22, 2026 for "the same similar type of AI, but with text messaging". So a chat uses the published setup: the same facts, questions, topics and own instructions as a call. The greeting is a fixed one, because "thanks for calling" doesn't suit a chat: *"Hi, I'm Matthew's automated assistant, and I keep a transcript for him. How can I help?"*
+
+- **It starts with the first message,** so someone who only opens the page isn't counted and costs nothing.
+- **It takes messages** the way it does on a call, up to three in one chat. After that the page opens the message form.
+- **Asking for Matthew:** he can't join a chat. The assistant says so and the page offers **Call and ask for Matthew**. On that call, asking for him rings his open screens.
+- **In the inbox** it says "Website chat", with the transcript and any message. The Android app calls it "Assistant answered" for now.
+- **One email** comes when the chat has been quiet for 10 minutes, or a minute after the visitor closes the page or says goodbye. An urgent message is emailed at once. A visitor can carry on after that, and then a second email follows.
+- **When it can't answer,** the page says so and what the visitor wrote is kept for Matthew. When the chat is off or at a limit, the message form opens with their words already in it.
+- A chat isn't shown as a live call, and Matthew can't type in it.
+
+**How a reply is made.** The page sends the words to `POST /web/chat`. The server sends the whole conversation to `gemini-3.5-flash-lite`, the text model the other written tools use, and gets a small form back: the reply, and whether to save a message, offer a call or end. One form means one request to Google for each reply. The usual way, where the model asks for a tool and waits for the answer, would take two and use up the free allowance twice as fast. The server checks the form, and a reply that promises a message without giving one is thrown away.
+
+**Google's allowance.** Google counts requests for the whole project, a minute and a day, and its rate limits page gives no numbers. It says to look in AI Studio. Two outside sources report 15 a minute and 500 a day for this model on the free plan (checked December 22, 2026, not confirmed by Google). A chat of ten messages uses ten. Chats stop at 200 a day, so there is room left for Matthew's own tools. The voice has its own, separate allowance.
 
 ## Answering on the Front Desk website
 
@@ -65,6 +83,7 @@ Everything else on that connection uses the same messages Twilio uses ("clear", 
 | `GET /call` | The page |
 | `POST /web/call` | Counts the visitor, saves the call, checks everything below, and starts the voice. Gives back the way in, or why nobody can talk |
 | `/media/<call>/<code>` | The live sound. The code is made the same way as for a phone call, and works only for that call. It is refused unless the checks passed and the voice was started, so a visitor who may only leave a message can't talk |
+| `POST /web/chat` | One typed message and the assistant's reply. The first starts the chat and gives back its key |
 | `POST /web/message` | A written message, one for each call |
 | `/api/screen` | A signed-in page waiting for calls. Closed when that device is signed out |
 | `/api/calls/<call>/talk` | Matthew answering. Signed in only |
@@ -78,6 +97,8 @@ Only a page served by Front Desk can use these. That stops other websites, not s
 | Presses of the button | 5 a day for one visitor, 40 for everyone |
 | Calls the assistant takes | 10 a day, 2 at once |
 | Length | With the assistant, 5 minutes, or the Business line setting if that's shorter. With Matthew, an hour |
+| Chats | 5 a day for one visitor, 40 for everyone |
+| Replies in chats | 30 in one chat, 60 a day for one visitor, 200 for everyone. A message is 500 letters at most |
 | Sound | No faster than real time, and 15 seconds of nothing ends the call |
 
 These come on top of the limits for every call: the monthly money limit and the assistant calls a day. Ten a day keeps strangers from using up what phone callers need. The line's off switch stops them too. Calls Matthew answers don't count toward the assistant's limits.
