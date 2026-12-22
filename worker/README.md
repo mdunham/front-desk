@@ -59,6 +59,8 @@ Each call email shows the reply delay. Aim for about 1 second typical.
 ## Good to know
 
 - Call notes and transcripts go to your email and to the database, which keeps transcripts for a year (`TRANSCRIPT_DAYS` in `wrangler.jsonc`). If the database is down, calls carry on and are saved when it's back, for up to three days. Workers logs show errors, not conversations.
+- Sign in at https://fd.consult-matt.com with a code sent to `OWNER_EMAIL`. A device stays signed in until it goes 90 days unused, and you can sign out one device or all of them.
+- At most 20 sign-in codes go out a day, 8 to one visitor, so a stranger can't flood your inbox. If a stranger uses them all up, signed-in devices keep working. To sign in on a new one that day, run `npx wrangler d1 execute DB --remote --command "DELETE FROM sign_in_codes"` in this folder.
 - No audio is recorded unless a caller leaves a voicemail.
 - It never sends texts. That needs carrier registration first.
 - `npm test` runs pretend calls with no accounts. `npm run logs` shows live errors.

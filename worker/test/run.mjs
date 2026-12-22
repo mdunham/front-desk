@@ -3,11 +3,12 @@ import { spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:http";
 import { createHmac, randomBytes } from "node:crypto";
 import { WebSocketServer, WebSocket } from "ws";
+import { signInTests } from "./signin.mjs";
 const TOKEN = "test-token", PORT = 8799, BASE = `http://127.0.0.1:${PORT}`, emails = [];
 let script = "ok", fails = 0, seen = {};
 const ok = (n, c, x = "") => { console.log(c ? "PASS" : "FAIL", n, c ? "" : x); if (!c) fails++; };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const mock = createServer((q, r) => { let b = ""; q.on("data", (d) => (b += d)); q.on("end", () => { emails.push(JSON.parse(b)); r.end("{}"); }); });
+const mock = createServer((q, r) => { let b = ""; q.on("data", (d) => (b += d)); q.on("end", () => { if (script === "nomail") return r.writeHead(500).end(); emails.push(JSON.parse(b)); r.end("{}"); }); });
 const wss = new WebSocketServer({ noServer: true });
 mock.on("upgrade", (q, s, h) => script === "down" ? s.end("HTTP/1.1 503 no\r\n\r\n") : setTimeout(() => wss.handleUpgrade(q, s, h, (w) => {
   seen = { url: q.url, audio: 0, msgs: [], texts: [] };
@@ -145,10 +146,13 @@ try {
   is("saved: one person per number", t[0].n === 1 && t[0].d === 1, t);
   t = rows(DIR, `SELECT kind, amount FROM usage WHERE call_id IN ('${sids.owner}', '${sids.message}', '${sids.voicemail}') ORDER BY kind`);
   is("saved: usage for each kind", t.length === 3 && t[1].amount === 42 && t[2].amount === 7, t);
+  await signInTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), mail: (on) => (script = on ? "ok" : "nomail"), logs: () => log });
   rows(DIR, `UPDATE transcript_lines SET at = at - 366 * 86400000 WHERE call_id = '${sids.message}'`);
   await fetch(BASE + "/cdn-cgi/handler/scheduled"); await wait(500);
   t = rows(DIR, `SELECT (SELECT count(*) FROM transcript_lines WHERE call_id = '${sids.message}') AS old, (SELECT count(*) FROM transcript_lines) AS kept, (SELECT count(*) FROM messages WHERE call_id = '${sids.message}') AS message`);
   is("transcripts older than a year are deleted, messages stay", t[0].old === 0 && t[0].kept > 0 && t[0].message === 1, t);
+  t = rows(DIR, "SELECT (SELECT count(*) FROM sign_in_codes) AS codes, (SELECT count(*) FROM sessions) AS sessions");
+  is("old sign-in codes and unused sessions are deleted", t[0].codes === 0 && t[0].sessions === 1, t);
 } catch (e) { fails++; console.log("FAIL crashed", e, log.slice(-2500)); }
 try { process.kill(-srv.pid); } catch {}
 console.log(fails ? `\n${fails} failed\n${log.slice(-1500)}` : "\nAll passed"); process.exit(fails ? 1 : 0);

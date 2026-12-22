@@ -1,6 +1,6 @@
 // Writes calls to the database. Each call's Durable Object keeps the record first, so a database
 // that is slow or down never touches the caller. Every write here is safe to repeat.
-const BUSINESS = "consult-matt";
+export const BUSINESS = "consult-matt";
 
 // Twilio turns withheld caller IDs into digits that spell a word (ANONYMOUS, BLOCKED and so on).
 // Those callers are strangers to each other, so they must never share one person.

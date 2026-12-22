@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Front Desk</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&display=swap">
+<style nonce="NONCE">
+body { margin: 0; background: #fff; color: #14161A; font: 400 16px/1.4 Figtree, system-ui, sans-serif }
+header { display: flex; align-items: center; gap: 12px; padding: 14px 24px; border-bottom: 1px solid #E6E6E2; font-weight: 700; font-size: 19px }
+.logo { width: 32px; height: 32px; border-radius: 10px; background: #1F4FE0; display: flex; align-items: center; justify-content: center }
+main { max-width: 440px; margin: 0 auto; padding: 40px 24px }
+h1 { font-size: 34px; line-height: 1.15; margin: 0 0 10px }
+p { margin: 0 0 20px; color: #5C616B }
+button { min-height: 48px; padding: 0 22px; border-radius: 24px; border: 1px solid #14161A; background: #14161A; color: #fff; font: 600 16px Figtree, system-ui, sans-serif; cursor: pointer }
+button.plain { background: #fff; color: #14161A; border-color: #CFCFCA }
+button:disabled { opacity: .5; cursor: default }
+label { display: block; font-weight: 600; margin-bottom: 8px }
+input { width: 100%; box-sizing: border-box; height: 56px; border: 1px solid #CFCFCA; border-radius: 14px; padding: 0 16px; margin-bottom: 16px; font: 600 24px Figtree, system-ui, sans-serif; letter-spacing: 3px; color: inherit }
+.row { display: flex; flex-wrap: wrap; gap: 10px }
+ul { list-style: none; margin: 0 0 24px; padding: 0 }
+li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 0; border-bottom: 1px solid #E6E6E2 }
+li b { display: block; font-weight: 600 }
+li span { font-size: 14px; color: #5C616B }
+#error { color: #B3261E; font-weight: 600; margin: 20px 0 0 }
+[hidden] { display: none !important }
+</style>
+</head>
+<body>
+<header><span class="logo"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M5 10v4M12 5v14M19 9v6"/></svg></span>Front Desk</header>
+<main>
+<section id="start" hidden>
+  <h1>Sign in</h1>
+  <p>We'll email you a code.</p>
+  <button id="send">Email me a code</button>
+</section>
+<form id="enter" hidden>
+  <h1>Check your email</h1>
+  <p>The code works for 10 minutes, only in this browser.</p>
+  <label for="code">8-digit code</label>
+  <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="12">
+  <div class="row"><button>Sign in</button><button type="button" class="plain" id="again">Send a new code</button></div>
+</form>
+<section id="devices" hidden>
+  <h1>Signed-in devices</h1>
+  <p>Sign out any you don't use or don't recognize.</p>
+  <ul id="list"></ul>
+  <button class="plain" id="everywhere">Sign out everywhere</button>
+</section>
+<p id="error" role="alert" hidden></p>
+</main>
+<script nonce="NONCE">
+const $ = (id) => document.getElementById(id);
+const error = (text) => { $("error").textContent = text || ""; $("error").hidden = !text; };
+const show = (id) => { for (const s of ["start", "enter", "devices"]) $(s).hidden = s !== id; if (id === "enter") $("code").focus(); };
+// Phones often reload a tab after a trip to the email app, so remember that a code is on its way.
+const waiting = { get: () => +sessionStorage.getItem("codeSent") > Date.now() - 10 * 60e3, set: (on) => on ? sessionStorage.setItem("codeSent", Date.now()) : sessionStorage.removeItem("codeSent") };
+
+async function ask(method, path, body) {
+  try {
+    const r = await fetch(path, { method, ...(body && { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) });
+    return { status: r.status, ok: r.ok, ...(await r.json()) };
+  } catch { return { status: 0, ok: false, error: "Can't reach Front Desk. Check your connection." }; }
+}
+// One tap, one request: buttons are off until the server answers.
+async function busy(work) {
+  const buttons = [...document.querySelectorAll("button")];
+  buttons.forEach((b) => (b.disabled = true));
+  error();
+  try { await work(); } finally { buttons.forEach((b) => (b.disabled = false)); }
+}
+async function load() {
+  const r = await ask("GET", "/api/devices");
+  if (r.status === 401) return show(waiting.get() ? "enter" : "start");
+  if (!r.ok) return error(r.error);
+  const when = (t) => new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  $("list").replaceChildren(...r.devices.map((d) => {
+    const li = document.createElement("li"), text = document.createElement("div"), name = document.createElement("b"), info = document.createElement("span"), out = document.createElement("button");
+    name.textContent = d.name;
+    info.textContent = d.thisOne ? "This device" : `Signed in ${when(d.signedInAt)}, last used ${when(d.lastSeenAt)}`;
+    text.append(name, info);
+    out.className = "plain"; out.textContent = "Sign out"; out.setAttribute("aria-label", `Sign out ${d.name}`);
+    out.onclick = () => busy(() => signOut(`/api/devices/${d.id}`));
+    li.append(text, out);
+    return li;
+  }));
+  show("devices");
+}
+async function signOut(path) {
+  const r = await ask("DELETE", path);
+  if (!r.ok && r.status !== 401) return error(r.error);
+  await load();
+}
+const send = () => busy(async () => {
+  const r = await ask("POST", "/api/code");
+  if (!r.ok) return error(r.error);
+  waiting.set(true);
+  $("code").value = "";
+  show("enter");
+});
+$("send").onclick = $("again").onclick = send;
+$("everywhere").onclick = () => busy(() => signOut("/api/devices"));
+$("enter").onsubmit = (e) => {
+  e.preventDefault();
+  busy(async () => {
+    const r = await ask("POST", "/api/session", { code: $("code").value });
+    if (!r.ok) {
+      if (r.expired) { waiting.set(false); show("start"); }
+      return error(r.error);
+    }
+    waiting.set(false);
+    await load();
+  });
+};
+load();
+</script>
+</body>
+</html>
