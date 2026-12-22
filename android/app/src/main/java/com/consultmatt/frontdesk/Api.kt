@@ -36,6 +36,7 @@ class Api(private val jar: Jar, internal val server: String = SERVER) {
     fun line() = ask("GET", "/api/line")
     fun live() = ask("GET", "/api/live")
     fun takeOver(sid: String) = ask("POST", "/api/calls/$sid/takeover")
+    fun handOff(sid: String) = ask("POST", "/api/calls/$sid/handoff")
     fun conversation(id: String) = ask("GET", "/api/conversations/$id")
     fun call(sid: String) = ask("GET", "/api/calls/$sid")
     fun setDone(message: String, done: Boolean) = ask(if (done) "PUT" else "DELETE", "/api/messages/$message/done")

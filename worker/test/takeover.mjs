@@ -55,7 +55,7 @@ export async function takeOverTests({ BASE, ok, sql, post, mk, placed, twilio, h
   ok("take over: your wait ends", /<Leave\/>/.test((await post(wait, { ...mk(), QueueTime: "20" })).text));
   c.w.close(); // Twilio drops the audio line when the call is moved
   v = await post(at(move.form.Url), c.p);
-  ok("take over: the caller joins you, with a time limit", /<Dial timeout="10" timeLimit="1800"[^>]*><Queue>takeover-\d<\/Queue>/.test(v.text), v.text);
+  ok("take over: the caller joins you, with a time limit", /<Dial timeout="10" timeLimit="1800"[^>]*><Queue url="[^"]+">takeover-\d<\/Queue>/.test(v.text), v.text);
   await new Promise((r) => setTimeout(r, 400));
   const ended = action(v.text);
   v = await post(ended, { ...c.p, DialCallStatus: "completed", DialCallDuration: "75" });

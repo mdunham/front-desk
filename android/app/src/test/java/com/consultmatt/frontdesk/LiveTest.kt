@@ -28,6 +28,14 @@ class LiveTest {
         assertEquals(emptyList<OnAir>(), heardLive(before, none, setOf("CA1"), 102_000))
     }
 
+    @Test fun aCallYouAreOnCanBeHandedOffAndGoesWhenItEnds() {
+        val yours = JSONObject("""{"calls":[],"yours":[{"id":"CA2","seconds":5,"from":"+16205550163","name":"Joe"}]}""")
+        val before = heardLive(emptyList(), yours, emptySet(), 100_000)
+        assertEquals(true, before.single().mine)
+        assertEquals("It takes a message for you, and your phone hangs up.", liveNote(before.single(), false, null))
+        assertEquals(emptyList<OnAir>(), heardLive(before, none, emptySet(), 102_000))
+    }
+
     @Test fun saysYourCellIsRingingAndWhyItWasRefused() {
         val call = heardLive(emptyList(), on, emptySet(), 100_000).single()
         assertEquals("No room.", liveNote(call, false, "No room."))

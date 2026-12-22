@@ -71,9 +71,9 @@ fun LiveBar(show: () -> Unit) = Text(
 @Composable
 fun LiveScreen(api: Api, call: OnAir, behind: Boolean, hide: () -> Unit) {
     val scope = rememberCoroutineScope()
-    var asking by remember(call.id) { mutableStateOf(false) }
-    var asked by remember(call.id) { mutableStateOf(false) } // until the next answer says it's ringing
-    var refused by remember(call.id) { mutableStateOf<String?>(null) }
+    var asking by remember(call.id, call.mine) { mutableStateOf(false) }
+    var asked by remember(call.id, call.mine) { mutableStateOf(false) } // until the next answer says it's ringing
+    var refused by remember(call.id, call.mine) { mutableStateOf<String?>(null) }
     LaunchedEffect(call.ringing) { if (call.ringing) asked = false }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(call.id) { while (true) { now = System.currentTimeMillis(); delay(1_000) } }
@@ -82,13 +82,13 @@ fun LiveScreen(api: Api, call: OnAir, behind: Boolean, hide: () -> Unit) {
         Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (call.ended == null) "Assistant is on the call" else "The assistant is off this call",
+                    if (call.mine) "You're on a call" else if (call.ended == null) "Assistant is on the call" else "The assistant is off this call",
                     Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, style = Strong, color = Blue,
                 )
                 Text(elapsed(call, now), style = Strong, color = Muted)
             }
             Text(call.who, style = Heading)
-            key(call.id) {
+            key(call.id, call.mine) {
                 val list = rememberLazyListState()
                 // Follows the newest words, unless you've scrolled back to read.
                 var follow by remember { mutableStateOf(true) }
@@ -107,13 +107,13 @@ fun LiveScreen(api: Api, call: OnAir, behind: Boolean, hide: () -> Unit) {
             val shown = call.copy(ringing = call.ringing || asked)
             Text(liveNote(shown, behind, refused), style = Small, color = if (behind && call.ended == null) Red else Muted)
             // The assistant stays on until you press 1 on your cell, so a tap by mistake changes nothing.
-            if (call.ended == null) Action("Take over the call", !asking && !shown.ringing, Blue) {
+            if (call.ended == null) Action(if (call.mine) "Hand off to the assistant" else "Take over the call", !asking && !shown.ringing, Blue) {
                 asking = true
                 refused = null
                 scope.launch {
-                    val reply = withContext(Dispatchers.IO) { api.takeOver(call.id) }
+                    val reply = withContext(Dispatchers.IO) { if (call.mine) api.handOff(call.id) else api.takeOver(call.id) }
                     asking = false
-                    if (reply.ok) asked = true else refused = reply.error
+                    if (!reply.ok) refused = reply.error else if (!call.mine) asked = true
                 }
             }
             Action(if (call.ended == null) "Hide" else "Close", true, onClick = hide)
