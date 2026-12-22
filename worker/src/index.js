@@ -12,6 +12,7 @@ import { dialVoice, voiceSetup } from "./voice.js";
 import { talk } from "./talk.js";
 import { decide } from "./referee.js";
 import { incoming, saveText } from "./texts.js";
+import { textStatus } from "./send.js";
 
 const enc = new TextEncoder();
 const xml = (s) => String(s).replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -83,6 +84,12 @@ export default {
     if (url.pathname === "/callback" || url.pathname.startsWith("/callback/")) {
       try { return await callBackTwiml(env, url, p, { twiml, xml }); }
       catch (e) { console.error("call back", e.message); return twiml("<Say>Sorry, something went wrong. Goodbye.</Say><Hangup/>"); }
+    }
+    // Whether a text Matthew sent arrived. If it can't be noted, Twilio is told, and logs it.
+    if (url.pathname === "/sms/status") {
+      try { await textStatus(env, url.searchParams.get("id") || "", p); }
+      catch (e) { console.error("text status", e.message); return new Response("not saved", { status: 500 }); }
+      return twiml("");
     }
     // The number's "A message comes in" address. The answer is always empty: nothing is texted from here.
     if (url.pathname === "/sms") {

@@ -5,6 +5,8 @@
 export const CHECKED = "December 22, 2026";
 export const NUMBER = 1_150_000; // the phone number, each month
 const CALL_IN = 8500, CALL_CELL = 14000, LIVE_AUDIO = 4400, RECORDING = 2500; // each a minute
+// One text segment sent: Twilio's $0.0083 plus the dearest carrier fee, $0.005 (twilio.com/en-us/sms/pricing/us).
+export const SEGMENT = 13_300;
 // A call back is two outgoing calls at once, and Twilio ends it at this many minutes.
 export const CALLBACK_MINUTES = 30;
 export const callbackCost = (cellSeconds, theirSeconds) => (Math.ceil(cellSeconds / 60) + Math.ceil(theirSeconds / 60)) * CALL_CELL;

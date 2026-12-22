@@ -1,13 +1,14 @@
 // Sign-in for the web app. Only Matthew: a code goes to OWNER_EMAIL, and each device gets its own session.
 import page from "./page.html";
 import { BUSINESS } from "./store.js";
-import { inbox, conversation, transcript, CONVERSATION, CALL_BACK } from "./inbox.js";
+import { inbox, conversation, transcript, CONVERSATION, CALL_BACK, SEND_TEXT } from "./inbox.js";
 import { search } from "./search.js";
 import { lineApi, downloadPart, line } from "./line.js";
 import { setupApi, voiceSample } from "./setup.js";
 import { topicsApi, allTopics } from "./topics.js";
 import { talkRequest } from "./talk.js";
 import { setTextDone } from "./texts.js";
+import { sendText, sentTexts, canText, LONGEST } from "./send.js";
 import { callBackState, startCallBack } from "./callback.js";
 import { ringApi } from "./referee.js";
 import { nextThree, setReminder, cancelReminder, setDone } from "./reminders.js";
@@ -137,7 +138,15 @@ async function signedInApi(request, env, path, me) {
   const thread = path.match(CONVERSATION);
   if (thread && request.method === "GET") {
     const found = await conversation(env, thread[1]);
-    return found ? reply(200, { ...found, topics: await allTopics(env), callBack: await callBackState(env, thread[1]) }) : reply(404, { error: "Not found." });
+    if (!found) return reply(404, { error: "Not found." });
+    // Listed apart from the calls, so an older app doesn't take his own texts for the caller's.
+    const person = thread[1].startsWith("p");
+    return reply(200, { ...found, sent: person ? await sentTexts(env, +thread[1].slice(1)) : [], canText: await canText(env, thread[1]), topics: await allTopics(env), callBack: await callBackState(env, thread[1]) });
+  }
+  const texting = path.match(SEND_TEXT);
+  if (texting && request.method === "POST") {
+    if (+(request.headers.get("content-length") || 0) > LONGEST * 8) return reply(413, { error: "Too long." });
+    return reply(...(await sendText(env, texting[1], (await request.json().catch(() => null)) || {}, new URL(request.url).origin)));
   }
   const back = path.match(CALL_BACK);
   if (back && request.method === "POST") return reply(...(await startCallBack(env, back[1], new URL(request.url).origin)));

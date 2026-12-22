@@ -13,6 +13,7 @@
     "VOICE": "en-us-varo",
     "RING_ME_SECONDS": "18",
     "PAUSE_MS": "500",
+    "TEXTING": "off", // "on" once Twilio approves texting registration (plan 6.3)
     // Where these four start. Once changed on the Business line screen, the screen wins.
     "MONTHLY_LIMIT": "20",
     "MAX_MINUTES": "6",

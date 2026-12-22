@@ -58,6 +58,8 @@ li span { font-size: 14px; color: var(--muted) }
 .tags { display: flex; gap: 6px; margin-top: 4px }
 .tag { padding: 1px 8px; border-radius: 6px; font-size: 12px; font-weight: 700; background: var(--ink); color: #fff }
 .tag.urgent { background: var(--missed) }
+#compose { margin-top: 20px } #compose textarea { margin: 0; background: #fff }
+#calls .said { white-space: pre-wrap; color: #fff; font-size: 16px; margin-bottom: 4px } #calls .state { margin: 0; text-align: right; font-size: 13px }
 #title { font-size: 22px; margin: 0; overflow-wrap: anywhere }
 #sub { margin: 2px 0 8px }
 #callBack .actions { margin: 4px 0 8px }
@@ -352,6 +354,11 @@ textarea { display: block; width: 100%; box-sizing: border-box; margin-bottom: 1
       <div id="callBack" role="status"></div>
       <div id="makeRule"></div>
       <div id="calls"></div>
+      <form id="compose" hidden>
+        <label class="unseen" for="say">Text message</label>
+        <textarea id="say" rows="2" maxlength="480" placeholder="Text from your business number"></textarea>
+        <div class="actions"><button>Send text</button></div>
+      </form>
       <div id="fix" aria-live="polite"></div>
     </div>
   </section>
@@ -398,6 +405,9 @@ let filter = "all", about = "", drawn = "", asked = 0; // "about" is the topic t
 let asking = null; // a shorter time for transcripts, waiting for a yes
 // The call opened from a search result, so the way back leads to the results.
 let fromSearch = null, searched = 0, typing;
+// Half-written texts, each staying with the person it was for, and kept through a reload of this tab.
+let drafts = JSON.parse(sessionStorage.getItem("drafts") || "{}");
+const keepDrafts = () => sessionStorage.setItem("drafts", JSON.stringify(drafts));
 // "#p3" is a conversation. "#p3/CA..." is one call's transcript inside it.
 const route = () => location.hash.match(/^#(p\d+|CA[0-9a-f]{32})(?:\/(CA[0-9a-f]{32}))?$/) || [];
 const openId = () => route()[1];
@@ -411,6 +421,7 @@ function forget() {
   setup = null; dirty = false; audio.pause();
   for (const id of ["voices", "past", "heardText", "draftState", "facts", "questions", "topicList"]) $(id).replaceChildren();
   for (const id of ["greetingOpen", "greetingClose", "manner", "own", "words"]) $(id).value = "";
+  drafts = {}; keepDrafts(); $("say").value = ""; $("say").dataset.for = ""; $("compose").hidden = true;
   $("blockNumber").value = ""; asking = null; $("confirm").hidden = true;
   $("q").value = ""; fromSearch = null; searched++; clearTimeout(typing);
 }
@@ -582,10 +593,10 @@ function fixForm(r) {
     ...warnings, make("div", { className: "actions" }, save), status);
 }
 // Open requests first, newest on top. Then the rest, under a heading for each day.
-function timeline({ calls, nextThree, topics }, head, id) {
-  const open = calls.filter((c) => c.messages.some((m) => !m.done)), rest = calls.filter((c) => !open.includes(c));
+function timeline({ calls, sent, nextThree, topics }, head, id) {
+  const open = calls.filter((c) => c.messages.some((m) => !m.done)), rest = [...calls.filter((c) => !open.includes(c)), ...sent].sort((a, b) => a.at - b.at);
   return [open.length && make("h2", { textContent: "Needs you" }), ...open.reverse().map((c) => card(c, nextThree, head, { dated: true, link: `#${id}/${c.id}`, topics })),
-    ...rest.flatMap((c, i) => [(!i || day(c.at) !== day(rest[i - 1].at)) && make("h2", { textContent: day(c.at) }), card(c, nextThree, head, { link: `#${id}/${c.id}`, topics })])].filter(Boolean);
+    ...rest.flatMap((c, i) => [(!i || day(c.at) !== day(rest[i - 1].at)) && make("h2", { textContent: day(c.at) }), ...(c.messages ? [card(c, nextThree, head, { link: `#${id}/${c.id}`, topics })] : sentText(c))])].filter(Boolean);
 }
 
 // Fetches the list and the open conversation. Only redraws when something changed, so focus stays put.
@@ -641,6 +652,28 @@ async function load() {
   const caller = one?.ok && (sid ? one.conversation : id).startsWith("p") && one.number;
   $("makeRule").replaceChildren(...(caller ? [make("div", { className: "actions" }, button("Make a rule for this caller", () => { ruleFor = { number: caller, name: head.name || phone(caller) }; location.hash = "#assistant"; }))] : []));
   $("calls").replaceChildren(...(one?.ok ? (sid ? said(one, head) : timeline(one, head, id)) : []));
+  $("compose").hidden = !(one?.ok && !sid && one.canText);
+  if (id && $("say").dataset.for !== id) { $("say").dataset.for = id; $("say").value = drafts[id]?.body || ""; }
+}
+
+// "Sent" isn't "delivered", and when we don't know, say so.
+const failedText = (code) => code === 21610 ? "Not sent. They opted out of texts." : [30032, 30034].includes(code) ? "Not sent. Texting registration isn't approved." : `Not sent${code ? ` (Twilio error ${code})` : ""}.`;
+function sentText(t) {
+  const state = t.state === "failed" ? failedText(t.error) : { sending: "Sending", sent: "Sent", delivered: "Delivered", unknown: "Not sure it went. Check before sending it again." }[t.state];
+  return [make("div", { className: "said", textContent: t.body }), make("p", { className: `quiet state ${t.state === "failed" ? "red" : ""}`, textContent: `${state} \u00b7 ${clock(t.at)}` })];
+}
+// The same words keep the same id until the server answers, so pressing Send again can't text twice.
+async function sendText() {
+  const key = $("say").dataset.for, body = $("say").value.trim();
+  if (!body) return;
+  const draft = (drafts[key] = { body, id: drafts[key]?.id || crypto.randomUUID() });
+  keepDrafts();
+  const r = await ask("POST", `/api/conversations/${key}/text`, { id: draft.id, body });
+  if (r.ok && r.state !== "failed") { delete drafts[key]; if ($("say").dataset.for === key && $("say").value.trim() === body) $("say").value = ""; }
+  else if (r.ok) delete draft.id; // it didn't go, so the next press is a new try
+  keepDrafts();
+  await load();
+  if (!r.ok && r.status !== 401) error(r.status ? r.error : `${r.error} Pressing Send again won't text twice.`);
 }
 
 // The server rings Matthew's cell. Nobody else is called until he presses 1 there.
@@ -651,6 +684,7 @@ function callBack({ calling }, key) {
 
 // "Caller said", "Your note" and so on, above the words that matched.
 const where = (r) => r.source === "line" ? [r.who === "Caller" ? "Caller said" : r.who === "Assistant" ? "Assistant said" : `${r.who} said`, r.who === "Assistant" ? "blue" : ""]
+  : r.source === "text" && r.who ? ["You texted", "black"]
   : [{ topic: "Topic", message: "Message", text: "Text", note: "Your note", number: "Phone number", person: "Name" }[r.source], ""];
 function marked(text, marks) {
   let at = 0;
@@ -1215,7 +1249,7 @@ function showLine(r, mine) {
   $("limit").textContent = `$${s.monthlyLimit} limit`;
   $("total").textContent = money(c.total);
   $("bar").value = Math.min(100, c.total / s.monthlyLimit / 1e4);
-  $("parts").replaceChildren(...[["Assistant", c.assistant], ["Phone calls", c.calls], ["Phone number", c.number]].flatMap(([k, v]) => [make("dt", { textContent: k }), make("dd", { textContent: money(v) })]));
+  $("parts").replaceChildren(...[["Assistant", c.assistant], ["Phone calls", c.calls], ...(c.texts ? [["Texts you sent", c.texts]] : []), ["Phone number", c.number]].flatMap(([k, v]) => [make("dt", { textContent: k }), make("dd", { textContent: money(v) })]));
   offFlag(s.off);
   $("power").className = s.off ? "off" : "";
   $("powerTitle").textContent = s.off ? "Your line is off" : "Your line is on";
@@ -1316,6 +1350,8 @@ const send = () => busy(async () => {
 });
 $("send").onclick = $("again").onclick = send;
 $("everywhere").onclick = () => busy(() => signOut("/api/devices"));
+$("say").oninput = () => { drafts[$("say").dataset.for] = { body: $("say").value }; keepDrafts(); };
+$("compose").onsubmit = (e) => { e.preventDefault(); busy(sendText); };
 $("enter").onsubmit = (e) => {
   e.preventDefault();
   busy(async () => {

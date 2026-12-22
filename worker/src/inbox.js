@@ -65,6 +65,7 @@ export async function inbox(env, filter, topic) {
 }
 
 export const CONVERSATION = /^\/api\/conversations\/(p\d{1,15}|CA[0-9a-f]{32})$/;
+export const SEND_TEXT = /^\/api\/conversations\/(p\d{1,15})\/text$/;
 export const CALL_BACK = /^\/api\/conversations\/(p\d{1,15}|CA[0-9a-f]{32})\/call$/;
 
 // One call as the page shows it, for every call in "ids" (an SQL query using ?1, ?2 and maybe more).
