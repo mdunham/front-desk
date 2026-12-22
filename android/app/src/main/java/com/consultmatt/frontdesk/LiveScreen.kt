@@ -1,0 +1,107 @@
+package com.consultmatt.frontdesk
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+
+/** The live words, kept for as long as you're signed in. */
+class Live {
+    var calls by mutableStateOf(emptyList<OnAir>())
+    var hidden by mutableStateOf(emptySet<String>())
+    var behind by mutableStateOf(false)
+    val shown get() = calls.firstOrNull { it.id !in hidden }
+    val waiting get() = shown == null && calls.any { it.ended == null }
+    fun hide(call: OnAir) = if (call.ended == null) hidden = hidden + call.id else calls = calls - call
+}
+
+/** Asks every 2 seconds during a call and every 6 otherwise, only while the app is on screen. */
+@Composable
+fun FollowLive(api: Api, showing: Boolean, live: Live, signedOut: () -> Unit) {
+    LaunchedEffect(showing) {
+        while (showing) {
+            val reply = withContext(Dispatchers.IO) { api.live() }
+            if (!api.signedIn) return@LaunchedEffect signedOut()
+            live.behind = !reply.ok
+            if (reply.ok) live.calls = heardLive(live.calls, reply.body, live.hidden, System.currentTimeMillis())
+            delay(if (live.calls.any { it.ended == null }) 2_000 else 6_000)
+        }
+    }
+}
+
+/** What brings a hidden call back. */
+@Composable
+fun LiveBar(show: () -> Unit) = Text(
+    "Live call · Show",
+    Modifier.fillMaxWidth().background(Blue).clickable(role = Role.Button, onClick = show).heightIn(min = 48.dp).padding(horizontal = 20.dp, vertical = 13.dp),
+    style = Strong, color = Color.White,
+)
+
+@Composable
+fun LiveScreen(call: OnAir, behind: Boolean, hide: () -> Unit) {
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(call.id) { while (true) { now = System.currentTimeMillis(); delay(1_000) } }
+    BackHandler(onBack = hide)
+    Surface(Modifier.fillMaxSize(), color = Color.White) {
+        Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (call.ended == null) "Assistant is on the call" else "The assistant is off this call",
+                    Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, style = Strong, color = Blue,
+                )
+                Text(elapsed(call, now), style = Strong, color = Muted)
+            }
+            Text(call.who, style = Heading)
+            key(call.id) {
+                val list = rememberLazyListState()
+                // Follows the newest words, unless you've scrolled back to read.
+                var follow by remember { mutableStateOf(true) }
+                LaunchedEffect(list.isScrollInProgress) { if (!list.isScrollInProgress && list.layoutInfo.totalItemsCount > 0) follow = !list.canScrollForward }
+                LaunchedEffect(call.lines) { if (follow && call.lines.isNotEmpty()) list.scrollToItem(call.lines.lastIndex, Int.MAX_VALUE / 2) }
+                LazyColumn(Modifier.weight(1f).fillMaxWidth(), list, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    itemsIndexed(call.lines) { _, line ->
+                        val assistant = line.who == "Assistant"
+                        Column(Modifier.semantics(mergeDescendants = true) {}) {
+                            Text(if (assistant) "Assistant" else call.caller, style = Small, color = if (assistant) Blue else Muted)
+                            Text(line.words, style = style(17))
+                        }
+                    }
+                }
+            }
+            Text(
+                if (call.ended != null) "The call is in your inbox." else if (behind) "Lost the connection. These words may be behind." else "Words show up a second or two late.",
+                style = Small, color = if (behind && call.ended == null) Red else Muted,
+            )
+            Action(if (call.ended == null) "Hide" else "Close", true, onClick = hide)
+        }
+    }
+}

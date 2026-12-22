@@ -41,4 +41,16 @@ ok("page: after one that didn't go, the next press is a new try", posted[4].id !
 answer = { status: 200, ok: true, state: "sent" };
 await sendText();
 ok("page: sent words leave the box", box.value === "" && !drafts.p1);
+// Live words: what stays on screen when a call ends, or an answer can't be trusted.
+const merging = page.slice(page.indexOf("function heardLive("), page.indexOf("async function watchLive("));
+const hidden = new Set();
+const heardLive = new Function("hiddenCalls", `${merging}; return heardLive;`)(hidden);
+let on = heardLive([], [{ id: "a", seconds: 5, lines: [1] }]);
+ok("page: a live call shows", on.length === 1 && !on[0].ended);
+on = heardLive(on, [{ id: "a", unsure: true }]);
+ok("page: no word from the call keeps what was there", on[0].lines.length === 1 && !on[0].ended);
+on = heardLive(on, []);
+ok("page: a call that ended stays, marked over", on.length === 1 && on[0].ended > 0);
+hidden.add("a");
+ok("page: unless it was hidden", heardLive(on, []).length === 0);
 process.exit(fails ? 1 : 0);
