@@ -14,7 +14,7 @@ function allFacts(data, builtIn, topics) {
 }
 
 // Phone numbers in facts and corrections are swapped for N1, N2 before the model sees them.
-function mask() {
+export function mask() {
   const numbers = [];
   return {
     hide: (s) => s.replace(/\+?\(?\d(?:[\s().-]{0,3}\d){6,}/g, (n) => `N${numbers.push(n)}`),
