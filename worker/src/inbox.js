@@ -1,0 +1,76 @@
+// The inbox: one conversation per phone number. Callers with a withheld number stay separate, one per call.
+import { BUSINESS } from "./store.js";
+
+const SHOWN = 100;
+// A call that nobody has taken or finished yet may still be ringing, so it isn't called missed for a minute.
+const FRESH = "(outcome = 'missed' AND ended_at IS NULL AND started_at > ?2)";
+const freshSince = () => Date.now() - 60e3;
+
+// Each conversation's newest call, and what is still open in it. ?1 is the business, ?2 is freshSince().
+const THREADS = `WITH c AS (
+    SELECT id, person_id, from_number, started_at, ended_at, outcome, assistant_seconds, owner_seconds,
+      coalesce('p' || person_id, id) AS key,
+      row_number() OVER (PARTITION BY coalesce('p' || person_id, id) ORDER BY started_at DESC, id DESC) AS rn
+    FROM calls WHERE business_id = ?1),
+  waiting AS (
+    SELECT c.key, count(*) AS open, max(m.urgent) AS urgent FROM messages m JOIN c ON c.id = m.call_id
+    WHERE m.business_id = ?1 AND m.done_at IS NULL GROUP BY c.key),
+  t AS (
+    SELECT c.*, coalesce(open, 0) AS open, coalesce(urgent, 0) AS urgent, ${FRESH} AS fresh,
+      outcome IN ('missed', 'voicemail') AND NOT ${FRESH} AS missed
+    FROM c LEFT JOIN waiting USING (key) WHERE rn = 1)`;
+const FILTERS = { all: "true", needs: "open > 0", missed: "missed" };
+
+// Something a message said, looked up across every call in one conversation.
+const said = (column, where) => `(SELECT m.${column} FROM messages m JOIN calls k ON k.id = m.call_id
+  WHERE k.business_id = ?1 AND (k.person_id = t.person_id OR k.id = t.id) AND ${where} ORDER BY m.created_at DESC, m.id DESC LIMIT 1)`;
+
+export async function inbox(env, filter) {
+  const bind = (sql) => env.DB.prepare(sql).bind(BUSINESS, freshSince());
+  const [list, counts] = await env.DB.batch([
+    bind(`${THREADS}
+      SELECT key, from_number, started_at, outcome, assistant_seconds, owner_seconds, open, urgent, fresh,
+        coalesce((SELECT name FROM people WHERE id = t.person_id), ${said("name", "m.name IS NOT NULL")}) AS name,
+        coalesce(${said("reason", "k.id = t.id AND m.reason IS NOT NULL")}, ${said("reason", "m.done_at IS NULL AND m.reason IS NOT NULL")}) AS reason,
+        ${said("seconds", "k.id = t.id AND m.kind = 'voicemail'")} AS voicemail_seconds,
+        ${said("id", "k.id = t.id AND m.kind = 'message'")} IS NOT NULL AS took_message
+      FROM t WHERE ${FILTERS[filter] || FILTERS.all} ORDER BY started_at DESC, key LIMIT ${SHOWN}`),
+    bind(`${THREADS} SELECT coalesce(sum(open > 0), 0) AS needs, coalesce(sum(missed), 0) AS missed FROM t`),
+  ]);
+  return {
+    counts: counts.results[0],
+    conversations: list.results.map((r) => ({
+      id: r.key, number: r.from_number, name: r.name, at: r.started_at, outcome: r.outcome, fresh: !!r.fresh, open: r.open, urgent: !!r.urgent,
+      assistantSeconds: r.assistant_seconds, ownerSeconds: r.owner_seconds, tookMessage: !!r.took_message, voicemailSeconds: r.voicemail_seconds, reason: r.reason,
+    })),
+  };
+}
+
+export const CONVERSATION = /^\/api\/conversations\/(p\d{1,15}|CA[0-9a-f]{32})$/;
+
+// The newest 50 calls in one conversation, oldest first. Returns nothing if there is no such conversation.
+export async function conversation(env, key) {
+  const person = key.startsWith("p") ? +key.slice(1) : null;
+  const which = person === null ? "id = ?2 AND person_id IS NULL" : "person_id = ?2";
+  const newest = `SELECT id FROM calls WHERE business_id = ?1 AND ${which} ORDER BY started_at DESC, id DESC LIMIT 50`;
+  const bind = (sql, ...more) => env.DB.prepare(sql).bind(BUSINESS, person ?? key, ...more);
+  const [calls, messages, known] = await env.DB.batch([
+    bind(`SELECT id, from_number, started_at, outcome, assistant_seconds, owner_seconds, ${FRESH.replace("?2", "?3")} AS fresh
+      FROM calls WHERE id IN (${newest}) ORDER BY started_at, id`, freshSince()),
+    bind(`SELECT call_id, kind, name, callback, company, reason, best_time, urgent, seconds, done_at FROM messages
+      WHERE business_id = ?1 AND call_id IN (${newest}) ORDER BY created_at, id`),
+    env.DB.prepare("SELECT name FROM people WHERE business_id = ?1 AND id = ?2").bind(BUSINESS, person),
+  ]);
+  if (!calls.results.length) return null;
+  const last = (column) => messages.results.findLast((m) => m[column])?.[column] ?? null;
+  return {
+    number: calls.results.at(-1).from_number, name: known.results[0]?.name || last("name"), company: last("company"),
+    calls: calls.results.map((c) => ({
+      at: c.started_at, outcome: c.outcome, fresh: !!c.fresh, assistantSeconds: c.assistant_seconds, ownerSeconds: c.owner_seconds,
+      messages: messages.results.filter((m) => m.call_id === c.id).map((m) => ({
+        kind: m.kind, name: m.name, callback: m.callback, company: m.company, reason: m.reason, bestTime: m.best_time,
+        urgent: !!m.urgent, seconds: m.seconds, done: m.done_at != null,
+      })),
+    })),
+  };
+}

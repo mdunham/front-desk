@@ -1,6 +1,7 @@
 // Sign-in for the web app. Only Matthew: a code goes to OWNER_EMAIL, and each device gets its own session.
 import page from "./page.html";
 import { BUSINESS } from "./store.js";
+import { inbox, conversation, CONVERSATION } from "./inbox.js";
 
 const MINUTE = 60e3, DAY = 86400e3;
 const CODE_LIFE = 10 * MINUTE, TRIES = 5;
@@ -92,6 +93,12 @@ async function session(request, env) {
 }
 
 async function signedInApi(request, env, path, me) {
+  if (path === "/api/inbox" && request.method === "GET") return reply(200, await inbox(env, new URL(request.url).searchParams.get("filter")));
+  const thread = path.match(CONVERSATION);
+  if (thread && request.method === "GET") {
+    const found = await conversation(env, thread[1]);
+    return found ? reply(200, found) : reply(404, { error: "Not found." });
+  }
   const one = path.match(/^\/api\/devices\/(\d{1,15})$/);
   if (path === "/api/devices" && request.method === "GET") {
     const { results } = await env.DB.prepare("SELECT id, device, created_at, last_seen_at FROM sessions WHERE business_id = ?1 AND last_seen_at > ?2 ORDER BY last_seen_at DESC, id DESC").bind(BUSINESS, Date.now() - SESSION_LIFE).all();

@@ -6,28 +6,82 @@
 <title>Front Desk</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&display=swap">
 <style nonce="NONCE">
-body { margin: 0; background: #fff; color: #14161A; font: 400 16px/1.4 Figtree, system-ui, sans-serif }
-header { display: flex; align-items: center; gap: 12px; padding: 14px 24px; border-bottom: 1px solid #E6E6E2; font-weight: 700; font-size: 19px }
-.logo { width: 32px; height: 32px; border-radius: 10px; background: #1F4FE0; display: flex; align-items: center; justify-content: center }
+:root { --ink: #14161A; --muted: #5C616B; --line: #E6E6E2; --panel: #F4F4F2; --ai: #1F4FE0; --ai-tint: #E9EFFF; --missed: #B3261E; --edge: #CFCFCA }
+body { margin: 0; background: #fff; color: var(--ink); font: 400 16px/1.4 Figtree, system-ui, sans-serif; -webkit-font-smoothing: antialiased }
+:focus-visible { outline: 2px solid var(--ai); outline-offset: 2px }
+header { display: flex; align-items: center; gap: 12px; height: 64px; box-sizing: border-box; padding: 0 20px; border-bottom: 1px solid var(--line); font-weight: 700; font-size: 18px; letter-spacing: -.01em }
+header nav { display: flex; align-items: center; gap: 12px; flex: 1; font-size: 15px; margin-left: 12px }
+header a { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; border-radius: 10px; font-weight: 600; text-decoration: none; color: var(--muted) }
+header a[aria-current] { background: var(--panel); color: var(--ink) }
+header a.me { margin-left: auto; width: 44px; padding: 0; border-radius: 22px; background: var(--ink); color: #fff }
+header a.me[aria-current] { background: var(--ink); color: #fff; box-shadow: 0 0 0 3px var(--edge) }
+.logo { width: 32px; height: 32px; border-radius: 9px; background: var(--ai); display: flex; align-items: center; justify-content: center }
 main { max-width: 440px; margin: 0 auto; padding: 40px 24px }
-h1 { font-size: 34px; line-height: 1.15; margin: 0 0 10px }
-p { margin: 0 0 20px; color: #5C616B }
-button { min-height: 48px; padding: 0 22px; border-radius: 24px; border: 1px solid #14161A; background: #14161A; color: #fff; font: 600 16px Figtree, system-ui, sans-serif; cursor: pointer }
-button.plain { background: #fff; color: #14161A; border-color: #CFCFCA }
+main.wide { display: flex; max-width: none; padding: 0; height: calc(100dvh - 64px) }
+h1 { font-size: 30px; line-height: 1.15; letter-spacing: -.02em; margin: 0 0 10px }
+p { margin: 0 0 20px; color: var(--muted) }
+button { min-height: 48px; padding: 0 22px; border-radius: 12px; border: 1px solid var(--ink); background: var(--ink); color: #fff; font: 600 16px Figtree, system-ui, sans-serif; cursor: pointer }
+button.plain { background: #fff; color: var(--ink); border-color: var(--edge) }
 button:disabled { opacity: .5; cursor: default }
 label { display: block; font-weight: 600; margin-bottom: 8px }
-input { width: 100%; box-sizing: border-box; height: 56px; border: 1px solid #CFCFCA; border-radius: 14px; padding: 0 16px; margin-bottom: 16px; font: 600 24px Figtree, system-ui, sans-serif; letter-spacing: 3px; color: inherit }
+input { width: 100%; box-sizing: border-box; height: 56px; border: 1px solid var(--edge); border-radius: 12px; padding: 0 16px; margin-bottom: 16px; font: 600 24px Figtree, system-ui, sans-serif; letter-spacing: 3px; color: inherit }
 .row { display: flex; flex-wrap: wrap; gap: 10px }
 ul { list-style: none; margin: 0 0 24px; padding: 0 }
-li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 0; border-bottom: 1px solid #E6E6E2 }
+li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--line) }
 li b { display: block; font-weight: 600 }
-li span { font-size: 14px; color: #5C616B }
-#error { color: #B3261E; font-weight: 600; margin: 20px 0 0 }
+li span { font-size: 14px; color: var(--muted) }
+#inbox { display: flex; flex: 1; min-width: 0 }
+#threads { width: 376px; flex: none; box-sizing: border-box; overflow-y: auto; padding: 14px 12px; border-right: 1px solid var(--line) }
+#thread { flex: 1; min-width: 0; overflow-y: auto; background: #FAFAF9 }
+#thread > div { max-width: 680px; margin: 0 auto; padding: 24px 28px 40px }
+.filters { display: flex; gap: 2px; margin-bottom: 10px; padding: 3px; border-radius: 12px; background: var(--panel) }
+.filters button { flex: 1; min-height: 44px; padding: 0 6px; font-size: 15px; border: 0; border-radius: 9px; background: none; color: var(--muted) }
+.filters button[aria-pressed="true"] { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgba(20,22,26,.14) }
+#rows a { display: flex; gap: 12px; padding: 12px 10px; border-radius: 12px; color: inherit; text-decoration: none; overflow-wrap: anywhere }
+#rows a:hover { background: #FAFAF9 }
+#rows a[aria-current] { background: var(--panel) }
+#rows p, .empty { padding: 32px 12px; text-align: center }
+.face { position: relative; flex: none; width: 42px; height: 42px; border-radius: 21px; background: #E4E4DF; display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 15px }
+.face .mark { position: absolute; right: -4px; bottom: -3px; border: 2px solid #fff }
+.mark { display: inline-flex; align-items: center; justify-content: center; width: 17px; height: 17px; border-radius: 6px; background: var(--ai) }
+.mark::before { content: ""; width: 2px; height: 9px; border-radius: 2px; background: #fff }
+.mark::after { content: ""; position: absolute; width: 2px; height: 5px; border-radius: 2px; background: transparent; box-shadow: -4px 0 0 #fff, 4px 0 0 #fff }
+.head .mark { position: relative }
+.what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px }
+.top { display: flex; justify-content: space-between; gap: 8px; font-weight: 600 }
+.top time, .quiet { font-weight: 400; font-size: 13px; color: var(--muted); white-space: nowrap }
+.label { font-size: 14px; font-weight: 600; color: var(--muted) }
+.blue { color: var(--ai) } .black { color: var(--ink) } .red { color: var(--missed) }
+.preview { font-size: 14px; color: #454A53; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.tags { display: flex; gap: 6px; margin-top: 4px }
+.tag { padding: 1px 8px; border-radius: 6px; font-size: 12px; font-weight: 700; background: var(--ink); color: #fff }
+.tag.urgent { background: var(--missed) }
+#title { font-size: 22px; margin: 0; overflow-wrap: anywhere }
+#sub { margin: 2px 0 8px }
+#back { display: none }
+h2 { margin: 22px 0 8px; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted) }
+article { margin-top: 10px; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--line); background: #fff; overflow-wrap: anywhere }
+article.blue { color: var(--ink); border-color: #CBD8FB; background: linear-gradient(var(--ai-tint), #fff 76px) }
+.head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px }
+.head .label { display: flex; align-items: center; gap: 8px }
+article p { margin: 8px 0 0 }
+article p.reason { font-size: 19px; line-height: 1.3; font-weight: 600; letter-spacing: -.01em; color: var(--ink) }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 12px 0 0; padding-top: 12px; border-top: 1px solid var(--line); font-size: 15px }
+dt { color: var(--muted) } dd { margin: 0; font-weight: 600 }
+article .tags { margin-top: 12px }
+@media (max-width: 760px) {
+  header { padding: 0 12px; gap: 8px } header .name { display: none } header nav { margin-left: 0 }
+  #threads { width: 100%; border: 0 } #thread > div { padding: 8px 14px 32px }
+  #inbox:not(.open) #thread, #inbox.open #threads { display: none }
+  #back { display: inline-flex; min-height: 44px; align-items: center; font-weight: 600; color: inherit }
+}
+#error { color: var(--missed); font-weight: 600; margin: 20px 0 0 }
+main.wide #error { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); margin: 0; padding: 10px 16px; border: 1px solid var(--line); border-radius: 12px; background: #fff }
 [hidden] { display: none !important }
 </style>
 </head>
 <body>
-<header><span class="logo"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M5 10v4M12 5v14M19 9v6"/></svg></span>Front Desk</header>
+<header><span class="logo"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M5 10v4M12 5v14M19 9v6"/></svg></span><span class="name">Front Desk</span><nav id="nav" aria-label="Main" hidden><a id="toInbox" href="#">Inbox</a><a id="toDevices" class="me" href="#devices" aria-label="Signed-in devices">M</a></nav></header>
 <main>
 <section id="start" hidden>
   <h1>Sign in</h1>
@@ -47,12 +101,34 @@ li span { font-size: 14px; color: #5C616B }
   <ul id="list"></ul>
   <button class="plain" id="everywhere">Sign out everywhere</button>
 </section>
+<div id="inbox" hidden>
+  <section id="threads" aria-label="Conversations">
+    <div class="filters"><button data-filter="all">All</button><button data-filter="needs">Needs you</button><button data-filter="missed">Missed</button></div>
+    <div id="rows"></div>
+  </section>
+  <section id="thread" aria-label="Conversation">
+    <div>
+      <a id="back" href="#">Back to inbox</a>
+      <h1 id="title"></h1>
+      <p id="sub"></p>
+      <div id="calls"></div>
+    </div>
+  </section>
+</div>
 <p id="error" role="alert" hidden></p>
 </main>
 <script nonce="NONCE">
 const $ = (id) => document.getElementById(id);
 const error = (text) => { $("error").textContent = text || ""; $("error").hidden = !text; };
-const show = (id) => { for (const s of ["start", "enter", "devices"]) $(s).hidden = s !== id; if (id === "enter") $("code").focus(); };
+const show = (id) => {
+  for (const s of ["start", "enter", "devices", "inbox"]) $(s).hidden = s !== id;
+  const signedIn = id === "devices" || id === "inbox";
+  $("nav").hidden = !signedIn;
+  document.querySelector("main").className = id === "inbox" ? "wide" : "";
+  for (const [link, on] of [["toInbox", id === "inbox"], ["toDevices", id === "devices"]]) on ? $(link).setAttribute("aria-current", "page") : $(link).removeAttribute("aria-current");
+  if (!signedIn) forget(); // nothing about callers stays on a signed-out page
+  if (id === "enter") $("code").focus();
+};
 // Phones often reload a tab after a trip to the email app, so remember that a code is on its way.
 const waiting = { get: () => +sessionStorage.getItem("codeSent") > Date.now() - 10 * 60e3, set: (on) => on ? sessionStorage.setItem("codeSent", Date.now()) : sessionStorage.removeItem("codeSent") };
 
@@ -69,20 +145,104 @@ async function busy(work) {
   error();
   try { await work(); } finally { buttons.forEach((b) => (b.disabled = false)); }
 }
+const make = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(Boolean)); return e; };
+let filter = "all", drawn = "", asked = 0;
+const openId = () => (location.hash.match(/^#(p\d+|CA[0-9a-f]{32})$/) || [])[1];
+function forget() {
+  asked++; drawn = "";
+  for (const id of ["rows", "calls", "title", "sub"]) $(id).replaceChildren();
+}
+
+const phone = (n) => { const us = n.match(/^\+1(\d{3})(\d{3})(\d{4})$/); return us ? `(${us[1]}) ${us[2]}-${us[3]}` : /^\+\d+$/.test(n) ? n : "Number withheld"; };
+const day = (t) => {
+  const d = new Date(t), now = new Date();
+  if (d.toDateString() === now.toDateString()) return "Today";
+  now.setDate(now.getDate() - 1);
+  return d.toDateString() === now.toDateString() ? "Yesterday" : d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+};
+const clock = (t) => new Date(t).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+const long = (s) => (s ? `, ${s < 60 ? `${s} sec` : `${Math.round(s / 60)} min`}` : "");
+// Blue: the assistant did it. Black: Matthew did it. Red: missed. Always with words.
+function label(c, tookMessage, voicemailSeconds) {
+  if (c.fresh) return ["Just called", ""];
+  if (c.outcome === "owner") return [`You talked${long(c.ownerSeconds)}`, "black"];
+  if (c.outcome === "assistant") return [`${tookMessage ? "Assistant took a message" : "Assistant answered"}${long(c.assistantSeconds)}`, "blue"];
+  if (c.outcome === "voicemail") return [`Voicemail${long(voicemailSeconds)}`, "red"];
+  return ["Missed call", "red"];
+}
+
+function row(c) {
+  const who = c.name || phone(c.number), [text, color] = label(c, c.tookMessage, c.voicemailSeconds);
+  const initials = c.name ? c.name.split(/\s+/).slice(0, 2).map((w) => [...w][0]).join("").toUpperCase() : "?";
+  const tags = [c.urgent && tag("Urgent", "urgent"), c.open && tag("Needs you")].filter(Boolean);
+  const a = make("a", { href: `#${c.id}` },
+    make("span", { className: "face", ariaHidden: "true", textContent: initials }, color === "blue" && make("span", { className: "mark" })),
+    make("span", { className: "what" },
+      make("span", { className: "top" }, make("span", { textContent: who }), make("time", { textContent: day(c.at) === "Today" ? clock(c.at) : day(c.at) })),
+      make("span", { className: `label ${color}`, textContent: text }),
+      c.reason && make("span", { className: "preview", textContent: c.reason }),
+      tags.length && make("span", { className: "tags" }, ...tags)));
+  if (c.id === openId()) a.setAttribute("aria-current", "true");
+  return a;
+}
+
+const tag = (text, more = "") => make("span", { className: `tag ${more}`, textContent: text });
+function card(call) {
+  const took = call.messages.some((m) => m.kind === "message");
+  const voicemail = call.messages.find((m) => m.kind === "voicemail");
+  const [text, color] = label(call, took, voicemail?.seconds);
+  const lines = call.messages.flatMap((m) => {
+    if (m.kind === "voicemail") return [make("p", { textContent: "Listen in the Twilio console." })];
+    const facts = [["Name", m.name], ["Business", m.company], ["Call back", m.callback], ["Best time", m.bestTime]].filter(([, v]) => v);
+    return [make("p", { className: "reason", textContent: m.reason || "No reason given" }),
+      facts.length && make("dl", {}, ...facts.flatMap(([k, v]) => [make("dt", { textContent: k }), make("dd", { textContent: v })]))].filter(Boolean);
+  });
+  const tags = [call.messages.some((m) => m.urgent && !m.done) && tag("Urgent", "urgent"), call.messages.some((m) => !m.done) && tag("Needs you")].filter(Boolean);
+  return make("article", { className: color === "blue" ? "blue" : "" },
+    make("div", { className: "head" },
+      make("div", { className: `label ${color}` }, color === "blue" && make("span", { className: "mark", ariaHidden: "true" }), text),
+      make("time", { className: "quiet", textContent: clock(call.at) })),
+    ...lines, tags.length && make("div", { className: "tags" }, ...tags));
+}
+// A heading for each day, then that day's calls.
+const timeline = (calls) => calls.flatMap((c, i) => [(!i || day(c.at) !== day(calls[i - 1].at)) && make("h2", { textContent: day(c.at) }), card(c)].filter(Boolean));
+
+// Fetches the list and the open conversation. Only redraws when something changed, so focus stays put.
 async function load() {
-  const r = await ask("GET", "/api/devices");
-  if (r.status === 401) return show(waiting.get() ? "enter" : "start");
-  if (!r.ok) return error(r.error);
+  const mine = ++asked, id = openId(), devices = location.hash === "#devices";
+  const [list, one] = await Promise.all([
+    ask("GET", devices ? "/api/devices" : `/api/inbox?filter=${filter}`),
+    !devices && id ? ask("GET", `/api/conversations/${id}`) : null,
+  ]);
+  if (mine !== asked) return; // something newer was asked for
+  if (list.status === 401 || one?.status === 401) return show(waiting.get() ? "enter" : "start");
+  if (!list.ok) return error(list.error);
+  if (devices) return showDevices(list.devices);
+  if (one && !one.ok && one.status !== 404) return error(one.error);
+  error();
+  show("inbox");
+  $("inbox").className = id ? "open" : "";
+  for (const b of document.querySelectorAll("[data-filter]")) {
+    const n = list.counts[b.dataset.filter];
+    b.textContent = { all: "All", needs: "Needs you", missed: "Missed" }[b.dataset.filter] + (n ? ` ${n}` : "");
+    b.setAttribute("aria-pressed", String(b.dataset.filter === filter));
+  }
+  const now = JSON.stringify([filter, id, day(Date.now()), list.conversations, one]);
+  if (now === drawn) return;
+  drawn = now;
+  $("rows").replaceChildren(...(list.conversations.length ? list.conversations.map(row)
+    : [make("p", { textContent: { all: "No calls yet.", needs: "Nothing needs you.", missed: "No missed calls." }[filter] })]));
+  $("title").textContent = one?.ok ? one.name || phone(one.number) : "";
+  $("sub").textContent = one?.ok ? [one.company, one.name && phone(one.number)].filter(Boolean).join(", ") : id ? "That conversation isn't here any more." : "Pick a conversation.";
+  $("calls").replaceChildren(...(one?.ok ? timeline(one.calls) : []));
+}
+
+function showDevices(devices) {
   const when = (t) => new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-  $("list").replaceChildren(...r.devices.map((d) => {
-    const li = document.createElement("li"), text = document.createElement("div"), name = document.createElement("b"), info = document.createElement("span"), out = document.createElement("button");
-    name.textContent = d.name;
-    info.textContent = d.thisOne ? "This device" : `Signed in ${when(d.signedInAt)}, last used ${when(d.lastSeenAt)}`;
-    text.append(name, info);
-    out.className = "plain"; out.textContent = "Sign out"; out.setAttribute("aria-label", `Sign out ${d.name}`);
-    out.onclick = () => busy(() => signOut(`/api/devices/${d.id}`));
-    li.append(text, out);
-    return li;
+  $("list").replaceChildren(...devices.map((d) => {
+    const out = make("button", { className: "plain", textContent: "Sign out", ariaLabel: `Sign out ${d.name}`, onclick: () => busy(() => signOut(`/api/devices/${d.id}`)) });
+    return make("li", {}, make("div", {}, make("b", { textContent: d.name }),
+      make("span", { textContent: d.thisOne ? "This device" : `Signed in ${when(d.signedInAt)}, last used ${when(d.lastSeenAt)}` })), out);
   }));
   show("devices");
 }
@@ -112,6 +272,12 @@ $("enter").onsubmit = (e) => {
     await load();
   });
 };
+for (const b of document.querySelectorAll("[data-filter]")) b.onclick = () => { filter = b.dataset.filter; load(); };
+onhashchange = () => { error(); load(); };
+// New calls show up by themselves while the tab is in view.
+const refresh = () => { if (!document.hidden && !$("nav").hidden) load(); };
+setInterval(refresh, 30e3);
+document.addEventListener("visibilitychange", refresh);
 load();
 </script>
 </body>

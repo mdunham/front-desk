@@ -2,6 +2,12 @@
 
 Each screen is a small HTML file in `docs/design/`. It has the exact colors, sizes and words, so read the file instead of guessing. Names, numbers and costs in them are made up. The files don't run on their own; read them as source.
 
+## Direction
+
+A smart assistant product that could be sold, built first for one person. Modern and utilitarian: the information is the design. The assistant's work (what was asked, who to call back, when) is the most readable thing on the screen. No decoration, stock art or made-up AI sparkle.
+
+On the web: 64px header, 376px conversation list, detail column no wider than 680px on `#FAFAF9`. Cards are white with a 1px line and 14px corners; buttons and segmented filters have 12px corners. A card for the assistant's work has a blue edge, a blue fade at the top and the small waveform mark, and lists caller details as label and value. "Needs you" and "Urgent" are solid tags with words. Where a screen file differs from this, follow this.
+
 ## Look
 
 - Figtree. Page titles 34px on tabs, 24px on inner pages. Body 16px, secondary 14 to 15px. Android uses sp for text and dp for everything else, and respects larger text settings.
