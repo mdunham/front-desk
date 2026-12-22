@@ -100,7 +100,7 @@ The Worker uses `gemini-live-1`. Its voices now include a large library with a s
 | `en-us-concierge-4` | 35, Midwest, energetic |
 | `achird` | No age given, General American, warm |
 
-`en-us-csagent-3` is the suggested default until Matthew picks. The list comes from `GET /v1beta/voices` with the Gemini key. A voice is fixed when the call connects, so it can't change partway. Check it when publishing, and if Google refuses it during a call, reconnect once with the built-in voice.
+**Matthew picked `en-us-varo` on Dec 21, 2026.** It's the default voice. The list comes from `GET /v1beta/voices` with the Gemini key. A voice is fixed when the call connects, so it can't change partway. Check it when publishing, and if Google refuses it during a call, reconnect once with the built-in voice.
 
 If none of these sound natural enough on a real call:
 

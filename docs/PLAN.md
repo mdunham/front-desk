@@ -110,7 +110,7 @@ Done when, from the browser, Matthew can change the voice, make a rule for one n
 - 5.12 **[free]** Test the draft by talking, in the browser. Drafts never answer the real line.
 - 5.13 The same screens in the Android app. Needs 4.1. Both apps use the same server requests, so the rules stay in one place.
 
-**Matthew's part:** pick a voice from the samples. For collect calls: a prepaid account with the calling service, automatic refill off, then one real call to see if it reaches the number at all.
+**Matthew's part:** for collect calls: a prepaid account with the calling service, automatic refill off, then one real call to see if it reaches the number at all.
 
 ## Phase 6: texting
 
