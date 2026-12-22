@@ -2,7 +2,7 @@
 // wrangler.jsonc, so an upload never undoes them, and not in D1, so calls don't depend on the database.
 // It handles one request at a time, so calls arriving together can't slip past a limit.
 import { BUSINESS, personNumber, forgetOldTranscripts, oldTranscripts } from "./store.js";
-import { NUMBER, CHECKED, longestCall, CALLBACK_MINUTES, callbackCost, TEXT_MOST } from "./prices.js";
+import { NUMBER, CHECKED, longestCall, CALLBACK_MINUTES, callbackCost, takeoverMost, TEXT_MOST } from "./prices.js";
 import { inCentral } from "./reminders.js";
 
 export const line = (env, method, ...args) => env.CALL.get(env.CALL.idFromName(`line:${BUSINESS}`)).line(method, ...args);
@@ -162,19 +162,19 @@ const methods = {
     sql.exec("UPDATE callback SET until = 0 WHERE id = ?", id);
     sql.exec("UPDATE costs SET phone = ? WHERE call_id = ?", callbackCost(cellSeconds, c.seconds ?? (c.connected ? cellSeconds : 0)), `back:${id}`);
   },
-  // Taking over from the assistant (takeover.js). His leg is set aside at its longest until Twilio says how
-  // long it was. The caller's own minutes are counted with the call, as always.
+  // Taking over from the assistant (takeover.js). Both sides are set aside at their longest until Twilio says
+  // how long it was. Then the caller's own minutes are counted with the call, as always.
   startTakeover(sql, env, call, now = Date.now()) {
     if (cellBusy(sql, now)) return { why: "busy" };
-    const most = callbackCost(CALLBACK_MINUTES * 60, 0);
+    const most = takeoverMost();
     if (costs(sql, env, now).total + most > settings(sql, env).monthlyLimit * 1e6) return { why: "month" };
     sql.exec("DELETE FROM takeover WHERE at < ?", now - 86400e3);
     const id = crypto.randomUUID(), { month, day } = days(now);
-    sql.exec("INSERT INTO takeover (id, call, at, until) VALUES (?, ?, ?, ?)", id, call, now, now + RINGING);
+    const { n } = sql.exec("INSERT INTO takeover (id, call, at, until) VALUES (?, ?, ?, ?) RETURNING rowid % 10 AS n", id, call, now, now + RINGING).one();
     sql.exec("INSERT INTO costs (call_id, month, day, phone) VALUES (?, ?, ?, ?)", `take:${id}`, month, day, most);
-    return { id, until: now + RINGING };
+    return { id, n, until: now + RINGING };
   },
-  takeover(sql, env, id, now = Date.now()) { return takingOver(sql, id, now)?.call ?? null; },
+  takeover(sql, env, id, now = Date.now()) { const t = takingOver(sql, id, now); return t ? { call: t.call, moved: !!t.moved } : null; },
   // Matthew pressed 1. True once only, so the caller can't be moved twice.
   moveTakeover(sql, env, id, now = Date.now()) {
     const t = takingOver(sql, id, now);

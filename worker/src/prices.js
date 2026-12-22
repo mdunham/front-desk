@@ -10,6 +10,8 @@ export const SEGMENT = 13_300;
 // A call back is two outgoing calls at once, and Twilio ends it at this many minutes.
 export const CALLBACK_MINUTES = 30;
 export const callbackCost = (cellSeconds, theirSeconds) => (Math.ceil(cellSeconds / 60) + Math.ceil(theirSeconds / 60)) * CALL_CELL;
+// Taking over: his cell's leg, and the caller still on the line, both for as long as it may last.
+export const takeoverMost = () => CALLBACK_MINUTES * (CALL_CELL + CALL_IN);
 const HEARD = 3, HEARD_CACHED = 0.15, READ = 0.75, READ_CACHED = 0.0375, SPOKEN = 12, WRITTEN = 4.5; // each a token
 
 // Filling in the rules form from a description (describe.js): gemini-3.5-flash-lite, paid tier, checked
