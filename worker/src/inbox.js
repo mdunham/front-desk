@@ -7,19 +7,27 @@ const SHOWN = 100;
 const FRESH = "(outcome = 'missed' AND ended_at IS NULL AND started_at > ?2)";
 const freshSince = () => Date.now() - 60e3;
 
-// Each conversation's newest call, and what is still open in it. ?1 is the business, ?2 is freshSince().
-const THREADS = `WITH c AS (
-    SELECT id, person_id, from_number, started_at, ended_at, outcome, assistant_seconds, owner_seconds, blocked, collect,
-      coalesce('p' || person_id, id) AS key,
-      row_number() OVER (PARTITION BY coalesce('p' || person_id, id) ORDER BY started_at DESC, id DESC) AS rn
-    FROM calls WHERE business_id = ?1),
+// Each conversation's newest call or text, and what is still open in it. ?1 is the business, ?2 is freshSince().
+// Whether it was missed goes by the newest call, so a text afterwards doesn't hide a missed one.
+const THREADS = `WITH i AS (
+    SELECT id, person_id, from_number, started_at, ended_at, outcome, assistant_seconds, owner_seconds, blocked, collect, NULL AS body, NULL AS media
+    FROM calls WHERE business_id = ?1
+    UNION ALL SELECT id, person_id, from_number, at, at, 'text', NULL, NULL, blocked, NULL, body, media FROM texts WHERE business_id = ?1),
+  c AS (
+    SELECT *, coalesce('p' || person_id, id) AS key,
+      row_number() OVER (PARTITION BY coalesce('p' || person_id, id) ORDER BY started_at DESC, id DESC) AS rn,
+      row_number() OVER (PARTITION BY coalesce('p' || person_id, id), outcome = 'text' ORDER BY started_at DESC, id DESC) AS kind_rn
+    FROM i),
   waiting AS (
-    SELECT c.key, count(*) AS open, max(m.urgent) AS urgent FROM messages m JOIN c ON c.id = m.call_id
-    WHERE m.business_id = ?1 AND m.done_at IS NULL GROUP BY c.key),
+    SELECT c.key, count(*) AS open, max(m.urgent) AS urgent FROM (
+      SELECT call_id, urgent FROM messages WHERE business_id = ?1 AND done_at IS NULL
+      UNION ALL SELECT id, 0 FROM texts WHERE business_id = ?1 AND done_at IS NULL) m JOIN c ON c.id = m.call_id
+    GROUP BY c.key),
+  missed AS (
+    SELECT key, 1 AS missed FROM c WHERE kind_rn = 1 AND outcome IN ('missed', 'voicemail') AND NOT blocked AND NOT ${FRESH}),
   t AS (
-    SELECT c.*, coalesce(open, 0) AS open, coalesce(urgent, 0) AS urgent, ${FRESH} AS fresh,
-      outcome IN ('missed', 'voicemail') AND NOT blocked AND NOT ${FRESH} AS missed
-    FROM c LEFT JOIN waiting USING (key) WHERE rn = 1)`;
+    SELECT c.*, coalesce(open, 0) AS open, coalesce(urgent, 0) AS urgent, ${FRESH} AS fresh, coalesce(missed, 0) AS missed
+    FROM c LEFT JOIN waiting USING (key) LEFT JOIN missed USING (key) WHERE rn = 1)`;
 const FILTERS = { all: "true", needs: "open > 0", missed: "missed" };
 // Conversations with any call tagged topic ?3. Zero means every topic.
 const ABOUT = `(?3 = 0 OR key IN (SELECT coalesce('p' || k.person_id, k.id) FROM call_topics ct JOIN calls k ON k.id = ct.call_id
@@ -36,7 +44,8 @@ export async function inbox(env, filter, topic) {
     bind(`${THREADS}
       SELECT key, from_number, started_at, outcome, assistant_seconds, owner_seconds, blocked, collect, open, urgent, fresh,
         coalesce((SELECT name FROM people WHERE id = t.person_id), ${said("name", "m.name IS NOT NULL")}) AS name,
-        coalesce(${said("reason", "k.id = t.id AND m.reason IS NOT NULL")}, ${said("reason", "m.done_at IS NULL AND m.reason IS NOT NULL")}) AS reason,
+        CASE WHEN outcome = 'text' THEN coalesce(nullif(body, ''), 'Sent an attachment')
+          ELSE coalesce(${said("reason", "k.id = t.id AND m.reason IS NOT NULL")}, ${said("reason", "m.done_at IS NULL AND m.reason IS NOT NULL")}) END AS reason,
         ${said("seconds", "k.id = t.id AND m.kind = 'voicemail'")} AS voicemail_seconds,
         ${said("id", "k.id = t.id AND m.kind = 'message'")} IS NOT NULL AS took_message
       FROM t WHERE ${FILTERS[filter] || FILTERS.all} AND ${ABOUT} ORDER BY started_at DESC, key LIMIT ${SHOWN}`),
@@ -77,7 +86,13 @@ const shown = (c, messages) => ({
   })),
 });
 
-// The newest 50 calls in one conversation, plus any with an open request, oldest first. Returns nothing if there is no such conversation.
+// A text, shaped like a call with one message, so the page shows both the same way.
+const asCall = (t) => ({
+  id: t.id, at: t.at, outcome: "text", blocked: !!t.blocked, transcript: false, remindAt: null, topics: [],
+  messages: [{ id: t.id, kind: "text", reason: t.body, media: t.media, done: t.done_at != null, answers: [] }],
+});
+
+// The newest 50 calls and 50 texts in one conversation, plus any with an open request, oldest first. Returns nothing if there is no such conversation.
 export async function conversation(env, key) {
   const person = key.startsWith("p") ? +key.slice(1) : null;
   const which = person === null ? "id = ?2 AND person_id IS NULL" : "person_id = ?2";
@@ -85,16 +100,20 @@ export async function conversation(env, key) {
   const newest = `SELECT id FROM (SELECT id FROM calls WHERE business_id = ?1 AND ${which} ORDER BY started_at DESC, id DESC LIMIT 50)
     UNION SELECT k.id FROM calls k JOIN messages o ON o.call_id = k.id AND o.done_at IS NULL WHERE k.business_id = ?1 AND k.id IN (SELECT id FROM calls WHERE business_id = ?1 AND ${which})`;
   const bind = (sql, ...more) => env.DB.prepare(sql).bind(BUSINESS, person ?? key, ...more);
-  const [calls, messages, known] = await env.DB.batch([
+  const texts = `SELECT * FROM texts WHERE business_id = ?1 AND person_id = ?2`;
+  const [calls, messages, known, sent] = await env.DB.batch([
     bind(CALLS(newest), freshSince()),
     bind(MESSAGES(newest)),
-    env.DB.prepare("SELECT name FROM people WHERE business_id = ?1 AND id = ?2").bind(BUSINESS, person),
+    env.DB.prepare("SELECT name, number FROM people WHERE business_id = ?1 AND id = ?2").bind(BUSINESS, person),
+    env.DB.prepare(`SELECT * FROM (${texts} ORDER BY at DESC, id DESC LIMIT 50) UNION ${texts} AND done_at IS NULL`).bind(BUSINESS, person),
   ]);
-  if (!calls.results.length) return null;
+  if (!calls.results.length && !sent.results.length) return null;
+  const keywords = person === null ? null : await env.DB.prepare("SELECT keyword FROM texts WHERE business_id = ?1 AND person_id = ?2 AND keyword IS NOT NULL ORDER BY at DESC, rowid DESC LIMIT 1").bind(BUSINESS, person).first();
   const last = (column) => messages.results.findLast((m) => m[column])?.[column] ?? null;
   return {
-    number: calls.results.at(-1).from_number, name: known.results[0]?.name || last("name"), company: last("company"),
-    nextThree: nextThree(), calls: calls.results.map((c) => shown(c, messages.results)),
+    number: calls.results.at(-1)?.from_number || known.results[0]?.number, name: known.results[0]?.name || last("name"), company: last("company"),
+    optedOut: keywords?.keyword === "stop", nextThree: nextThree(),
+    calls: [...calls.results.map((c) => shown(c, messages.results)), ...sent.results.map(asCall)].sort((a, b) => a.at - b.at),
   };
 }
 

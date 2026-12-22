@@ -2,13 +2,14 @@
 
 Keep this under 60 lines. Replace old lines instead of adding to them.
 
-**Phase:** 5 done except 5.13 (phase 1 waits on 1.4, which needs Matthew)
-**Next item:** 3.2 (bare Android app). 3.1 is built; 5.13 waits for 4.1, so phase 5 isn't finished. 2.7 waits on Matthew
+**Phase:** 5 done except 5.13; 6 started (phase 1 waits on 1.4, which needs Matthew)
+**Next item:** 3.2 (bare Android app; waits on Matthew). Next free: 4.1. 3.1 and 6.1 are built; 5.13 waits for 4.1, so phase 5 isn't finished. 2.7 waits on Matthew
 
 ## Waiting on Matthew
 
-- [ ] Upgrade Twilio (auto-recharge off) and buy one 620 number. Set "A call comes in" to POST `https://fd.consult-matt.com/voice`. Also set "Call status changes" to POST `https://fd.consult-matt.com/status`, so a hang-up ends the call everywhere.
+- [ ] Upgrade Twilio (auto-recharge off) and buy one 620 number. Set "A call comes in" to POST `https://fd.consult-matt.com/voice`. Also set "Call status changes" to POST `https://fd.consult-matt.com/status`, so a hang-up ends the call everywhere. And "A message comes in" to POST `https://fd.consult-matt.com/sms`.
 - [ ] Then run the five calls in `docs/phase-1-test.md`.
+- [ ] For 3.2: a free Firebase project, a Twilio key for the app and an Android signing key. The thread building 3.2 writes the exact steps.
 - [ ] For 2.7: connect Cloudflare to GitHub once. Unverified whether the GitHub billing lock affects Cloudflare's builds.
 - [ ] Before using collect calls: a prepaid account with the calling service, automatic refill off.
 
@@ -23,10 +24,12 @@ Nothing here has taken a real call yet.
 - [ ] The cost estimate: after the first real calls, compare the Business line screen with the Twilio and Google bills. How often Google reports usage during a call is a guess until then (`reportedCost` in `worker/src/prices.js`).
 - [ ] With the real Google key. Test by typing: the three answers read like the assistant. Fix this answer: it picks the right fact and spots one that disagrees.
 - [ ] Talk to the draft: with the real Google key, on a laptop and on the phone, check you hear it, it hears you, and it doesn't hear itself.
+- [ ] Texts: text the business number from another phone and see it in the inbox. Text STOP, then START. Receiving may work before texting registration is approved; unproven.
 - [ ] The stall watchdog's timing (nudge after 6 quiet seconds, ring Matthew 5 seconds later).
 
 ## Finished
 
+- 6.1: incoming texts (`worker/src/texts.js`, `migrations/0011_texts.sql`). `/sms` saves them into the sender's conversation, the inbox, search and the download. Nothing is texted back; Twilio answers STOP and HELP, and opt-outs are remembered. Their cost isn't in the month's estimate. Tested with pretend texts in `npm test` and a browser (Dec 22, 2026)
 - 3.1: the referee (`worker/src/referee.js`). One winner between the cell, app taps, timeout and hang-up; late taps are told why; `GET`/`POST /api/calls/<sid>/ring` for the app; `/status` for hang-ups. 3.2 rings the app with `<Client>` and reports its pickup as `connect`. Tested with every pair and pretend calls (Dec 22, 2026)
 - 5.12: "Talk to the draft" on the Test tab. The browser's microphone goes through the Worker to the live voice, set up as a call would be (`worker/src/talk.js`, `voice.js`). Nothing is saved or rung. 3 minutes, 5 a day, one at a time, counted in the monthly estimate. Tested with a pretend voice and a browser with a fake microphone (Dec 22, 2026)
 - 5.11: a Test tab on the Assistant screen. A typed question is answered by the draft as any number at any day and time, with two other ways of asking it (`worker/src/typed.js`). One text model request per test, from the same 20 a day. No phone numbers are sent. No migration. Tested with a pretend model and a browser (Dec 22, 2026)
@@ -46,7 +49,7 @@ Nothing here has taken a real call yet.
 - Address: https://fd.consult-matt.com (Twilio webhook: POST `/voice`). It answers from outside; live audio through it is unproven. Fallback: https://frontdesk.md-inventory.workers.dev.
 - DNS stays at Hostinger. `fd` points at the Pages project `frontdesk-door`, whose only code is `worker/door/_worker.js`.
 - The Worker there runs `main` at 05a3b04 (5.1 and the off switch, migration 0005 applied; checked by hash, Dec 22). 5.2 is not uploaded yet. Uploads are manual until plan 2.7. Not yet proven there: a call saving to the live database, or a real call back.
-- The next upload needs: first apply `worker/migrations/0006_answers.sql`, then `0007_rules.sql`, then `0008_verified.sql`, then `0009_topics.sql`, then `0010_collect.sql`, to the database (the new code can't save calls or messages without them), then every file in `worker/src` (`rules.js`, `describe.js`, `topics.js`, `collect.js`, `fix.js`, `typed.js`, `talk.js` `voice.js` and `referee.js` are new) with the `TEXT_MODEL` setting. No new secrets or Durable Object class. Voice samples aren't uploaded: the Worker reads them from `main` on GitHub, so they stop playing if the repository is made private.
+- The next upload needs: first apply `worker/migrations/0006_answers.sql`, then `0007_rules.sql`, then `0008_verified.sql`, then `0009_topics.sql`, then `0010_collect.sql`, then `0011_texts.sql`, to the database (the new code can't save calls or messages without them), then every file in `worker/src` (`rules.js`, `describe.js`, `topics.js`, `collect.js`, `fix.js`, `typed.js`, `talk.js`, `voice.js`, `referee.js` and `texts.js` are new) with the `TEXT_MODEL` setting. No new secrets or Durable Object class. Voice samples aren't uploaded: the Worker reads them from `main` on GitHub, so they stop playing if the repository is made private.
 
 ## Learned the hard way
 

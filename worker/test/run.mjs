@@ -16,6 +16,7 @@ import { topicsTests } from "./topics.mjs";
 import { talkTests } from "./talk.mjs";
 import { collectRuleTests, collectTests } from "./collect.mjs";
 import { refereeRuleTests, refereeTests } from "./referee.mjs";
+import { textTests } from "./texts.mjs";
 const TOKEN = "test-token", PORT = 8799, BASE = `http://127.0.0.1:${PORT}`, emails = [];
 let script = "ok", fails = 0, seen = {}, usage = null, refused = 0;
 const ok = (n, c, x = "") => { console.log(c ? "PASS" : "FAIL", n, c ? "" : x); if (!c) fails++; };
@@ -197,6 +198,7 @@ try {
   await talkTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), seen: () => seen, script: (s) => (script = s), refused: () => refused });
   await topicsTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), post, mk, call, seen: () => seen });
   await refereeTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), post, mk, placed, twilio: (s) => (twilio = s) });
+  await textTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), post });
   await collectTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), post, mk, seen: () => seen, hold: () => (script = "hold") });
 } catch (e) { fails++; console.log("FAIL crashed", e, log.slice(-2500)); }
 try { process.kill(-srv.pid); } catch {}
