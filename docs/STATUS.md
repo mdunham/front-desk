@@ -3,11 +3,12 @@
 Keep this under 60 lines. Replace old lines instead of adding to them.
 
 **Phase:** 1, one real call
-**Next item:** 1.3
+**Next item:** 1.4 (needs Matthew)
 
 ## Waiting on Matthew
 
-- [ ] In Cloudflare, Worker `frontdesk`, Settings, Variables and Secrets: add `TWILIO_AUTH_TOKEN` (replaces a placeholder), `OWNER_CELL` and `OWNER_EMAIL`.
+- [ ] In Cloudflare, Worker `frontdesk`, Settings, Variables and Secrets: put your real `TWILIO_AUTH_TOKEN` over the placeholder (`OWNER_CELL` and `OWNER_EMAIL` are set).
+- [ ] Run the five calls in `docs/phase-1-test.md`, after the Worker is updated.
 - [ ] Upgrade Twilio (auto-recharge off), buy one 620 number, point it at the Worker (rest of phase 1, "Matthew's part").
 
 ## Needs a real phone
@@ -20,6 +21,7 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 
 - Starter code: 1.1: starter merged (PR #1) with Codex's four findings fixed. 31 of 31 pretend-call tests pass (Dec 21, 2026)
 - 1.2: pressing 0 during the assistant's part rings Matthew. 35 of 35 tests pass (Dec 21, 2026)
+- 1.3: phone test script in `docs/phase-1-test.md` (Dec 21, 2026)
 
 ## Cloudflare
 
