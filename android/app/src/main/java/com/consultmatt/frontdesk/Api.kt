@@ -1,0 +1,89 @@
+package com.consultmatt.frontdesk
+
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import org.json.JSONException
+import org.json.JSONObject
+
+const val SERVER = "https://fd.consult-matt.com"
+const val SESSION = "__Host-session"
+const val CODE = "__Host-code"
+
+/** Where the two sign-in cookies are kept. */
+interface Jar {
+    fun get(name: String): String?
+    fun put(name: String, value: String, seconds: Long)
+}
+
+/** What the server said. Status 0 means it couldn't be reached. */
+class Reply(val status: Int, val body: JSONObject) {
+    val ok get() = status == 200
+    val error: String get() = body.optString("error").ifEmpty { "Something went wrong. Try again in a minute." }
+}
+
+/** The same requests the web page makes, with the same sign-in. Blocking: call it off the main thread. */
+class Api(private val jar: Jar, private val server: String = SERVER) {
+    val signedIn get() = jar.get(SESSION) != null
+    val codeSent get() = jar.get(CODE) != null
+
+    fun sendCode() = ask("POST", "/api/code")
+    fun enterCode(code: String) = ask("POST", "/api/session", JSONObject().put("code", code))
+    fun inbox(filter: String) = ask("GET", "/api/inbox?filter=$filter")
+    fun line() = ask("GET", "/api/line")
+
+    /** Says which way, so a tap on an old screen can't flip the line back. */
+    fun setLineOff(off: Boolean) = ask("PUT", "/api/line", JSONObject().put("name", "off").put("value", off))
+
+    /** Signs out this phone on the server too. */
+    fun signOut(): Reply {
+        val list = ask("GET", "/api/devices")
+        val devices = list.body.optJSONArray("devices") ?: return list
+        val mine = (0 until devices.length()).map { devices.getJSONObject(it) }.firstOrNull { it.getBoolean("thisOne") } ?: return list
+        return ask("DELETE", "/api/devices/${mine.getLong("id")}")
+    }
+
+    private fun ask(method: String, path: String, body: JSONObject? = null): Reply {
+        val session = jar.get(SESSION)
+        try {
+            val http = URL(server + path).openConnection() as HttpURLConnection
+            try {
+                http.requestMethod = method
+                http.connectTimeout = 15_000
+                http.readTimeout = 20_000
+                http.instanceFollowRedirects = false // the cookies go to this server and nowhere else
+                http.useCaches = false
+                http.setRequestProperty("User-Agent", "FrontDeskApp (Android)")
+                // The server refuses changes that don't come from its own address.
+                http.setRequestProperty("Origin", server)
+                val cookies = listOf(SESSION, CODE).mapNotNull { name -> jar.get(name)?.let { "$name=$it" } }
+                if (cookies.isNotEmpty()) http.setRequestProperty("Cookie", cookies.joinToString("; "))
+                if (body != null) {
+                    http.doOutput = true
+                    http.setRequestProperty("Content-Type", "application/json")
+                    http.outputStream.use { it.write(body.toString().toByteArray()) }
+                }
+                val status = http.responseCode
+                for ((header, values) in http.headerFields) if (header.equals("set-cookie", ignoreCase = true)) values.forEach(::keep)
+                val text = (if (status < 400) http.inputStream else http.errorStream)?.bufferedReader()?.use { it.readText() }
+                // Signed out somewhere else. A sign-in made since this request was sent is left alone.
+                if (status == 401 && session != null && jar.get(SESSION) == session) jar.put(SESSION, "", 0)
+                return Reply(status, JSONObject(text ?: "{}"))
+            } finally {
+                http.disconnect()
+            }
+        } catch (e: IOException) {
+            return Reply(0, JSONObject().put("error", "Can't reach Front Desk. Check your connection."))
+        } catch (e: JSONException) {
+            return Reply(0, JSONObject().put("error", "Front Desk sent something unreadable. Try again."))
+        }
+    }
+
+    private fun keep(header: String) {
+        val parts = header.split(";").map { it.trim() }
+        val name = parts[0].substringBefore("=")
+        if (name != SESSION && name != CODE) return
+        val seconds = parts.firstNotNullOfOrNull { it.lowercase().removePrefix("max-age=").takeIf { n -> n != it.lowercase() }?.toLongOrNull() } ?: 0
+        jar.put(name, parts[0].substringAfter("="), seconds)
+    }
+}

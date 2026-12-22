@@ -52,6 +52,10 @@ export async function signInTests({ BASE, ok, emails, sql, mail, logs }) {
 
   const b = browser(undefined, "Mozilla/5.0 (Linux; Android 16) Chrome/140.0 Mobile Safari/537.36"), c = browser();
   await signIn(b); await signIn(c);
+  const app = browser(undefined, "FrontDeskApp (Android)");
+  await signIn(app);
+  ok("the Android app is listed as the app", (await app.devices()).devices.find((d) => d.thisOne).name === "Front Desk app on Android");
+  await app.go("DELETE", `/api/devices/${(await app.devices()).devices.find((d) => d.thisOne).id}`);
   const phone = (await a.devices()).devices.find((d) => d.name === "Chrome on Android");
   ok("another website can't sign a device out", (await a.go("DELETE", `/api/devices/${phone.id}`, null, { origin: "https://evil.example" })).status === 403 && (await b.devices()).status === 200);
   await a.go("DELETE", `/api/devices/${phone.id}`);
