@@ -9,7 +9,7 @@
   "observability": { "enabled": true },
   "vars": {
     "GEMINI_MODEL": "gemini-live-1",
-    "VOICE": "Kore",
+    "VOICE": "en-us-varo",
     "RING_ME_SECONDS": "18",
     "PAUSE_MS": "500",
     "MAX_MINUTES": "6",

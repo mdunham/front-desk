@@ -21,7 +21,7 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 
 ## Finished
 
-- Plan for the flexible assistant: phase 5 rewritten and moved ahead of Android, design in `docs/ASSISTANT.md`. Matthew picked the voice `en-us-varo`. The Worker still uses `Kore` until `VOICE` in `worker/wrangler.jsonc` changes (Dec 21, 2026)
+- Plan for the flexible assistant: phase 5 rewritten and moved ahead of Android, design in `docs/ASSISTANT.md`. Matthew picked the voice `en-us-varo`. It is set in `worker/wrangler.jsonc` and needs an upload (Dec 21, 2026)
 - 2.5: search across names, numbers, messages, transcripts and notes (`worker/src/search.js`, `worker/migrations/0003_search.sql`). Numbers read out as words are found by their digits. Texts are a new source in the same index. Tested with made-up calls in `npm test` and a local browser (Dec 22, 2026)
 - 2.4: transcript screen, Done and Reopen per request, and "Remind me at 3" (an email to Matthew at 3 PM Central, `worker/src/reminders.js`). The every-minute cron sends them. Tested with made-up calls in `npm test` and a local browser (Dec 21, 2026)
 - 2.3: the web inbox (All, Needs you, Missed, one conversation per number) in `worker/src/inbox.js` and `page.html`. Look: "Direction" in `docs/DESIGN.md` (Matthew asked for a modern, utilitarian AI product he could sell; ask Codex for design feedback on screens). Tested with made-up calls in a local browser (Dec 21, 2026)
