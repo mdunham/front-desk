@@ -6,6 +6,7 @@ import { api, webPage, forgetOldSignIns } from "./signin.js";
 import { sendReminders } from "./reminders.js";
 import { callBackTwiml } from "./callback.js";
 import { takeOverTwiml } from "./takeover.js";
+import { handedPlan, HANDOFF_MINUTES } from "./handoff.js";
 import { line, runLine, pausedEmail } from "./line.js";
 import { phoneCost, reportedCost, guessedCost } from "./prices.js";
 import { says, isCollect, LISTEN_MS, QUIET_MS } from "./collect.js";
@@ -124,6 +125,22 @@ export default {
     const gone = () => p.get("CallStatus") === "completed";
     const dialed = () => ({ endedAt: Date.now(), ownerSeconds: +p.get("DialCallDuration") || 0 });
 
+    const call = () => env.CALL.get(env.CALL.idFromName(sid));
+    const handed = () => within(2000, call().handed()).catch((e) => void console.error("hand off", e.message));
+    // Handing a call to the assistant ends the Dial Matthew was on, and Twilio reports that here.
+    if ((url.pathname === "/ai" || url.pathname === "/dialed") && !gone() && (await handed())) {
+      const seconds = +p.get("DialCallDuration") || 0;
+      save({ [url.pathname === "/ai" ? "cellFirst" : "cellLast"]: seconds, ownerSeconds: seconds });
+      return twiml("<Redirect>/handoff</Redirect>");
+    }
+    if (url.pathname === "/handoff") {
+      if (gone()) return twiml("<Hangup/>");
+      if (!(await handed())) return twiml(voicemail());
+      ctx.waitUntil(call().warmHandoff(from));
+      const wss = (env.PUBLIC_URL || url.origin).replace(/^http/, "ws") + `/media/${sid}/${await ticket(env, sid)}`;
+      return twiml(`<Say>One moment.</Say><Connect><Stream url="${xml(wss)}"><Parameter name="from" value="${xml(from)}"/></Stream></Connect><Redirect>/after</Redirect>`);
+    }
+
     if (url.pathname === "/voice") {
       // The rule is picked once, here, and kept for the rest of the call.
       const picked = within(2000, livePlan(env, { from, to, id: sid }).then((plan) => env.CALL.get(env.CALL.idFromName(sid)).keepPlan(plan)))
@@ -187,7 +204,8 @@ export default {
       return twiml(`<Connect><Stream url="${xml(wss)}"><Parameter name="from" value="${xml(from)}"/></Stream></Connect><Redirect>/after</Redirect>`);
     }
     if (url.pathname === "/after") {
-      const how = await env.CALL.get(env.CALL.idFromName(sid)).outcome();
+      await within(2000, call().handoffDone()).catch((e) => console.error("hand off", e.message));
+      const how = await call().outcome();
       if (how === "done") return twiml("<Hangup/>");
       // A collect call that wasn't accepted. 0 still tries Matthew.
       if (how === "collect" || how === "limit") return twiml(ruleVoicemail());
@@ -245,9 +263,48 @@ export class Call extends DurableObject {
     if (!(await this.ctx.storage.getAlarm())) await this.ctx.storage.setAlarm(Date.now() + KEEP);
     // A caller who hung up before the audio line opened leaves no voice running.
     if (event.type === "hangup" && this.queue && !this.twilio) this.finish("done");
-    if (event.type === "connect" && r.ok) await this.save({ id: event.id, outcome: "owner" }).catch((e) => console.error("call not saved", e.message));
+    if (event.type === "connect" && r.ok) await this.ownerOn({ id: event.id }).catch((e) => console.error("call not saved", e.message));
     return r;
   }
+  // Matthew is on the call. An assistant that had it first will have marked it ended.
+  ownerOn(more) { return this.save({ ...more, outcome: "owner", ownerAt: Date.now(), endedAt: undefined }); }
+
+  // Handing the call to the assistant (handoff.js). Only storage is awaited between the check and the mark,
+  // so two taps can't both get through.
+  async startHandoff() {
+    const rec = await this.record();
+    if (await this.ctx.storage.get("handed")) return { why: "asked" };
+    if (!rec.ownerAt || rec.endedAt) return { why: "gone" };
+    const ring = await this.ctx.storage.get("ring"), { paidSeconds, voiceCost, assistantSeconds } = rec;
+    await this.ctx.storage.put("handed", { paidSeconds, voiceCost, assistantSeconds, ring });
+    // A ring from before is over: a later one must not think Matthew already took it.
+    if (ring) await this.ctx.storage.put("ring", { ...ring, state: "handed", owner: false, key: undefined });
+    await this.save({ voiceCost: undefined }); // so the money just set aside isn't replaced by the old cost
+    await this.copying;
+    return {};
+  }
+  async releaseHandoff() {
+    const h = await this.ctx.storage.get("handed");
+    if (!h) return;
+    await this.ctx.storage.delete("handed");
+    if (h.ring) await this.ctx.storage.put("ring", h.ring);
+    await this.save({ voiceCost: h.voiceCost });
+  }
+  async handed() { return !!(await this.ctx.storage.get("handed")); }
+  async handoffDone() { await this.ctx.storage.delete("handed"); }
+  // Starts a second voice for this call, adding to what is already written down.
+  async warmHandoff(from) {
+    const h = await this.ctx.storage.get("handed"), rec = await this.record();
+    if (!h || (this.prior && !this.over)) return;
+    // Everything left from an earlier turn on this call is dropped.
+    for (const k of Object.keys(this)) if (!["ctx", "env", "rec", "copying"].includes(k)) delete this[k];
+    await this.ctx.storage.delete("outcome");
+    this.prior = h;
+    this.minutes = HANDOFF_MINUTES;
+    this.begin(from);
+    Object.assign(this, { lines: [...(rec.lines || [])], messages: [...(rec.messages || [])], topics: [...(rec.topics || [])] });
+  }
+
   async ringing() { return this.ctx.storage.get("ring"); }
   async outcome() { return (await this.ctx.storage.get("outcome")) || "failed"; }
 
@@ -336,9 +393,10 @@ export class Call extends DurableObject {
     const [client, server] = Object.values(new WebSocketPair());
     server.accept();
     this.twilio = server;
-    server.addEventListener("message", (e) => this.fromTwilio(JSON.parse(e.data)));
-    server.addEventListener("close", () => this.finish("done"));
-    server.addEventListener("error", () => this.finish("done"));
+    // A socket from before a hand off has no say any more.
+    server.addEventListener("message", (e) => this.twilio === server && this.fromTwilio(JSON.parse(e.data)));
+    server.addEventListener("close", () => this.twilio === server && this.finish("done"));
+    server.addEventListener("error", () => this.twilio === server && this.finish("done"));
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -348,6 +406,7 @@ export class Call extends DurableObject {
       this.stream = m.start.streamSid || m.streamSid;
       this.begin(m.start.customParameters?.from || "");
       this.answered = Date.now();
+      if (this.prior) this.ctx.waitUntil(this.handoffDone());
       if (this.spoke) this.keep({ outcome: "assistant" });
       if (this.over) return this.twilio.close(1000, "done"); // the voice already failed, so ring the owner
       for (const o of this.outbox.splice(0)) this.play(o);
@@ -388,11 +447,12 @@ export class Call extends DurableObject {
     // The setup is read once, here, so a call keeps its version even if another is published meanwhile.
     const setup = plain ? { ...this.plan, voice: this.env.VOICE } : this.setup();
     const r = await dialVoice(this.env);
-    const g = r.webSocket, plan = (this.plan = await setup);
+    const g = r.webSocket, chosen = await setup, plan = (this.plan = this.prior ? handedPlan(chosen) : chosen);
     g.accept(); // after the wait, so nothing the voice does is missed
     if (this.over) return g.close(1000, "done"); // the call ended while we were connecting
     this.gemini = g;
     g.addEventListener("message", (e) => {
+      if (this.gemini !== g) return;
       // Frames can arrive as text or binary. The queue keeps them in order.
       this.queue = this.queue.then(async () => {
         const d = e.data;
@@ -402,7 +462,7 @@ export class Call extends DurableObject {
     g.addEventListener("close", (e) => {
       // After any messages still queued, so a setup that was accepted isn't taken for a refusal.
       this.queue = this.queue.then(() => {
-        if (this.over) return;
+        if (this.over || this.gemini !== g) return;
         console.error("voice closed", e.code, e.reason);
         // Closed before the setup was accepted: it may be the voice, so try once with the built-in one.
         if (!this.ready && plan.voice !== this.env.VOICE) return void this.connect(true).catch((x) => { console.error("voice service", x.message); this.finish("failed"); });
@@ -517,7 +577,7 @@ export class Call extends DurableObject {
         // Text can trail the audio. Words that arrive while we're still talking aren't a new question.
         if (Date.now() >= this.playingUntil) this.owe();
         // Only calls from numbers nobody listed for accepting. Listed ones had their chance before the greeting.
-        if (!this.plan.accept) this.hearRecording(c.inputTranscription.text);
+        if (!this.plan.accept && !this.prior) this.hearRecording(c.inputTranscription.text);
         if (this.over) return;
       }
       if (c.outputTranscription?.text) this.note("Assistant", c.outputTranscription.text);
@@ -578,8 +638,8 @@ export class Call extends DurableObject {
       try { this.twilio?.close(1000, "done"); } catch {}
       try { this.gemini?.close(1000, "done"); } catch {}
       const now = Date.now(), since = (t) => Math.round((now - t) / 1000);
-      const paidSeconds = Math.ceil((now - this.began) / 1000);
-      this.keep({ endedAt: now, paidSeconds, voiceCost: this.ready ? Math.round(this.voiceCost || guessedCost(paidSeconds)) : 0, ...(this.answered && { assistantEnded: this.taken ? "transfer" : how === "collect" || how === "limit" ? "done" : how, assistantSeconds: since(this.answered), ...(this.refused && { outcome: "assistant" }) }) });
+      const paidSeconds = Math.ceil((now - this.began) / 1000), before = this.prior || {}; // what an earlier turn on this call used
+      this.keep({ endedAt: now, paidSeconds: (before.paidSeconds || 0) + paidSeconds, voiceCost: (before.voiceCost || 0) + (this.ready ? Math.round(this.voiceCost || guessedCost(paidSeconds)) : 0), ...(this.answered && { assistantEnded: this.taken ? "transfer" : how === "collect" || how === "limit" ? "done" : how, assistantSeconds: (before.assistantSeconds || 0) + since(this.answered), ...(this.refused && { outcome: "assistant" }) }) });
       if (this.answered) await this.report(how);
     })());
   }

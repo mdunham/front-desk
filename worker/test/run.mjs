@@ -20,6 +20,7 @@ import { textTests } from "./texts.mjs";
 import { sendTests } from "./send.mjs";
 import { liveTests } from "./live.mjs";
 import { takeOverTests } from "./takeover.mjs";
+import { handOffTests } from "./handoff.mjs";
 const TOKEN = "test-token", PORT = 8799, BASE = `http://127.0.0.1:${PORT}`, emails = [];
 let script = "ok", fails = 0, seen = {}, usage = null, refused = 0;
 const ok = (n, c, x = "") => { console.log(c ? "PASS" : "FAIL", n, c ? "" : x); if (!c) fails++; };
@@ -205,6 +206,7 @@ try {
   await sendTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), post, placed, twilio: (s) => (twilio = s) });
   await liveTests({ BASE, ok, sql: (q) => rows(DIR, q), post, mk, hold: () => (script = "hold"), seen: () => seen });
   await takeOverTests({ BASE, ok, sql: (q) => rows(DIR, q), post, mk, placed, twilio: (s) => (twilio = s), hold: () => (script = "hold") });
+  await handOffTests({ BASE, ok, sql: (q) => rows(DIR, q), post, mk, placed, twilio: (s) => (twilio = s), hold: () => (script = "hold"), seen: () => seen });
   await collectTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), post, mk, seen: () => seen, hold: () => (script = "hold") });
 } catch (e) { fails++; console.log("FAIL crashed", e, log.slice(-2500)); }
 try { process.kill(-srv.pid); } catch {}

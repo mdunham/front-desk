@@ -83,6 +83,18 @@ const methods = {
       ON CONFLICT DO UPDATE SET month = excluded.month, day = excluded.day, started = 1, assistant = excluded.assistant`, id, month, day, longestCall(minutes));
     return { minutes };
   },
+  // Room for the assistant to take a call Matthew hands to it (handoff.js), on top of any time the call has had.
+  handoff(sql, env, id, most, now = Date.now()) {
+    const { off, callsPerDay, monthlyLimit } = settings(sql, env), [known] = sql.exec("SELECT started FROM costs WHERE call_id = ?", id);
+    if (off) return { why: "off" };
+    const { total, today } = costs(sql, env, now), { month, day } = days(now);
+    if (total + most > monthlyLimit * 1e6) return { why: "month" };
+    if (!known?.started && today >= callsPerDay) return { why: "day" };
+    sql.exec(`INSERT INTO costs (call_id, month, day, started, assistant) VALUES (?, ?, ?, 1, ?)
+      ON CONFLICT DO UPDATE SET started = 1, assistant = assistant + excluded.assistant`, id, month, day, most);
+    return { was: known?.started ?? 0 };
+  },
+  unhandoff(sql, env, id, most, was) { sql.exec("UPDATE costs SET assistant = max(0, assistant - ?), started = ? WHERE call_id = ?", most, was, id); },
   // Room to accept one more collect call. Counted before the key is pressed, so two calls at once can't pass
   // the limit, and one call can never be counted, or pressed, twice. Every accepted call counts, under any rule.
   accept(sql, env, id, perDay, perMonth, now = Date.now()) {

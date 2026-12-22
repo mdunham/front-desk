@@ -1269,7 +1269,7 @@ const hiddenCalls = new Set();
 // A call that's gone from the answer stays on screen, marked over, until it's closed. A hidden one just goes.
 function heardLive(before, calls) {
   const now = calls.map((c) => (c.unsure ? before.find((b) => b.id === c.id) : { ...c, started: Date.now() - c.seconds * 1000 })).filter(Boolean);
-  const over = before.filter((b) => !hiddenCalls.has(b.id) && !now.some((c) => c.id === b.id)).map((b) => ({ ...b, ended: b.ended || Date.now() }));
+  const over = before.filter((b) => !b.mine && !hiddenCalls.has(b.id) && !now.some((c) => c.id === b.id)).map((b) => ({ ...b, ended: b.ended || Date.now() }));
   return [...now, ...over];
 }
 async function watchLive() {
@@ -1283,7 +1283,7 @@ async function watchLive() {
       behind = !r.ok;
       if (r.ok) {
         const was = onAir.filter((c) => !c.ended).length;
-        onAir = heardLive(onAir, r.calls);
+        onAir = heardLive(onAir, [...r.calls, ...(r.yours || []).map((c) => ({ ...c, mine: true, lines: [] }))]);
         if (onAir.filter((c) => !c.ended).length < was) load(); // the inbox has the finished call
       }
       drawLive();
@@ -1309,12 +1309,14 @@ function drawLive() {
     if (row.lastChild.textContent !== l.text) row.lastChild.textContent = l.text;
   });
   while (words.children.length > c.lines.length) words.lastChild.remove();
-  const state = c.ended ? "The assistant is off this call" : "Assistant is on the call";
+  const state = c.mine ? "You're on a call" : c.ended ? "The assistant is off this call" : "Assistant is on the call";
   if ($("liveState").textContent !== state) $("liveState").textContent = state;
   $("liveWho").textContent = c.name || phone(c.from || "");
   $("liveTake").hidden = !!c.ended;
   $("liveTake").disabled = !!c.ringing || taking === c.id;
-  $("liveNote").textContent = c.ended ? "The call is in your inbox." : behind ? "Lost the connection. These words may be behind." : c.ringing ? RINGING_YOU : refused?.id === c.id ? refused.why : "Words show up a second or two late.";
+  $("liveTake").textContent = c.mine ? "Hand off to the assistant" : "Take over the call";
+  words.hidden = !!c.mine;
+  $("liveNote").textContent = c.mine ? (behind ? "Lost the connection. This may be out of date." : refused?.id === c.id ? refused.why : "It takes a message for you, and your phone hangs up.") : c.ended ? "The call is in your inbox." : behind ? "Lost the connection. These words may be behind." : c.ringing ? RINGING_YOU : refused?.id === c.id ? refused.why : "Words show up a second or two late.";
   $("liveHide").textContent = c.ended ? "Close" : "Hide";
   if (atEnd) words.scrollTop = words.scrollHeight;
   liveClock();
@@ -1495,13 +1497,13 @@ $("liveHide").onclick = () => {
 };
 // The assistant stays on until you press 1, so nothing here can strand the caller.
 $("liveTake").onclick = async () => {
-  const { id } = liveShown();
+  const { id, mine } = liveShown();
   taking = id;
   refused = null;
   drawLive();
-  const r = await ask("POST", `/api/calls/${id}/takeover`);
+  const r = await ask("POST", `/api/calls/${id}/${mine ? "handoff" : "takeover"}`);
   taking = null;
-  if (r.ok) onAir = onAir.map((c) => (c.id === id ? { ...c, ringing: true } : c));
+  if (r.ok) onAir = mine ? onAir.filter((c) => c.id !== id) : onAir.map((c) => (c.id === id ? { ...c, ringing: true } : c));
   else refused = { id, why: r.error || "Couldn't do that. The assistant still has the call." };
   drawLive();
 };

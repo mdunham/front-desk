@@ -18,7 +18,7 @@ const OVER = "The assistant is off that call now.";
 const callOf = (env, sid) => env.CALL.get(env.CALL.idFromName(sid));
 
 // Asks Twilio for something. True if it did it, false if it clearly didn't, undefined if there's no telling.
-async function twilioApi(env, path, form) {
+export async function twilioApi(env, path, form) {
   try {
     const r = await fetch(`${env.TWILIO_URL || "https://api.twilio.com"}/2010-04-01/Accounts/${env.TWILIO_ACCOUNT_SID}/${path}`, {
       method: "POST",
@@ -27,9 +27,9 @@ async function twilioApi(env, path, form) {
       signal: AbortSignal.timeout(8000),
     });
     if (r.ok) return true;
-    console.error("take over", r.status);
+    console.error("move call", r.status);
     if (r.status < 500) return false;
-  } catch (e) { console.error("take over", e.message); }
+  } catch (e) { console.error("move call", e.message); }
 }
 
 // Matthew pressed "Take over". Only reached with a signed-in session.
@@ -60,11 +60,21 @@ export async function takeOverTwiml(env, url, params, { twiml, xml, voicemail })
 
   // The caller's own call, moved here off the assistant. If Matthew is gone, it's voicemail.
   if (path === "/takeover/caller")
-    return twiml(`<Say>Matthew is joining. One moment.</Say><Dial timeout="10" timeLimit="${CALLBACK_MINUTES * 60}" action="/takeover/ended?${q}"><Queue>${queue(n)}</Queue></Dial>`);
+    return twiml(`<Say>Matthew is joining. One moment.</Say><Dial timeout="10" timeLimit="${CALLBACK_MINUTES * 60}" action="/takeover/ended?${q}"><Queue url="/takeover/joined?${q}">${queue(n)}</Queue></Dial>`);
+  // Twilio asks this on Matthew's leg just before joining the two.
+  if (path === "/takeover/joined") {
+    await call.ownerOn().catch((e) => console.error("call not saved", e.message));
+    return twiml("");
+  }
   if (path === "/takeover/ended") {
     const joined = params.get("DialBridged") === "true" || params.get("DialCallStatus") === "completed";
     const gone = params.get("CallStatus") === "completed";
-    await call.save({ id: sid, from: params.get("From") || "", to: params.get("To") || "", ...((joined || gone) && { endedAt: Date.now() }), ...(joined && { outcome: "owner", ownerSeconds: +params.get("DialCallDuration") || 0 }) })
+    // Matthew handed the caller to the assistant, which ended this Dial.
+    if (!gone && (await call.handed())) {
+      await call.save({ ownerSeconds: +params.get("DialCallDuration") || 0 });
+      return twiml("<Redirect>/handoff</Redirect>");
+    }
+    await call.save({ id: sid, from: params.get("From") || "", to: params.get("To") || "", ...((joined || gone) && { endedAt: Date.now() }), ...(joined ? { outcome: "owner", ownerSeconds: +params.get("DialCallDuration") || 0 } : { outcome: "assistant", ownerAt: undefined }) })
       .catch((e) => console.error("call not saved", e.message));
     return twiml(joined || gone ? "<Hangup/>" : `<Say>Sorry, Matthew couldn't be connected.</Say>${voicemail()}`);
   }
