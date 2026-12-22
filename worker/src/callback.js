@@ -19,7 +19,9 @@ async function who(env, key) {
   return env.DB.prepare(`SELECT c.from_number AS number, c.to_number AS business,
       coalesce((SELECT name FROM people WHERE id = c.person_id),
         (SELECT m.name FROM messages m JOIN calls k ON k.id = m.call_id WHERE k.business_id = ?1 AND (k.person_id = c.person_id OR k.id = c.id) AND m.name IS NOT NULL ORDER BY m.created_at DESC LIMIT 1)) AS name
-    FROM calls c WHERE c.business_id = ?1 AND ${person ? "c.person_id" : "c.id"} = ?2 ORDER BY c.started_at DESC, c.id DESC LIMIT 1`)
+    FROM (SELECT id, business_id, person_id, from_number, to_number, started_at FROM calls
+      UNION ALL SELECT id, business_id, person_id, from_number, to_number, at FROM texts) c
+    WHERE c.business_id = ?1 AND ${person ? "c.person_id" : "c.id"} = ?2 ORDER BY c.started_at DESC, c.id DESC LIMIT 1`)
     .bind(BUSINESS, person ? +key.slice(1) : key).first();
 }
 

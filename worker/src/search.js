@@ -1,10 +1,13 @@
-// Search across names, numbers, messages, transcripts, notes and topic names. Every word typed has to turn up
-// somewhere in the same call. The index is kept by migrations/0003_search.sql. Topic names are read as they
+// Search across names, numbers, messages, transcripts, texts, notes and topic names. Every word typed has to
+// turn up somewhere in the same call or text. The index is kept by migrations/0003_search.sql. Topic names are read as they
 // are today, so a rename needs nothing re-indexed.
 import { BUSINESS } from "./store.js";
 import { allTopics } from "./topics.js";
 
 const SHOWN = 30, WORDS = 8;
+// Calls and texts together.
+const ITEMS = `(SELECT id, business_id, person_id, from_number, started_at FROM calls
+  UNION ALL SELECT id, business_id, person_id, from_number, at FROM texts)`;
 const UNITS = Object.fromEntries("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(" ").map((w, i) => [w, String(i)]));
 UNITS.oh = UNITS.o = "0";
 const TENS = Object.fromEntries("twenty thirty forty fifty sixty seventy eighty ninety".split(" ").map((w, i) => [w, String(i + 2)]));
@@ -92,7 +95,7 @@ export async function search(env, query) {
   const byDigits = (p, columns) => `SELECT ${columns} FROM search_docs d WHERE d.business_id = ?1 AND d.digits IS NOT NULL AND d.digits LIKE ${p.digits}`;
   const calls = (p) => [
     `${docs(p, "d.call_id")} AND d.call_id IS NOT NULL`,
-    `SELECT c.id FROM calls c WHERE c.business_id = ?1 AND c.person_id IN (${docs(p, "d.person_id")} AND d.source = 'person')`,
+    `SELECT c.id FROM ${ITEMS} c WHERE c.business_id = ?1 AND c.person_id IN (${docs(p, "d.person_id")} AND d.source = 'person')`,
     ...(p.digits ? [`${byDigits(p, "d.call_id")} AND d.call_id IS NOT NULL`] : []),
     ...(p.topics ? [`SELECT call_id FROM call_topics WHERE business_id = ?1 AND topic_id IN (SELECT value FROM json_each(${p.topics}))`] : []),
   ].join(" UNION ");
@@ -100,7 +103,7 @@ export async function search(env, query) {
       coalesce((SELECT name FROM people WHERE id = k.person_id),
         (SELECT m.name FROM messages m JOIN calls o ON o.id = m.call_id WHERE o.business_id = ?1 AND (o.person_id = k.person_id OR o.id = k.id) AND m.name IS NOT NULL ORDER BY m.created_at DESC LIMIT 1)) AS name,
       (SELECT json_group_array(t.name) FROM call_topics ct JOIN topics t ON t.id = ct.topic_id WHERE ct.business_id = ?1 AND ct.call_id = k.id) AS topics
-    FROM calls k WHERE k.business_id = ?1 ${places.map((p) => `AND k.id IN (${calls(p)})`).join(" ")}
+    FROM ${ITEMS} k WHERE k.business_id = ?1 ${places.map((p) => `AND k.id IN (${calls(p)})`).join(" ")}
     ORDER BY k.started_at DESC, k.id DESC LIMIT ${SHOWN + 1}`).bind(...binds).all();
   if (!hits.length) return { results: [] };
 
@@ -110,7 +113,7 @@ export async function search(env, query) {
   const columns = "d.id, d.call_id, d.source, d.who, d.body";
   const { results: pieces } = await env.DB.prepare(places.flatMap((p) => [`${docs(p, columns)} AND ${inCalls}`, ...(p.digits ? [`${byDigits(p, columns)} AND ${inCalls}`] : [])]).join(" UNION ")).bind(...binds).all();
   // What was said beats a message about it, and both beat the bare phone number.
-  const rank = { line: 3, note: 2, message: 1, number: 0 };
+  const rank = { line: 3, text: 3, note: 2, message: 1, number: 0 };
   const score = (d) => wanted.filter((t) => found(d.body, t).length).length * 10 + rank[d.source];
 
   return {

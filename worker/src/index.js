@@ -11,6 +11,7 @@ import { says, isCollect, LISTEN_MS, QUIET_MS } from "./collect.js";
 import { dialVoice, voiceSetup } from "./voice.js";
 import { talk } from "./talk.js";
 import { decide } from "./referee.js";
+import { incoming, saveText } from "./texts.js";
 
 const enc = new TextEncoder();
 const xml = (s) => String(s).replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -82,6 +83,20 @@ export default {
     if (url.pathname === "/callback" || url.pathname.startsWith("/callback/")) {
       try { return await callBackTwiml(env, url, p, { twiml, xml }); }
       catch (e) { console.error("call back", e.message); return twiml("<Say>Sorry, something went wrong. Goodbye.</Say><Hangup/>"); }
+    }
+    // The number's "A message comes in" address. The answer is always empty: nothing is texted from here.
+    if (url.pathname === "/sms") {
+      const t = incoming(p);
+      if (!t) return twiml("");
+      t.blocked = await within(2000, line(env, "blocked", t.from)).catch((e) => void console.error("settings", e.message));
+      try { await within(5000, saveText(env, t)); }
+      catch (e) {
+        console.error("text not saved", e.message);
+        // Emailed instead, so it isn't lost. If that fails too, Twilio is told, and logs it.
+        const sent = await email(env, `Text from ${t.from} (not saved)`, `${t.from} texted your business line, and it couldn't be saved to the inbox.\n\n${t.body || "(no words)"}`).catch(() => false);
+        if (!sent) return new Response("not saved", { status: 500 });
+      }
+      return twiml("");
     }
     const sid = p.get("CallSid") || "", to = p.get("To") || "", from = p.get("From") || "";
     // The call's own object keeps the record, then copies it to the database. Trouble here never holds up the caller.

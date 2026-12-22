@@ -7,6 +7,7 @@ import { lineApi, downloadPart, line } from "./line.js";
 import { setupApi, voiceSample } from "./setup.js";
 import { topicsApi, allTopics } from "./topics.js";
 import { talkRequest } from "./talk.js";
+import { setTextDone } from "./texts.js";
 import { callBackState, startCallBack } from "./callback.js";
 import { ringApi } from "./referee.js";
 import { nextThree, setReminder, cancelReminder, setDone } from "./reminders.js";
@@ -162,6 +163,11 @@ async function signedInApi(request, env, path, me) {
   if (message && (request.method === "PUT" || request.method === "DELETE")) {
     const done = request.method === "PUT";
     return (await setDone(env, message[1], done)) ? reply(200, { done }) : reply(404, { error: "Not found." });
+  }
+  const text = path.match(/^\/api\/messages\/((?:SM|MM)[0-9a-f]{32})\/done$/);
+  if (text && (request.method === "PUT" || request.method === "DELETE")) {
+    const done = request.method === "PUT";
+    return (await setTextDone(env, text[1], done)) ? reply(200, { done }) : reply(404, { error: "Not found." });
   }
   const one = path.match(/^\/api\/devices\/(\d{1,15})$/);
   if (path === "/api/devices" && request.method === "GET") {
