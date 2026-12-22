@@ -52,7 +52,7 @@ class SetupTest {
     }
 
     @Test fun savingKeepsWhatThisScreenDoesNotShow() {
-        val rules = """{"rules":[{"name":"Suppliers"}],"groups":[{"name":"g"}],"topicNotes":{"3":{}},"voice":"achird","own":"Old"}"""
+        val rules = """{"rules":[{"name":"Suppliers"}],"groups":[{"name":"g"}],"topicNotes":{"3":{"questions":["Which?"]}},"voice":"achird","own":"Old"}"""
         val data = editing(body(version(4, rules))).typing { copy(own = "  ", facts = facts + Fact(" ", ""), questions = listOf("Two?", " ", "One? ")) }.form.toData()
         assertEquals("Suppliers", data.getJSONArray("rules").getJSONObject(0).getString("name"))
         assertTrue(data.has("groups") && data.has("topicNotes"))

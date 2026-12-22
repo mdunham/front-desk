@@ -86,13 +86,32 @@ fun AssistantScreen(api: Api, showing: Boolean, editing: Editing?, change: (Edit
             error = problem
         }
     }
-    var callers by rememberSaveable { mutableStateOf(false) }
+    var panel by rememberSaveable { mutableStateOf("answers") }
     var notes by remember { mutableStateOf(emptyList<String>()) }
+    var tested by remember(editing?.form) { mutableStateOf<Tested?>(null) } // an answer belongs to what was asked
     val player = samplePlayer(api) { error = it }
     AssistantPanel(
         editing, busy, error, player.first, hear = player.second, retry = { again++ },
         type = { form -> now?.let { change(it.copy(form = form)) } },
-        callers = callers, pick = { callers = it },
+        panel = panel, pick = { panel = it },
+        topics = { e ->
+            Topics(e, !busy, type = { form -> change(e.copy(form = form)) }) { id, name, hint, retired ->
+                run {
+                    val reply = api.saveTopic(id, name, hint, retired)
+                    if (reply.ok) e.copy(setup = e.setup.withTopics(reply.body.getJSONArray("topics"))) to "" else api.after(e, reply)
+                }
+            }
+        },
+        test = { e ->
+            TypedTest(e, !busy, tested) { question, number, day, time ->
+                tested = null
+                run {
+                    val (next, result, problem) = api.test(e, question, number, day, time)
+                    tested = result
+                    next to problem
+                }
+            }
+        },
         rules = { e ->
             CallerRules(e, !busy, notes, type = { form -> change(e.copy(form = form)) }, describe = { text ->
                 run {
@@ -149,7 +168,8 @@ private fun samplePlayer(api: Api, failed: (String) -> Unit): Pair<String, (Stri
 fun AssistantPanel(
     editing: Editing?, busy: Boolean, error: String, playing: String, hear: (String) -> Unit, retry: () -> Unit,
     type: (Form) -> Unit, save: (Boolean) -> Unit, useAgain: (Long) -> Unit, discard: () -> Unit,
-    callers: Boolean = false, pick: (Boolean) -> Unit = {}, rules: @Composable (Editing) -> Unit = {},
+    panel: String = "answers", pick: (String) -> Unit = {}, rules: @Composable (Editing) -> Unit = {},
+    topics: @Composable (Editing) -> Unit = {}, test: @Composable (Editing) -> Unit = {},
 ) {
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -160,15 +180,19 @@ fun AssistantPanel(
                 return@Column
             }
             Text("Callers hear the published version. A draft is only for you.", style = Small, color = Muted)
-            Choices("What to set up", listOf(false to "How it answers", true to "Caller rules"), callers, true, pick)
-            if (callers) rules(editing) else Fields(editing, !busy, playing, hear, type)
+            Pick("What to set up", listOf("answers" to "How it answers", "callers" to "Caller rules", "topics" to "Topics", "test" to "Test by typing"), panel, true, pick)
+            when (panel) {
+                "callers" -> rules(editing)
+                "topics" -> topics(editing)
+                "test" -> test(editing)
+                else -> Fields(editing, !busy, playing, hear, type)
+            }
             if (editing.setup.past.isNotEmpty()) Text("Earlier versions", style = Heading)
             for (version in editing.setup.past) Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(published(version.publishedAt), Modifier.weight(1f), style = Body)
                 TextButton({ useAgain(version.id) }, Modifier.heightIn(min = 48.dp), enabled = !busy && !editing.dirty) { Text("Use again") }
             }
             if (editing.dirty && editing.setup.past.isNotEmpty()) Text("Save or discard your changes to use an earlier version.", style = Small, color = Muted)
-            Text("Topics and tests are on the website.", style = Small, color = Muted)
         }
         if (editing != null) SaveBar(editing, busy, error, save, discard)
     }

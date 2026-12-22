@@ -29,7 +29,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
-private val DAYS = listOf("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
+internal val DAYS = listOf("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
 
 @Composable
 fun CallerRules(
@@ -125,7 +125,7 @@ private fun RuleFields(setup: Setup, groups: List<String>, rule: Rule, enabled: 
         Text("The limits count every collect call accepted, under any rule.", style = Small, color = Muted)
     }
     Tick("Mark the message urgent", rule.urgent, enabled) { set(rule.copy(urgent = it)) }
-    val topics = setup.topics.filter { !it.third || it.first == rule.topic }.map { it.first to if (it.third) "${it.second} (retired)" else it.second }
+    val topics = setup.topics.filter { !it.retired || it.id == rule.topic }.map { it.id to if (it.retired) "${it.name} (retired)" else it.name }
     Pick("Tag the call with", listOf(0 to "No tag") + topics, rule.topic, enabled) { set(rule.copy(topic = it)) }
     Pick("Longest assistant call", listOf(0 to "As usual") + (1..10).map { it to "$it min" }, rule.minutes, enabled) { set(rule.copy(minutes = it)) }
 
@@ -148,7 +148,7 @@ private fun RuleFields(setup: Setup, groups: List<String>, rule: Rule, enabled: 
 }
 
 @Composable
-private fun Small(words: String, enabled: Boolean, onClick: () -> Unit) =
+internal fun Small(words: String, enabled: Boolean, onClick: () -> Unit) =
     TextButton(onClick, Modifier.heightIn(min = 48.dp), enabled = enabled) { Text(words) }
 
 @Composable
@@ -161,7 +161,7 @@ private fun Tick(words: String, on: Boolean, enabled: Boolean, change: (Boolean)
 
 /** A button that opens the list of choices. A value with no name is shown as it is, not dropped. */
 @Composable
-private fun <T> Pick(label: String, choices: List<Pair<T, String>>, chosen: T, enabled: Boolean, pick: (T) -> Unit) {
+internal fun <T> Pick(label: String, choices: List<Pair<T, String>>, chosen: T, enabled: Boolean, pick: (T) -> Unit) {
     var showing by remember { mutableStateOf(false) }
     Column {
         Text(label, style = Small, color = Muted)
@@ -176,7 +176,7 @@ private fun <T> Pick(label: String, choices: List<Pair<T, String>>, chosen: T, e
 
 /** A time as the server writes it, such as 18:00, picked on the phone's own clock. */
 @Composable
-private fun Time(label: String, value: String, enabled: Boolean, pick: (String) -> Unit) {
+internal fun Time(label: String, value: String, enabled: Boolean, pick: (String) -> Unit) {
     val context = LocalContext.current
     OutlinedButton({
         val parts = value.split(":")

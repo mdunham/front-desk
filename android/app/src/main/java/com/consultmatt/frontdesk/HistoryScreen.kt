@@ -26,6 +26,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,7 +45,7 @@ import kotlinx.coroutines.withContext
  * so one person's history is never shown under another's.
  */
 @Composable
-fun HistoryScreen(api: Api, showing: Boolean, id: String, call: String?, backTo: String, back: () -> Unit, openCall: (String) -> Unit, signedOut: () -> Unit) {
+fun HistoryScreen(api: Api, showing: Boolean, id: String, call: String?, backTo: String, back: () -> Unit, openCall: (String) -> Unit, signedOut: () -> Unit, unsaved: Boolean = false) {
     var thread by remember { mutableStateOf<History?>(null) } // only what the server has said
     var updated by remember { mutableStateOf(0L) }
     var error by remember { mutableStateOf("") }
@@ -79,17 +80,20 @@ fun HistoryScreen(api: Api, showing: Boolean, id: String, call: String?, backTo:
             again++
         }
     }
+    var fixing by rememberSaveable { mutableStateOf<String?>(null) } // the answer being fixed
+    fixing?.let { return FixScreen(api, it, unsaved, close = { fixing = null }, signedOut = signedOut) }
     HistoryPanel(
         thread, call != null, backTo, error, refused, updated, busy, back, retry = { again++ }, openCall = openCall,
         done = { message, done -> act { api.setDone(message, done) } },
         remind = { sid, at -> act { if (at == null) api.cancelReminder(sid) else api.remind(sid, at) } },
+        fix = { fixing = it },
     )
 }
 
 @Composable
 fun HistoryPanel(
     thread: History?, one: Boolean, backTo: String, error: String, refused: String, updated: Long, busy: Boolean, back: () -> Unit, retry: () -> Unit,
-    openCall: (String) -> Unit, done: (String, Boolean) -> Unit, remind: (String, Long?) -> Unit,
+    openCall: (String) -> Unit, done: (String, Boolean) -> Unit, remind: (String, Long?) -> Unit, fix: (String) -> Unit = {},
 ) {
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 8.dp)) {
@@ -117,6 +121,7 @@ fun HistoryPanel(
                     Column(Modifier.padding(horizontal = 4.dp)) {
                         Text(line.who, style = Strong, color = if (line.who == "Assistant") Blue else Muted)
                         Text(line.words, style = Body)
+                        if (line.who == "Assistant") TextButton({ fix(line.words) }, Modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(0.dp)) { Text("Fix this") }
                     }
                 }
             } else for ((heading, calls) in timeline(thread.calls)) {
