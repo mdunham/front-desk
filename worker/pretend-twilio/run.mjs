@@ -1,5 +1,5 @@
 // npm run call: call the assistant from this laptop, with no Twilio account. See README.md in this folder.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -39,7 +39,12 @@ else {
     const key = await askHidden("Your Gemini key (hidden, saved only in worker/.env.pretend on this laptop): ");
     writeFileSync(KEYS, `GEMINI_API_KEY="${key}"\n`, { mode: 0o600 });
   }
-  const worker = spawn(process.execPath, [here("../node_modules/wrangler/bin/wrangler.js"), "dev", "--ip", "127.0.0.1", "--port", WORKER, "--inspector-port", PORT + 2, "--persist-to", ".wrangler/pretend", "--show-interactive-dev-session=false",
+  const wrangler = here("../node_modules/wrangler/bin/wrangler.js");
+  if (existsSync(here("../migrations"))) { // the Worker's database, as a local copy just for pretend calls
+    const r = spawnSync(process.execPath, [wrangler, "d1", "migrations", "apply", "DB", "--local", "--persist-to", ".wrangler/pretend"], { cwd: here(".."), encoding: "utf8", env: { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" } });
+    if (r.status) { console.error("Couldn't prepare the local database.\n" + r.stdout + r.stderr); process.exit(1); }
+  }
+  const worker = spawn(process.execPath, [wrangler, "dev", "--ip", "127.0.0.1", "--port", WORKER, "--inspector-port", PORT + 2, "--persist-to", ".wrangler/pretend", "--show-interactive-dev-session=false",
     ...(vars.GEMINI_API_KEY ? [] : ["--env-file", KEYS]), ...Object.entries(vars).flatMap(([k, v]) => ["--var", `${k}:${v}`])],
     { cwd: here(".."), stdio: ["ignore", "inherit", "inherit"], env: { ...process.env, WRANGLER_SEND_METRICS: "false" } });
   worker.on("exit", () => { console.error("The Worker stopped, so this is stopping too."); process.exit(1); });
