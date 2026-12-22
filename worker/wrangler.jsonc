@@ -2,6 +2,7 @@
   "name": "frontdesk",
   "main": "src/index.js",
   "compatibility_date": "2026-06-01",
+  "preview_urls": false, // an upload would otherwise put each version at its own public address
   "durable_objects": { "bindings": [{ "name": "CALL", "class_name": "Call" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Call"] }],
   "d1_databases": [{ "binding": "DB", "database_name": "frontdesk", "database_id": "9b683f7d-3639-47c2-b7f4-34615a21c35b" }],
