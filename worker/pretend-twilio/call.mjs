@@ -189,6 +189,7 @@ const verbs = {
         let frame = Buffer.alloc(0);
         while (queue.length && frame.length < FRAME) {
           if (queue[0].mark !== undefined) { if (frame.length) break; echo(queue.shift().mark); continue; }
+          if (queue[0].digits !== undefined) { if (frame.length) break; const { digits } = queue.shift(); this.log(`The Worker pressed ${digits}. The caller hears the tone.`); this.send({ do: "tone", digits }); continue; }
           const take = queue[0].sound.subarray(0, FRAME - frame.length);
           frame = Buffer.concat([frame, take]);
           queue[0].sound = queue[0].sound.subarray(take.length);
@@ -202,6 +203,7 @@ const verbs = {
       if (m.streamSid !== streamSid) return this.log("PROBLEM: the Worker sent a message with the wrong streamSid. Twilio ignores it.");
       if (m.event === "media") queue.push({ sound: Buffer.from(m.media.payload, "base64") });
       else if (m.event === "mark") queue.push({ mark: m.mark.name });
+      else if (m.event === "dtmf") /^[0-9A-D*#wW]+$/.test(m.dtmf?.digits) ? queue.push({ digits: m.dtmf.digits }) : this.log("PROBLEM: the Worker sent a key press Twilio wouldn't accept (it needs dtmf.digits).");
       else if (m.event === "clear") { const marks = queue.filter((q) => q.mark !== undefined); queue = []; this.send({ do: "clear" }); marks.forEach((q) => echo(q.mark)); }
       else this.log(`PROBLEM: the Worker sent “${m.event}”, which pretend Twilio doesn't know.`);
     });

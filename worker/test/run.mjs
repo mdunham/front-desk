@@ -13,6 +13,7 @@ import { setupTests, builtInCall } from "./setup.mjs";
 import { matchingTests, explainTests, rulesTests } from "./rules.mjs";
 import { describeTests } from "./describe.mjs";
 import { topicsTests } from "./topics.mjs";
+import { collectRuleTests, collectTests } from "./collect.mjs";
 const TOKEN = "test-token", PORT = 8799, BASE = `http://127.0.0.1:${PORT}`, emails = [];
 let script = "ok", fails = 0, seen = {}, usage = null, refused = 0;
 const ok = (n, c, x = "") => { console.log(c ? "PASS" : "FAIL", n, c ? "" : x); if (!c) fails++; };
@@ -39,7 +40,7 @@ mock.on("upgrade", (q, s, h) => script === "down" ? s.end("HTTP/1.1 503 no\r\n\r
         say({ serverContent: { turnComplete: true } });
         return say({ toolCall: { functionCalls: ["phone assistants", "Pizza", "Old work"].map((topic, i) => ({ id: `t${i}`, name: "set_topic", args: { topic } })) } });
       }
-      if (seen.audio === 5) {
+      if (seen.audio === 5 && script !== "hold") { // "hold": the test sends what the voice hears itself
         if (script === "slow") await wait(700);
         if (script === "stall" || script === "nudge") await wait(1500); // the caller speaks after the greeting
         say({ serverContent: { inputTranscription: { text: "My name is Joe <b>" } } });
@@ -98,6 +99,7 @@ async function call(kind, { hangup, key, keyOnMark } = {}) {
 try {
   matchingTests(ok);
   explainTests(ok);
+  collectRuleTests(ok);
   ok("unsigned request refused", (await post("/voice", mk(), false)).status === 403);
   ok("made-up audio link refused", await new Promise((r) => { const w = new WebSocket(`ws://127.0.0.1:${PORT}/media/CA${"a".repeat(32)}/${"b".repeat(40)}`); w.on("open", () => r(false)); w.on("error", () => r(true)); }));
   let q = mk(), v = await post("/voice", q); sids.ring = q.CallSid;
@@ -190,6 +192,7 @@ try {
   await rulesTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), post, mk, seen: () => seen });
   await describeTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), writer });
   await topicsTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), post, mk, call, seen: () => seen });
+  await collectTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), post, mk, seen: () => seen, hold: () => (script = "hold") });
 } catch (e) { fails++; console.log("FAIL crashed", e, log.slice(-2500)); }
 try { process.kill(-srv.pid); } catch {}
 console.log(fails ? `\n${fails} failed\n${log.slice(-1500)}` : "\nAll passed"); process.exit(fails ? 1 : 0);

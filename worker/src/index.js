@@ -7,6 +7,7 @@ import { sendReminders } from "./reminders.js";
 import { callBackTwiml } from "./callback.js";
 import { line, runLine, pausedEmail } from "./line.js";
 import { phoneCost, reportedCost, guessedCost } from "./prices.js";
+import { says, isCollect, LISTEN_MS, QUIET_MS } from "./collect.js";
 
 const enc = new TextEncoder();
 const xml = (s) => String(s).replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -135,6 +136,8 @@ export default {
     if (url.pathname === "/after") {
       const how = await env.CALL.get(env.CALL.idFromName(sid)).outcome();
       if (how === "done") return twiml("<Hangup/>");
+      // A collect call that wasn't accepted. 0 still tries Matthew.
+      if (how === "collect" || how === "limit") return twiml(ruleVoicemail());
       return twiml(ringOwner(env, to, sid, how === "transfer" ? "Connecting you now." : "Sorry, I'm having trouble. Let me ring Matthew."));
     }
     if (url.pathname === "/dialed") {
@@ -283,7 +286,8 @@ export class Call extends DurableObject {
       if (this.over) return this.twilio.close(1000, "done"); // the voice already failed, so ring the owner
       for (const o of this.outbox.splice(0)) this.play(o);
       this.timers.push(
-        setTimeout(() => this.spoke || this.finish("failed"), 8000),
+        // While it's listening to a recording it says nothing on purpose.
+        setTimeout(() => this.spoke || (this.ready && this.listening) || this.finish("failed"), 8000),
         setInterval(() => this.watch(), 1000), // clearTimeout stops this too
         setTimeout(() => this.tell("The call has reached its time limit. Say so kindly, offer that Matthew will call back, say goodbye, then call end_call."), limit),
         setTimeout(() => this.finish("done"), limit + 30e3),
@@ -293,7 +297,7 @@ export class Call extends DurableObject {
       const heard = decodeMulaw(fromB64(m.media.payload));
       if (heard.reduce((a, x) => a + Math.abs(x), 0) / heard.length > 400) {
         this.lastVoice = this.callerAt = Date.now();
-        if (Date.now() > this.playingUntil) this.owe();
+        if (Date.now() > this.playingUntil && !this.listening) this.owe();
       }
       this.pending.push(...pcmBytes(this.up.run(heard)));
       if (this.pending.length >= 1280) { // 40 ms, the most Google suggests for low delay
@@ -303,6 +307,7 @@ export class Call extends DurableObject {
       }
     } else if (m.event === "dtmf" && m.dtmf?.digit === "0") this.finish("transfer"); // no waiting, even if a goodbye is playing
     else if (m.event === "mark" && m.mark.name === "leave") this.finish(this.leaving);
+    else if (m.event === "mark" && m.mark.name === "pressed") this.greet();
     else if (m.event === "stop") this.finish("done");
   }
 
@@ -357,6 +362,13 @@ export class Call extends DurableObject {
   // The voice can stall without closing its connection. Nudge it once, then ring the owner.
   watch() {
     const now = Date.now();
+    // A recording that goes quiet, or never says the words, is treated as an ordinary caller.
+    if (this.collect === "listening") {
+      const quiet = now - Math.max(this.answered, this.readyAt, this.callerAt || 0) >= QUIET_MS;
+      if (this.ready && (quiet || now - this.answered >= LISTEN_MS)) this.greet();
+      return;
+    }
+    if (this.listening) return;
     if (this.talking && now > this.playingUntil + 3000) this.owe(); // a sentence that never finished
     if (!this.owed || this.leaving || now < this.playingUntil) return;
     if (this.nudged) return void (now - this.nudged > 5000 && this.finish("failed"));
@@ -366,6 +378,42 @@ export class Call extends DurableObject {
     this.nudged = now;
     this.send({ realtimeInput: { text: "The caller is waiting. Answer them now in one short sentence." } });
   }
+  // Not yet greeted, because this may be a recording: it listens, and nothing it says is played.
+  get listening() { return this.collect === "listening" || this.collect === "pressing"; }
+  greet() {
+    if (!this.listening || this.over) return;
+    this.collect = "greeted";
+    this.muted = this.busy; // the rest of a turn it began while listening is still not played
+    this.owed = this.nudged = undefined;
+    this.cut = false;
+    this.tell(`Greet the person on the line now, with exactly: "${this.plan.greeting}"`);
+    this.timers.push(setTimeout(() => this.spoke || this.finish("failed"), 8000));
+  }
+  // Words from the caller's side, in the first 45 seconds.
+  hearRecording(text) {
+    if (Date.now() - (this.answered || Date.now()) > LISTEN_MS) return;
+    this.heard = ((this.heard || "") + text).slice(-2000);
+    if (this.collect === "listening" && says(this.heard, this.plan.accept.words)) this.press();
+    else if (!this.plan.accept && isCollect(this.heard)) {
+      this.refused = "refused";
+      this.play({ event: "clear" });
+      this.finish("collect");
+    }
+  }
+  press() {
+    this.collect = "pressing"; // before any waiting, so the words heard again can't press again
+    const { key, perDay, perMonth } = this.plan.accept;
+    this.ctx.waitUntil((async () => {
+      const room = await within(3000, (async () => line(this.env, "accept", (await this.record()).id, perDay, perMonth))())
+        .catch((e) => void console.error("collect", e.message));
+      if (this.over) return; // they hung up, or pressed 0
+      if (!room?.ok) { this.refused = "limit"; return this.finish("limit"); }
+      this.play({ event: "dtmf", dtmf: { digits: key } });
+      this.play({ event: "mark", mark: { name: "pressed" } });
+      this.keep({ outcome: "assistant", collect: "accepted" });
+      this.timers.push(setTimeout(() => this.greet(), 5000)); // if Twilio never says the tone finished
+    })());
+  }
   play(o) {
     if (!this.stream) return void this.outbox.push(o);
     try { this.twilio.send(JSON.stringify({ streamSid: this.stream, ...o })); } catch {}
@@ -374,17 +422,27 @@ export class Call extends DurableObject {
     const last = this.lines.at(-1);
     if (last?.who === who) last.text += text; else this.lines.push({ who, text, at: Date.now() });
   }
-  keep(more) { this.ctx.waitUntil(this.save({ lines: this.lines, messages: this.messages, ...(this.plan && { version: this.plan.version, rule: this.plan.rule, ...(this.plan.topic && { ruleTopic: this.plan.topic }) }), ...(this.topics?.length && { topics: this.topics }), ...more }).catch((e) => console.error("call not saved", e.message))); }
+  keep(more) { this.ctx.waitUntil(this.save({ lines: this.lines, messages: this.messages, ...(this.plan && { version: this.plan.version, rule: this.plan.rule, ...(this.plan.topic && { ruleTopic: this.plan.topic }) }), ...(this.topics?.length && { topics: this.topics }), ...(this.refused && { collect: this.refused }), ...more }).catch((e) => console.error("call not saved", e.message))); }
 
   fromGemini(m) {
     if (m.usageMetadata) this.voiceCost = (this.voiceCost || 0) + reportedCost(m.usageMetadata);
     if (this.over) return;
     if (m.setupComplete) {
       this.ready = true;
-      this.tell(`A caller just connected. Greet them with exactly: "${this.plan.greeting}"`);
+      this.readyAt = Date.now();
+      // Kept from the first try if the voice has to be reconnected.
+      if (this.plan.accept) this.collect ??= "listening";
+      if (!this.listening) this.tell(`A caller just connected. Greet them with exactly: "${this.plan.greeting}"`);
     }
     const c = m.serverContent;
-    if (c) {
+    if (c && (this.listening || this.muted)) {
+      // Heard and written down, but none of its answer reaches the line, and nothing clears the key press.
+      if (c.modelTurn || c.outputTranscription) this.busy = true;
+      if (c.interrupted || c.turnComplete) this.busy = this.muted = false;
+      if (c.inputTranscription?.text) { this.note("Caller", c.inputTranscription.text); this.hearRecording(c.inputTranscription.text); }
+    } else if (c) {
+      if (c.modelTurn || c.outputTranscription) this.busy = true;
+      if (c.interrupted || c.turnComplete) this.busy = false;
       if (c.interrupted || c.turnComplete) this.talking = false;
       // A finished turn owes nothing. One that was cut off doesn't count: the caller is still waiting.
       if (c.interrupted) this.cut = true;
@@ -400,6 +458,9 @@ export class Call extends DurableObject {
         this.nudged = undefined;
         // Text can trail the audio. Words that arrive while we're still talking aren't a new question.
         if (Date.now() >= this.playingUntil) this.owe();
+        // Only calls from numbers nobody listed for accepting. Listed ones had their chance before the greeting.
+        if (!this.plan.accept) this.hearRecording(c.inputTranscription.text);
+        if (this.over) return;
       }
       if (c.outputTranscription?.text) this.note("Assistant", c.outputTranscription.text);
       for (const part of c.modelTurn?.parts || []) {
@@ -417,7 +478,8 @@ export class Call extends DurableObject {
     if (m.toolCall) {
       const functionResponses = m.toolCall.functionCalls.map((f) => {
         let result = "ok";
-        if (f.name === "save_message") { this.messages.push({ ...f.args, answers: answered(f.args?.answers, this.plan?.questions), ...(this.plan?.urgent && { urgent: true }), at: Date.now() }); this.keep(); result = "Saved. Tell the caller Matthew will get it."; }
+        if (this.listening || this.muted) result = "Not yet. Stay quiet until you're told to greet.";
+        else if (f.name === "save_message") { this.messages.push({ ...f.args, answers: answered(f.args?.answers, this.plan?.questions), ...(this.plan?.urgent && { urgent: true }), at: Date.now() }); this.keep(); result = "Saved. Tell the caller Matthew will get it."; }
         else if (f.name === "transfer_to_owner") this.leave("transfer");
         else if (f.name === "end_call") this.leave("done");
         else if (f.name === "set_topic") result = this.setTopic(f.args?.topic);
@@ -425,7 +487,7 @@ export class Call extends DurableObject {
         return { id: f.id, name: f.name, response: { result } };
       });
       // Tagging is silent bookkeeping, so it never counts as something the caller is waiting to hear about.
-      if (m.toolCall.functionCalls.some((f) => f.name !== "set_topic")) this.owe();
+      if (!this.listening && m.toolCall.functionCalls.some((f) => f.name !== "set_topic")) this.owe();
       this.send({ toolResponse: { functionResponses } });
     }
     if (m.goAway) this.tell("The line is about to drop. Wrap up in one sentence, then call end_call.");
@@ -457,7 +519,7 @@ export class Call extends DurableObject {
       try { this.gemini?.close(1000, "done"); } catch {}
       const now = Date.now(), since = (t) => Math.round((now - t) / 1000);
       const paidSeconds = Math.ceil((now - this.began) / 1000);
-      this.keep({ endedAt: now, paidSeconds, voiceCost: this.ready ? Math.round(this.voiceCost || guessedCost(paidSeconds)) : 0, ...(this.answered && { assistantEnded: how, assistantSeconds: since(this.answered) }) });
+      this.keep({ endedAt: now, paidSeconds, voiceCost: this.ready ? Math.round(this.voiceCost || guessedCost(paidSeconds)) : 0, ...(this.answered && { assistantEnded: how === "collect" || how === "limit" ? "done" : how, assistantSeconds: since(this.answered), ...(this.refused && { outcome: "assistant" }) }) });
       if (this.answered) await this.report(how);
     })());
   }
@@ -468,10 +530,11 @@ export class Call extends DurableObject {
     const label = { name: "Name", callback: "Call back", business: "Business", reason: "Needs", best_time: "Best time" };
     const body = [
       ...this.messages.map((m) => (m.urgent ? "URGENT\n" : "") + Object.keys(label).filter((k) => m[k]).map((k) => `${label[k]}: ${m[k]}`).concat((m.answers || []).map((a) => `${a.question}\n  ${a.answer}`)).join("\n")),
-      `Caller ID: ${this.from || "unknown"}\nLength: ${Math.floor(secs / 60)}m ${secs % 60}s\nEnded: ${{ done: "normally", transfer: "asked for you, so it rang your cell", failed: "assistant had a problem, so it rang your cell" }[how]}${gaps.length ? `\nReply delay: ${sec(gaps[gaps.length >> 1])} typical, ${sec(gaps.at(-1))} slowest (add about half a second for the phone network)` : ""}`,
+      `Caller ID: ${this.from || "unknown"}\nLength: ${Math.floor(secs / 60)}m ${secs % 60}s\nEnded: ${{ done: "normally", transfer: "asked for you, so it rang your cell", failed: "assistant had a problem, so it rang your cell", collect: "collect call, not accepted", limit: "collect call, not accepted: your limit is used up, or couldn't be checked" }[how]}${gaps.length ? `\nReply delay: ${sec(gaps[gaps.length >> 1])} typical, ${sec(gaps.at(-1))} slowest (add about half a second for the phone network)` : ""}`,
       "TRANSCRIPT\n" + (this.lines.map((l) => `${l.who}: ${l.text.trim()}`).join("\n") || "(nothing said)"),
     ].join("\n\n");
     const who = this.messages[0]?.name || this.from || "unknown caller";
+    if (this.refused) return void (await email(this.env, `Collect call, not accepted, from ${who}`, body));
     await email(this.env, `${urgent ? "URGENT: " : ""}${this.messages.length ? "Message" : how === "failed" ? "Problem on a call" : "Call"} from ${who}`, body);
   }
 }

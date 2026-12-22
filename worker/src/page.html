@@ -395,6 +395,8 @@ const long = (s) => (s ? `, ${s < 60 ? `${s} sec` : `${Math.round(s / 60)} min`}
 function label(c, tookMessage, voicemailSeconds) {
   if (c.blocked) return [`Blocked caller${voicemailSeconds ? `, voicemail${long(voicemailSeconds)}` : ""}`, ""];
   if (c.fresh) return ["Just called", ""];
+  if (c.collect === "accepted") return [`Collect call accepted${tookMessage ? ", message taken" : ""}${long(c.assistantSeconds)}`, "blue"];
+  if (c.collect) return [`Collect call, not accepted${c.collect === "limit" ? " (limit used up)" : ""}`, "red"];
   if (c.outcome === "owner") return [`You talked${long(c.ownerSeconds)}`, "black"];
   if (c.outcome === "assistant") return [`${tookMessage ? "Assistant took a message" : "Assistant answered"}${long(c.assistantSeconds)}`, "blue"];
   if (c.outcome === "voicemail") return [`Voicemail${long(voicemailSeconds)}`, "red"];
@@ -823,6 +825,15 @@ function ruleRow(rule) {
   const from = make("input", { type: "time", value: when.from || "" }), to = make("input", { type: "time", value: when.to || "" });
   const answer = select(ANSWER, then.answer);
   const [urgent, urgentRow] = check("Mark the message urgent", !!then.urgent);
+  const [accepts, acceptsRow] = check("Press a key to accept their collect call", !!then.accept);
+  const key = make("input", { value: then.accept?.key ?? "1", maxLength: 1, inputMode: "tel" });
+  const heard = make("input", { value: then.accept?.words ?? "", maxLength: 80, placeholder: "to accept" });
+  const count = (n, most) => select(Array.from({ length: most }, (_, i) => [String(i + 1), String(i + 1)]), String(n));
+  const perDay = count(then.accept?.perDay ?? 1, 5), perMonth = count(then.accept?.perMonth ?? 5, 31);
+  const accepting = make("div", {}, make("p", { className: "faked", textContent: "Accepting may cost you money, so use a prepaid account with automatic refill off. The assistant answers these callers first and listens before it speaks. Asking for you still rings your cell, but adding you may end a collect call." }),
+    field("Key to press", key), field("Words the recording says", heard), field("Most to accept in a day", perDay), field("Most in a month", perMonth),
+    make("span", { className: "quiet", textContent: "The limits count every collect call accepted, under any rule." }));
+  const acceptField = make("div", {}, acceptsRow, accepting);
   const topic = select([], "");
   const setTopics = (value) => {
     const usable = setup.topics.filter((t) => !t.retired || String(t.id) === value);
@@ -865,7 +876,7 @@ function ruleRow(rule) {
     make("div", { className: "row" }, small("Move up", "Move this rule up", () => move(-1)), small("Move down", "Move this rule down", () => move(1)), onOff,
       small("Remove", "Remove this rule", () => { item.remove(); edited(); })),
     field("Who", who), numbersField, groupField, field("When", timed), hours,
-    field("Who answers", answer), urgentRow, field("Tag the call with", topic), field("Longest assistant call", minutes),
+    field("Who answers", answer), acceptField, urgentRow, field("Tag the call with", topic), field("Longest assistant call", minutes),
     make("h2", { textContent: "What changes for them" }), faked,
     field("Voice", voice), field("Opening words", open), field("Closing words", close), field("How it sounds", tone), field("How much it says", talk), field("When a caller pauses", pause),
     field("How to come across", manner), field("Your instructions", own), ...facts.all, ...questions.all);
@@ -875,6 +886,9 @@ function ruleRow(rule) {
     numbersField.hidden = who.value !== "numbers";
     groupField.hidden = who.value !== "group";
     hours.hidden = !timed.value;
+    acceptField.hidden = who.value !== "numbers";
+    accepting.hidden = !accepts.checked;
+    answer.disabled = who.value === "numbers" && accepts.checked; // the assistant has to hear the recording
     facts.holder.hidden = !facts.box.checked;
     questions.holder.hidden = !questions.box.checked;
     faked.hidden = !["numbers", "group"].includes(who.value) || !(open.value.trim() || close.value.trim() || manner.value.trim() || own.value.trim() || facts.box.checked || questions.box.checked);
@@ -883,7 +897,7 @@ function ruleRow(rule) {
     title.textContent = `${name.value.trim() || "New rule"}${off ? " (off)" : ""}`;
     const n = lines(numbers.value).length;
     const whom = who.value === "numbers" ? (n === 1 ? lines(numbers.value)[0] : `${n} numbers`) : who.value === "group" ? group.value || "a group" : WHO.find(([v]) => v === who.value)[1];
-    about.textContent = [whom, timed.value ? "certain times" : "always", answer.value ? ANSWER.find(([v]) => v === answer.value)[1].toLowerCase() : "", urgent.checked ? "urgent" : ""].filter(Boolean).join(", ");
+    about.textContent = [whom, timed.value ? "certain times" : "always", answer.value ? ANSWER.find(([v]) => v === answer.value)[1].toLowerCase() : "", urgent.checked ? "urgent" : "", who.value === "numbers" && accepts.checked ? "accepts collect calls" : ""].filter(Boolean).join(", ");
   }
   item.addEventListener("input", look);
   item.addEventListener("change", look);
@@ -912,6 +926,12 @@ function ruleRow(rule) {
     if (minutes.value) changes.minutes = +minutes.value;
     if (pause.value) changes.pauseMs = +pause.value;
     if (urgent.checked) changes.urgent = true;
+    if (accepts.checked && whom.numbers) {
+      if (!/^[0-9*#]$/.test(key.value.trim())) stop("the key to press is one of 0 to 9, * or #.");
+      if (heard.value.trim().length < 4) stop("type words the recording says, such as \"to accept\".");
+      delete changes.answer;
+      changes.accept = { key: key.value.trim(), words: heard.value.trim(), perDay: +perDay.value, perMonth: +perMonth.value };
+    }
     if (topic.value) changes.topic = +topic.value;
     if (facts.box.checked) {
       changes.facts = [...facts.rows.children].map((i) => ({ title: i.querySelector("input").value.trim(), text: i.querySelector("textarea").value.trim() })).filter((f) => f.title || f.text);

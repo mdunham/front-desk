@@ -1,7 +1,8 @@
 // Checks pretend Twilio itself: starts "npm run call" with a stand-in voice, and plays the part of its page.
 import { spawn } from "node:child_process";
 import { WebSocketServer, WebSocket } from "ws";
-import { parse, sign } from "../pretend-twilio/call.mjs";
+import { createServer } from "node:http";
+import { parse, sign, Call } from "../pretend-twilio/call.mjs";
 let fails = 0, voice, m;
 const ok = (n, c, x = "") => { console.log(c ? "PASS" : "FAIL", n, c ? "" : x); if (!c) fails++; };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -11,6 +12,23 @@ const until = async (f, ms = 12000) => { for (const t = Date.now(); Date.now() -
 ok("signs like Twilio's documented example", sign("12345", "https://example.com/myapp.php?foo=1&bar=2", { CallSid: "CA1234567890ABCDE", Caller: "+14158675310", Digits: "1234", From: "+14158675310", To: "+18005551212" }) === "L/OH5YylLD5NRKLltdqwSvS0BnU=");
 ok("reads TwiML", (([d]) => d.name === "Dial" && d.kids[0].text === "+1 & 2" && d.attrs.action === "/a?x=1&y='")(parse(`<?xml version="1.0"?><Response><Dial action="/a?x=1&amp;y=&#39;"><Number>+1 &#38; 2</Number></Dial></Response>`)));
 let bad; try { parse("<Response><Say>hi</Response>"); } catch (e) { bad = e.message; } ok("refuses broken TwiML", /12100/.test(bad));
+
+// A key pressed by the Worker reaches the caller, in order, and only in the form Twilio accepts.
+{
+  const line = new WebSocketServer({ port: 9144 }).on("connection", (w) => w.on("message", (d) => {
+    const x = JSON.parse(d);
+    if (x.event !== "start") return;
+    const to = (o) => w.send(JSON.stringify({ streamSid: x.streamSid, ...o }));
+    to({ event: "dtmf", dtmf: { digit: "9" } }); to({ event: "dtmf", dtmf: { digits: "1" } }); to({ event: "mark", mark: { name: "pressed" } });
+    w.on("message", (e) => JSON.parse(e).event === "mark" && w.close());
+  }));
+  const hook = createServer((q, r) => r.writeHead(200, { "content-type": "text/xml" }).end(q.url === "/voice" ? '<Response><Connect><Stream url="ws://127.0.0.1:9144/"/></Connect></Response>' : "<Response/>")).listen(9145);
+  const seen = [], call = new Call({ webhook: "http://127.0.0.1:9145/voice", token: "t", from: "+16205550111", to: "+16205550999", send: (x) => Buffer.isBuffer(x) || seen.push(x) });
+  await call.start();
+  ok("plays a key the Worker presses", seen.some((x) => x.do === "tone" && x.digits === "1") && seen.some((x) => /pressed 1/.test(x.text)), JSON.stringify(seen));
+  ok("refuses a key press Twilio wouldn't accept", seen.some((x) => /needs dtmf.digits/.test(x.text)) && !seen.some((x) => x.digits === "9"));
+  hook.close(); line.close();
+}
 
 const gemini = new WebSocketServer({ port: 9143 }).on("connection", (w) => {
   voice = { audio: 0, w, say: (o) => w.send(JSON.stringify(o)) };

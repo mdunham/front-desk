@@ -82,7 +82,7 @@ async function tryNumber(env, body) {
 // `call` is { from, to }. The assistant only ever sees the result, never the rules or their names.
 export function planFor(env, version, call, now = Date.now(), before, topics = []) {
   const data = clean(version?.data), rule = matchRule(data, call, now, before);
-  const { answer = null, urgent = false, minutes = null, topic = null, ...changes } = rule?.then ?? {};
+  const { answer = null, urgent = false, minutes = null, topic = null, accept = null, ...changes } = rule?.then ?? {};
   const p = { ...profile, ...data, ...changes };
   const on = topics.filter((t) => !t.retired).map((t) => ({ ...t, facts: data.topicNotes?.[t.id]?.facts ?? [], questions: data.topicNotes?.[t.id]?.questions ?? [] }));
   // A topic's questions are numbered after the usual ones, and only asked on calls about it.
@@ -90,7 +90,8 @@ export function planFor(env, version, call, now = Date.now(), before, topics = [
   return {
     version: version?.id ?? null,
     rule: rule?.name ?? null,
-    answer, urgent, minutes,
+    // A recording can't be left ringing Matthew's cell, so the assistant takes these first.
+    answer: accept ? "assistant" : answer, accept, urgent, minutes,
     topic: on.some((t) => t.id === topic) ? topic : null,
     topics: on.map(({ id, name }) => ({ id, name })),
     greeting: greeting(p),

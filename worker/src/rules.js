@@ -2,6 +2,7 @@
 // Caller ID can be faked, so a rule changes how a call goes, never what a caller is trusted with.
 import { personNumber } from "./store.js";
 import { inCentral } from "./reminders.js";
+import { validAccept } from "./collect.js";
 
 export const ANSWERS = ["ring", "assistant", "voicemail"]; // who answers first. Asking for a person still works.
 export const KINDS = ["returning", "first", "withheld"];
@@ -23,8 +24,12 @@ export const validGroups = (v) => Array.isArray(v) && v.length <= 20 && v.every(
 // `fields` checks the parts of the setup a rule may replace.
 export const validRules = (v, fields) => Array.isArray(v) && v.length <= 50 && JSON.stringify(v).length <= 30000 && v.every((r) =>
   only(r, ["name", "off", "who", "when", "then"]) && name(r.name) && (r.off === undefined || typeof r.off === "boolean") && who(r.who)
-  && (r.when === undefined || when(r.when)) && object(r.then) && Object.entries(r.then).every(([k, x]) =>
+  && (r.when === undefined || when(r.when)) && object(r.then)
+  // Accepting is only for exact numbers, never a group or a kind of caller, and the assistant has to answer.
+  && (r.then.accept === undefined || (!!r.who.numbers && [undefined, "assistant"].includes(r.then.answer)))
+  && Object.entries(r.then).every(([k, x]) =>
     k === "answer" ? ANSWERS.includes(x)
+    : k === "accept" ? validAccept(x)
     : k === "urgent" ? typeof x === "boolean"
     : k === "topic" ? Number.isInteger(x) && x > 0
     : k === "minutes" ? Number.isInteger(x) && x >= 1 && x <= 10
