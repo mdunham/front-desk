@@ -43,6 +43,32 @@ class Api(private val jar: Jar, private val server: String = SERVER) {
     /** Says which way, so a tap on an old screen can't flip the line back. */
     fun setLineOff(off: Boolean) = ask("PUT", "/api/line", JSONObject().put("name", "off").put("value", off))
 
+    fun setup() = ask("GET", "/api/setup")
+
+    /** [base] is the draft the screen was showing, so it can't save over newer work. */
+    fun saveDraft(data: JSONObject, base: Long?) = ask("PUT", "/api/setup/draft", JSONObject().put("data", data).put("base", base ?: JSONObject.NULL))
+    fun publish(draft: Long) = ask("POST", "/api/setup/publish", JSONObject().put("draft", draft))
+    fun useAgain(version: Long) = ask("POST", "/api/setup/versions/$version/live")
+
+    /** A saved sample of one voice, or nothing if it didn't come. */
+    fun voiceSample(id: String): ByteArray? {
+        val session = jar.get(SESSION) ?: return null
+        return try {
+            val http = URL("$server/api/voices/$id").openConnection() as HttpURLConnection
+            try {
+                http.connectTimeout = 15_000
+                http.readTimeout = 20_000
+                http.instanceFollowRedirects = false
+                http.setRequestProperty("Cookie", "$SESSION=$session")
+                if (http.responseCode == 200) http.inputStream.use { it.readBytes() } else null
+            } finally {
+                http.disconnect()
+            }
+        } catch (e: IOException) {
+            null
+        }
+    }
+
     /** Signs out this phone on the server too. */
     fun signOut(): Reply {
         val list = ask("GET", "/api/devices")

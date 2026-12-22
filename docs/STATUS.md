@@ -2,8 +2,8 @@
 
 Keep this under 60 lines. Replace old lines instead of adding to them.
 
-**Phase:** 4 started (4.1); 5 done except 5.13; 6 started (phase 1 waits on 1.4, which needs Matthew)
-**Next item:** 3.2 (bare Android app; waits on Matthew). Next free: 5.13 (in `android/`, see its README; more than one pull request). 2.7 waits on Matthew
+**Phase:** 4 started (4.1); 5 done except 5.13b to d; 6 started (phase 1 waits on 1.4, which needs Matthew)
+**Next item:** 3.2 (bare Android app; waits on Matthew). Next free: 5.13b (caller rules in `android/`; then 5.13c topics, fix and typed test, 5.13d talk to the draft). 2.7 waits on Matthew
 
 ## Waiting on Matthew
 
@@ -17,20 +17,20 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 Nothing here has taken a real call yet.
 - [ ] Android app (4.1a): install it, sign in with the emailed code, see the inbox, turn the line off and on. Then open a caller, read a transcript, tap Done, Reopen and the reminder button, and use Android's back gesture. So far it has only run on a computer.
 - [ ] Android app (4.1c): search; turn alerts on (M circle), leave a message from another phone, and see the alert within 15 minutes or so, with the app closed and after a restart. Samsung may delay it.
+- [ ] Android app (5.13a): Assistant tab. Change the greeting, publish, and check the website shows it. Tap Hear on a voice (playing sound has not been tried). Turn the phone with unsaved typing and check it stays.
 - [ ] Referee: hang up while the cell is still ringing, and check no assistant starts. "Let assistant answer" from an app moves a ringing call (needs the 3.2 app).
 - [ ] Collect calls: whether one reaches a Twilio number at all, whether Google writes down a recording's words while the assistant stays quiet, and whether the service accepts the tone. A listed caller who talks without a 4-second pause hears no greeting for up to 45 seconds.
-- [ ] Pressing 0 while the assistant talks rings Matthew, and a 3 PM reminder email arrives from the uploaded Worker.
-- [ ] Off switch: turn the line off, call, and hear voicemail with no ring on your cell.
+- [ ] Pressing 0 while the assistant talks rings Matthew, and a 3 PM reminder email arrives from the uploaded Worker. Off switch: turn the line off, call, and hear voicemail with no ring on your cell.
 - [ ] Describe a rule: it has only met a pretend model. Try one with the real Google key and read the form (`worker/src/describe.js`).
 - [ ] Call back: the cell rings, pressing 1 connects, the other phone shows the business number, and the cell's voicemail never connects anyone.
 - [ ] The cost estimate: after the first real calls, compare the Business line screen with the Twilio and Google bills. How often Google reports usage during a call is a guess until then (`reportedCost` in `worker/src/prices.js`).
-- [ ] With the real Google key. Test by typing: the three answers read like the assistant. Fix this answer: it picks the right fact and spots one that disagrees.
-- [ ] Talk to the draft: with the real Google key, on a laptop and on the phone, check you hear it, it hears you, and it doesn't hear itself.
+- [ ] With the real Google key. Test by typing: the three answers read like the assistant. Fix this answer: it picks the right fact and spots one that disagrees. Talk to the draft: with the real Google key, on a laptop and on the phone, check you hear it, it hears you, and it doesn't hear itself.
 - [ ] Texts: text the business number from another phone and see it in the inbox. Text STOP, then START. Receiving may work before texting registration is approved; unproven.
 - [ ] The stall watchdog's timing (nudge after 6 quiet seconds, ring Matthew 5 seconds later).
 
 ## Finished
 
+- 5.13a: the app's Assistant tab (voice, greeting, personality, facts, questions, draft, publish, earlier versions), using the web page's requests. Tested with unit tests and by publishing from the screen against a local Worker (Dec 22, 2026)
 - 4.6, the part that can work today: on a bad connection the inbox, history and line screens say when they were last updated, web and Android. A web read gives up after 20 seconds and tries again when the signal is back. Saved drafts go with 4.2 (notes) and 6.2 (texts), and "answered on your laptop" with 4.4. Tested in `npm test`, Android unit tests and a browser (Dec 22, 2026)
 - 4.1: the Android app (`android/`): email-code sign-in, inbox, line switch, one caller's history, transcripts, Done, 3 PM reminder, search, and message alerts (a check every 15 minutes; instant ones need 3.2's push). No Call back button yet. Throwaway signing key until Matthew makes one. Tested with `./gradlew testDebugUnitTest` and by walking the screens against a local Worker (Dec 22, 2026)
 - 6.1: incoming texts (`worker/src/texts.js`, `migrations/0011_texts.sql`). `/sms` saves them into the sender's conversation, the inbox, search and the download. Nothing is texted back; Twilio answers STOP and HELP, and opt-outs are remembered. Their cost isn't in the month's estimate. Tested with pretend texts in `npm test` and a browser (Dec 22, 2026)

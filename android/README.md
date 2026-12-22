@@ -1,6 +1,6 @@
 # The Android app
 
-So far: sign-in, the inbox, the line's on/off switch, and one caller's history and transcripts, search, and message alerts (plan 4.1a to c). Alerts check about every 15 minutes; instant ones and ringing need push messages (plan 3.2).
+So far: sign-in, the inbox, the line's on/off switch, and one caller's history and transcripts, search, message alerts (plan 4.1a to c), and the Assistant screen: voice, greeting, personality, facts, questions, drafts, publishing and earlier versions (5.13a). Alerts check about every 15 minutes; instant ones and ringing need push messages (plan 3.2).
 
 In a thread's workspace:
 
