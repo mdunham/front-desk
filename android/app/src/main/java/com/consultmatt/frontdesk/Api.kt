@@ -24,7 +24,8 @@ class Reply(val status: Int, val body: JSONObject) {
 }
 
 /** The same requests the web page makes, with the same sign-in. Blocking: call it off the main thread. */
-class Api(private val jar: Jar, private val server: String = SERVER) {
+class Api(private val jar: Jar, internal val server: String = SERVER) {
+    internal val session get() = jar.get(SESSION)
     val signedIn get() = jar.get(SESSION) != null
     val codeSent get() = jar.get(CODE) != null
 

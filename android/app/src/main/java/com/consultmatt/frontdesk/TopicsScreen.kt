@@ -50,7 +50,7 @@ private fun TopicCard(form: Form, topic: Topic?, enabled: Boolean, type: (Form) 
 }
 
 @Composable
-fun TypedTest(editing: Editing, enabled: Boolean, tested: Tested?, ask: (String, String, Int, String) -> Unit) {
+fun TypedTest(editing: Editing, enabled: Boolean, tested: Tested?, talk: @Composable (String, Int, String) -> Unit = { _, _, _ -> }, ask: (String, String, Int, String) -> Unit) {
     var words by rememberSaveable { mutableStateOf("") }
     var number by rememberSaveable { mutableStateOf("") }
     var day by rememberSaveable { mutableIntStateOf(-1) }
@@ -61,7 +61,12 @@ fun TypedTest(editing: Editing, enabled: Boolean, tested: Tested?, ask: (String,
     Pick("Day", listOf(-1 to "Right now") + DAYS.mapIndexed { i, d -> i to d }, day, enabled) { day = it }
     if (day >= 0) Time("Time, Central", time, enabled) { time = it }
     Action("Test", enabled && words.isNotBlank()) { ask(words.trim(), number, day, time) }
-    if (tested == null) return
+    if (tested != null) Answers(tested)
+    talk(number, day, time)
+}
+
+@Composable
+private fun Answers(tested: Tested) {
     Text(tested.about, style = Small)
     tested.greeting?.let { Text("It greets them: $it", style = Small) }
     for (run in tested.runs) {
