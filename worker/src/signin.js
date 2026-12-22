@@ -2,6 +2,7 @@
 import page from "./page.html";
 import { BUSINESS } from "./store.js";
 import { inbox, conversation, transcript, CONVERSATION } from "./inbox.js";
+import { search } from "./search.js";
 import { nextThree, setReminder, cancelReminder, setDone } from "./reminders.js";
 
 const MINUTE = 60e3, DAY = 86400e3;
@@ -95,6 +96,11 @@ async function session(request, env) {
 
 async function signedInApi(request, env, path, me) {
   if (path === "/api/inbox" && request.method === "GET") return reply(200, await inbox(env, new URL(request.url).searchParams.get("filter")));
+  // Sent in the body, not the address, so names and numbers typed here stay out of request logs.
+  if (path === "/api/search" && request.method === "POST") {
+    if (+(request.headers.get("content-length") || 0) > 1000) return reply(413, { error: "Too long." });
+    return reply(200, await search(env, (await request.json().catch(() => null))?.q ?? ""));
+  }
   const thread = path.match(CONVERSATION);
   if (thread && request.method === "GET") {
     const found = await conversation(env, thread[1]);

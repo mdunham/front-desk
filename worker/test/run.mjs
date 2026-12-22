@@ -5,6 +5,7 @@ import { createHmac, randomBytes } from "node:crypto";
 import { WebSocketServer, WebSocket } from "ws";
 import { signInTests } from "./signin.mjs";
 import { inboxTests } from "./inbox.mjs";
+import { searchTests } from "./search.mjs";
 import { reminderTests } from "./reminders.mjs";
 const TOKEN = "test-token", PORT = 8799, BASE = `http://127.0.0.1:${PORT}`, emails = [];
 let script = "ok", fails = 0, seen = {};
@@ -34,6 +35,7 @@ mock.on("upgrade", (q, s, h) => script === "down" ? s.end("HTTP/1.1 503 no\r\n\r
         if (script === "drop") return w.close(1011, "boom");
         if (script === "stall" || script === "nudge") return; // heard the caller, then never answers
         say({ serverContent: { interrupted: true } });
+        if (script === "urgent") say({ serverContent: { inputTranscription: { text: " six two oh five five five oh one four two" } } });
         say({ toolCall: { functionCalls: [{ id: "1", name: "save_message", args: { name: "Joe Blow", reason: "Wants a phone assistant", callback: "620-555-0100", urgent: script === "urgent" } }] } });
       }
     }
@@ -143,7 +145,9 @@ try {
   let t = rows(DIR, `SELECT * FROM messages WHERE call_id IN ('${sids.message}', '${sids.voicemail}') ORDER BY kind`);
   is("saved: one message and one voicemail", t.length === 2 && t[0].name === "Joe Blow" && t[0].callback === "620-555-0100" && t[0].urgent === 1 && t[1].recording_url === "https://api.twilio.com/x" && t[1].seconds === 7, t);
   t = rows(DIR, `SELECT who, text FROM transcript_lines WHERE call_id = '${sids.message}' ORDER BY n`);
-  is("saved: the transcript in order", t.length === 3 && t[0].who === "Assistant" && t[1].text === "My name is Joe <b>" && t[2].text === "Bye.", t);
+  is("saved: the transcript in order", t.length === 3 && t[0].who === "Assistant" && t[1].text.startsWith("My name is Joe <b>") && t[2].text === "Bye.", t);
+  t = rows(DIR, `SELECT digits FROM search_docs WHERE call_id = '${sids.message}' AND digits LIKE '%6205550142%'`);
+  is("saved: a number read out loud is searchable as digits", t.length === 1, t);
   t = rows(DIR, "SELECT count(*) AS n, count(DISTINCT number) AS d FROM people");
   is("saved: one person per number", t[0].n === 1 && t[0].d === 1, t);
   t = rows(DIR, `SELECT kind, amount FROM usage WHERE call_id IN ('${sids.owner}', '${sids.message}', '${sids.voicemail}') ORDER BY kind`);
@@ -156,6 +160,7 @@ try {
   t = rows(DIR, "SELECT (SELECT count(*) FROM sign_in_codes) AS codes, (SELECT count(*) FROM sessions) AS sessions");
   is("old sign-in codes and unused sessions are deleted", t[0].codes === 0 && t[0].sessions === 1, t);
   await inboxTests({ BASE, ok, emails, sql: (q) => rows(DIR, q) });
+  await searchTests({ BASE, ok, emails, sql: (q) => rows(DIR, q) });
   await reminderTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), mail: (on) => (script = on ? "ok" : "nomail") });
 } catch (e) { fails++; console.log("FAIL crashed", e, log.slice(-2500)); }
 try { process.kill(-srv.pid); } catch {}

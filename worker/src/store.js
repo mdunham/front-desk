@@ -1,6 +1,7 @@
 // Writes calls to the database. Each call's Durable Object keeps the record first, so a database
 // that is slow or down never touches the caller. Every write here is safe to repeat.
 export const BUSINESS = "consult-matt";
+import { digitsSaid } from "./search.js";
 
 // Twilio turns withheld caller IDs into digits that spell a word (ANONYMOUS, BLOCKED and so on).
 // Those callers are strangers to each other, so they must never share one person.
@@ -20,6 +21,11 @@ export async function writeCall(env, rec) {
   const lines = (rec.lines || []).map((l, n) => ({ n, who: l.who, text: l.text.trim(), at: l.at }));
   const usage = Object.entries({ assistant_seconds: rec.paidSeconds, owner_seconds: rec.ownerSeconds, voicemail_seconds: rec.voicemail?.seconds })
     .filter(([, amount]) => amount > 0).map(([kind, amount]) => ({ kind, amount }));
+  // Numbers read out as words are kept as digits too, so search finds them.
+  const numbers = [
+    ...lines.map((l) => ({ source: "line", ref: `${rec.id}:${l.n}`, body: l.text, digits: digitsSaid(l.text) })),
+    ...messages.map((m) => ({ source: "message", ref: m.id, digits: digitsSaid(m.callback || "") })),
+  ].filter((x) => x.digits);
 
   await db.batch([
     ...(person ? [db.prepare("INSERT INTO people (business_id, number, created_at) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING").bind(BUSINESS, person, start)] : []),
@@ -38,6 +44,8 @@ export async function writeCall(env, rec) {
     ...(lines.length ? [db.prepare(`INSERT INTO transcript_lines (business_id, call_id, n, who, text, at)
       SELECT ?1, ?2, value->>'n', value->>'who', value->>'text', value->>'at' FROM json_each(?3) WHERE true
       ON CONFLICT DO UPDATE SET text = excluded.text WHERE length(excluded.text) > length(text)`).bind(BUSINESS, rec.id, JSON.stringify(lines))] : []),
+    ...(numbers.length ? [db.prepare(`UPDATE search_docs SET digits = j.value->>'digits' FROM json_each(?1) AS j
+      WHERE search_docs.source = j.value->>'source' AND search_docs.ref = j.value->>'ref' AND search_docs.body = coalesce(j.value->>'body', search_docs.body)`).bind(JSON.stringify(numbers))] : []),
     ...(usage.length ? [db.prepare(`INSERT INTO usage (business_id, call_id, kind, amount, at)
       SELECT ?1, ?2, value->>'kind', value->>'amount', ?4 FROM json_each(?3) WHERE true
       ON CONFLICT DO UPDATE SET amount = excluded.amount WHERE excluded.amount > amount`).bind(BUSINESS, rec.id, JSON.stringify(usage), start)] : []),

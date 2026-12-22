@@ -3,7 +3,7 @@
 Keep this under 60 lines. Replace old lines instead of adding to them.
 
 **Phase:** 2, the inbox on the web (phase 1 waits on 1.4, which needs Matthew)
-**Next item:** 2.5
+**Next item:** 2.6
 
 ## Waiting on Matthew
 
@@ -20,6 +20,7 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 
 ## Finished
 
+- 2.5: search across names, numbers, messages, transcripts and notes (`worker/src/search.js`, `worker/migrations/0003_search.sql`). Numbers read out as words are found by their digits. Texts are a new source in the same index. Tested with made-up calls in `npm test` and a local browser (Dec 22, 2026)
 - 2.4: transcript screen, Done and Reopen per request, and "Remind me at 3" (an email to Matthew at 3 PM Central, `worker/src/reminders.js`). The every-minute cron sends them. Tested with made-up calls in `npm test` and a local browser (Dec 21, 2026)
 - 2.3: the web inbox (All, Needs you, Missed, one conversation per number) in `worker/src/inbox.js` and `page.html`. Look: "Direction" in `docs/DESIGN.md` (Matthew asked for a modern, utilitarian AI product he could sell; ask Codex for design feedback on screens). Tested with made-up calls in a local browser (Dec 21, 2026)
 
@@ -35,7 +36,7 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 - Address: https://fd.consult-matt.com (Twilio webhook: POST `/voice`). It answers from outside; live audio through it is unproven. Fallback: https://frontdesk.md-inventory.workers.dev.
 - DNS stays at Hostinger. `fd` points at the Pages project `frontdesk-door`, whose only code is `worker/door/_worker.js`.
 - The Worker there runs `main` at afdabba (web inbox included). Matthew signed in with a real emailed code (Dec 21). Uploads are manual until plan 2.7. Not yet proven there: a call saving to the live database.
-- The next upload needs the 2.4 code: `src/index.js`, `src/inbox.js`, `src/signin.js`, `src/page.html`, the new module `src/reminders.js`, and the cron changed from `17 9 * * *` to `* * * * *` (`npm run deploy` does all of it). No database change.
+- The next upload needs, in this order: first apply `worker/migrations/0003_search.sql` to the database (without it, new code can't save calls), then `src/index.js`, `src/inbox.js`, `src/signin.js`, `src/page.html`, `src/store.js`, the new modules `src/reminders.js` and `src/search.js`, and the cron changed to `* * * * *` (skip what 2.4's upload already did).
 
 ## Open problem
 
@@ -43,6 +44,7 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 
 ## Learned the hard way
 
+- Search is kept by database triggers. A new searchable table needs its own insert and delete triggers, as in `0003_search.sql`. D1 limits a LIKE pattern to 50 bytes.
 - A call's Durable Object can write to the database up to three days later, so deleting a call (not built yet) must clear that object too.
 - Twilio rings about 5 seconds longer than the timeout you give it.
 - Twilio's free trial blocks live audio and forwarding, so real calls need an upgraded account.
