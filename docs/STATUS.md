@@ -20,13 +20,11 @@ Nothing here has taken a real call yet.
 - [ ] Android app (5.13a): Assistant tab. Change the greeting, publish, and check the website shows it. Tap Hear on a voice (playing sound has not been tried). Turn the phone with unsaved typing and check it stays.
 - [ ] Referee: hang up while the cell is still ringing, and check no assistant starts. "Let assistant answer" from an app moves a ringing call (needs the 3.2 app).
 - [ ] Collect calls: whether one reaches a Twilio number at all, whether Google writes down a recording's words while the assistant stays quiet, and whether the service accepts the tone. A listed caller who talks without a 4-second pause hears no greeting for up to 45 seconds.
-- [ ] Pressing 0 while the assistant talks rings Matthew, and a 3 PM reminder email arrives from the uploaded Worker.
-- [ ] Off switch: turn the line off, call, and hear voicemail with no ring on your cell.
+- [ ] Pressing 0 while the assistant talks rings Matthew, and a 3 PM reminder email arrives from the uploaded Worker. Off switch: turn the line off, call, and hear voicemail with no ring on your cell.
 - [ ] Describe a rule: it has only met a pretend model. Try one with the real Google key and read the form (`worker/src/describe.js`).
 - [ ] Call back: the cell rings, pressing 1 connects, the other phone shows the business number, and the cell's voicemail never connects anyone.
 - [ ] The cost estimate: after the first real calls, compare the Business line screen with the Twilio and Google bills. How often Google reports usage during a call is a guess until then (`reportedCost` in `worker/src/prices.js`).
-- [ ] With the real Google key. Test by typing: the three answers read like the assistant. Fix this answer: it picks the right fact and spots one that disagrees.
-- [ ] Talk to the draft: with the real Google key, on a laptop and on the phone, check you hear it, it hears you, and it doesn't hear itself.
+- [ ] With the real Google key. Test by typing: the three answers read like the assistant. Fix this answer: it picks the right fact and spots one that disagrees. Talk to the draft: with the real Google key, on a laptop and on the phone, check you hear it, it hears you, and it doesn't hear itself.
 - [ ] Texts: text the business number from another phone and see it in the inbox. Text STOP, then START. Receiving may work before texting registration is approved; unproven.
 - [ ] The stall watchdog's timing (nudge after 6 quiet seconds, ring Matthew 5 seconds later).
 
