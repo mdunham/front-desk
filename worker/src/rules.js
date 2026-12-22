@@ -26,6 +26,7 @@ export const validRules = (v, fields) => Array.isArray(v) && v.length <= 50 && J
   && (r.when === undefined || when(r.when)) && object(r.then) && Object.entries(r.then).every(([k, x]) =>
     k === "answer" ? ANSWERS.includes(x)
     : k === "urgent" ? typeof x === "boolean"
+    : k === "topic" ? Number.isInteger(x) && x > 0
     : k === "minutes" ? Number.isInteger(x) && x >= 1 && x <= 10
     : Object.hasOwn(fields, k) && fields[k](x)));
 

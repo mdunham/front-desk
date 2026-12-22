@@ -5,6 +5,7 @@ import { inbox, conversation, transcript, CONVERSATION, CALL_BACK } from "./inbo
 import { search } from "./search.js";
 import { lineApi, downloadPart, line } from "./line.js";
 import { setupApi, voiceSample } from "./setup.js";
+import { topicsApi, allTopics } from "./topics.js";
 import { callBackState, startCallBack } from "./callback.js";
 import { nextThree, setReminder, cancelReminder, setDone } from "./reminders.js";
 
@@ -116,6 +117,10 @@ async function signedInApi(request, env, path, me) {
     const done = await setupApi(request, env, path);
     if (done) return reply(...done);
   }
+  if (path.startsWith("/api/topics") || path.includes("/topics/")) {
+    const done = await topicsApi(request, env, path);
+    if (done) return reply(...done);
+  }
   if (path.startsWith("/api/voices/") && request.method === "GET")
     return (await voiceSample(request, env, path.slice(12))) || reply(404, { error: "No sample for that voice." });
   if (path.startsWith("/api/download/") && request.method === "GET") {
@@ -125,14 +130,14 @@ async function signedInApi(request, env, path, me) {
   const thread = path.match(CONVERSATION);
   if (thread && request.method === "GET") {
     const found = await conversation(env, thread[1]);
-    return found ? reply(200, { ...found, callBack: await callBackState(env, thread[1]) }) : reply(404, { error: "Not found." });
+    return found ? reply(200, { ...found, topics: await allTopics(env), callBack: await callBackState(env, thread[1]) }) : reply(404, { error: "Not found." });
   }
   const back = path.match(CALL_BACK);
   if (back && request.method === "POST") return reply(...(await startCallBack(env, back[1], new URL(request.url).origin)));
   const call = path.match(/^\/api\/calls\/(CA[0-9a-f]{32})(\/reminder)?$/);
   if (call && !call[2] && request.method === "GET") {
     const found = await transcript(env, call[1]);
-    return found ? reply(200, { ...found, callBack: await callBackState(env, found.conversation) }) : reply(404, { error: "Not found." });
+    return found ? reply(200, { ...found, topics: await allTopics(env), callBack: await callBackState(env, found.conversation) }) : reply(404, { error: "Not found." });
   }
   if (call?.[2] && request.method === "PUT") {
     // The page sends the time on the button, so a tap on an old page can't set a different day.

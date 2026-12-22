@@ -12,6 +12,7 @@ import { callbackTests } from "./callback.mjs";
 import { setupTests, builtInCall } from "./setup.mjs";
 import { matchingTests, explainTests, rulesTests } from "./rules.mjs";
 import { describeTests } from "./describe.mjs";
+import { topicsTests } from "./topics.mjs";
 const TOKEN = "test-token", PORT = 8799, BASE = `http://127.0.0.1:${PORT}`, emails = [];
 let script = "ok", fails = 0, seen = {}, usage = null, refused = 0;
 const ok = (n, c, x = "") => { console.log(c ? "PASS" : "FAIL", n, c ? "" : x); if (!c) fails++; };
@@ -33,6 +34,11 @@ mock.on("upgrade", (q, s, h) => script === "down" ? s.end("HTTP/1.1 503 no\r\n\r
     if (m.realtimeInput?.text) { seen.first ??= m.realtimeInput.text; seen.texts.push(m.realtimeInput.text); if (!["stall", "cut"].includes(script) || seen.texts.length === 1) { speak("Hi there."); if (usage && seen.texts.length === 1) say({ usageMetadata: usage }); } }
     if (m.realtimeInput?.audio) {
       seen.audio++; seen.mime = m.realtimeInput.audio.mimeType;
+      if (seen.audio === 5 && script === "topic") { // tags the call after finishing its turn, then says nothing
+        await wait(1500);
+        say({ serverContent: { turnComplete: true } });
+        return say({ toolCall: { functionCalls: ["phone assistants", "Pizza", "Old work"].map((topic, i) => ({ id: `t${i}`, name: "set_topic", args: { topic } })) } });
+      }
       if (seen.audio === 5) {
         if (script === "slow") await wait(700);
         if (script === "stall" || script === "nudge") await wait(1500); // the caller speaks after the greeting
@@ -183,6 +189,7 @@ try {
   await setupTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), post, mk, seen: () => seen, refused: () => refused });
   await rulesTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), post, mk, seen: () => seen });
   await describeTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), writer });
+  await topicsTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), post, mk, call, seen: () => seen });
 } catch (e) { fails++; console.log("FAIL crashed", e, log.slice(-2500)); }
 try { process.kill(-srv.pid); } catch {}
 console.log(fails ? `\n${fails} failed\n${log.slice(-1500)}` : "\nAll passed"); process.exit(fails ? 1 : 0);

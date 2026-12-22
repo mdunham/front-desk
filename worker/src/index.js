@@ -101,7 +101,7 @@ export default {
       if (caller.blocked) { save({ blocked: true }); return twiml(voicemail(true)); }
       // Matthew switched the line off: a message and voicemail. Nothing rings and no assistant time starts.
       if (caller.off) return twiml(voicemail());
-      if (plan?.version) save({ version: plan.version, rule: plan.rule });
+      if (plan?.version) save({ version: plan.version, rule: plan.rule, ...(plan.topic && { ruleTopic: plan.topic }) });
       if (plan?.answer === "voicemail") return twiml(ruleVoicemail());
       // At a limit there is no assistant to follow, so ring Matthew once, then voicemail.
       if (caller.why) return twiml(ringOwner(env, to, sid, "One moment while I connect you."));
@@ -173,6 +173,9 @@ const tools = [{ functionDeclarations: [
   { name: "transfer_to_owner", description: "Connect the caller to a person. Use whenever they ask for one." },
   { name: "end_call", description: "Hang up. Only after saying goodbye." },
 ] }];
+// Only offered when Matthew has topics. The server checks the name against his list.
+const topicTool = { name: "set_topic", description: "Note which of the listed topics this call is about.", parameters: { type: "OBJECT", required: ["topic"], properties: { topic: S("The topic's name, exactly as listed") } } };
+const toolsFor = (plan) => (plan.topics?.length ? [{ functionDeclarations: [...tools[0].functionDeclarations, topicTool] }] : tools);
 
 import { DurableObject } from "cloudflare:workers";
 
@@ -247,7 +250,7 @@ export class Call extends DurableObject {
 
   begin(from) {
     if (this.queue) return;
-    Object.assign(this, { from, up: new Up2(), down: new Down3(), pending: [], outbox: [], lines: [], messages: [], gaps: [], began: Date.now(), queue: Promise.resolve() });
+    Object.assign(this, { from, up: new Up2(), down: new Down3(), pending: [], outbox: [], lines: [], messages: [], topics: [], gaps: [], began: Date.now(), queue: Promise.resolve() });
     this.timers = [setTimeout(() => this.twilio || this.finish("done"), 20e3)]; // the audio line never opened
     this.playingUntil = 0; // when the caller will have heard everything sent so far
     this.connect().catch((e) => { console.error("voice service", e.message); this.finish("failed"); });
@@ -343,7 +346,7 @@ export class Call extends DurableObject {
       systemInstruction: { parts: [{ text: plan.instructions }] },
       // How long a caller must pause before it's the assistant's turn. Lower is faster but cuts people off.
       realtimeInputConfig: { automaticActivityDetection: { silenceDurationMs: plan.pauseMs } },
-      tools, inputAudioTranscription: {}, outputAudioTranscription: {},
+      tools: toolsFor(plan), inputAudioTranscription: {}, outputAudioTranscription: {},
     } });
   }
 
@@ -371,7 +374,7 @@ export class Call extends DurableObject {
     const last = this.lines.at(-1);
     if (last?.who === who) last.text += text; else this.lines.push({ who, text, at: Date.now() });
   }
-  keep(more) { this.ctx.waitUntil(this.save({ lines: this.lines, messages: this.messages, ...(this.plan && { version: this.plan.version, rule: this.plan.rule }), ...more }).catch((e) => console.error("call not saved", e.message))); }
+  keep(more) { this.ctx.waitUntil(this.save({ lines: this.lines, messages: this.messages, ...(this.plan && { version: this.plan.version, rule: this.plan.rule, ...(this.plan.topic && { ruleTopic: this.plan.topic }) }), ...(this.topics?.length && { topics: this.topics }), ...more }).catch((e) => console.error("call not saved", e.message))); }
 
   fromGemini(m) {
     if (m.usageMetadata) this.voiceCost = (this.voiceCost || 0) + reportedCost(m.usageMetadata);
@@ -417,13 +420,22 @@ export class Call extends DurableObject {
         if (f.name === "save_message") { this.messages.push({ ...f.args, answers: answered(f.args?.answers, this.plan?.questions), ...(this.plan?.urgent && { urgent: true }), at: Date.now() }); this.keep(); result = "Saved. Tell the caller Matthew will get it."; }
         else if (f.name === "transfer_to_owner") this.leave("transfer");
         else if (f.name === "end_call") this.leave("done");
+        else if (f.name === "set_topic") result = this.setTopic(f.args?.topic);
         else result = "unknown tool";
         return { id: f.id, name: f.name, response: { result } };
       });
-      this.owe();
+      // Tagging is silent bookkeeping, so it never counts as something the caller is waiting to hear about.
+      if (m.toolCall.functionCalls.some((f) => f.name !== "set_topic")) this.owe();
       this.send({ toolResponse: { functionResponses } });
     }
     if (m.goAway) this.tell("The line is about to drop. Wrap up in one sentence, then call end_call.");
+  }
+
+  setTopic(said) {
+    const name = String(said ?? "").trim().toLowerCase(), found = this.plan?.topics?.find((t) => t.name.toLowerCase() === name);
+    if (!found) return "That isn't one of the topics. Carry on without mentioning it.";
+    if (!this.topics.includes(found.id)) { this.topics.push(found.id); this.keep(); }
+    return "Noted. Don't mention it.";
   }
 
   // Twilio echoes the mark once everything already queued has been heard, so goodbyes aren't cut off.

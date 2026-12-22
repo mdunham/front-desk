@@ -4,6 +4,7 @@ import { BUSINESS } from "./store.js";
 import { validRules, validGroups, matchRule, needsHistory, explain } from "./rules.js";
 import { line, typedNumber } from "./line.js";
 import { describeRule } from "./describe.js";
+import { allTopics } from "./topics.js";
 import { profile, greeting, automated, instructions, TONES, TALK } from "./profile.js";
 
 // The parts of the setup a version holds. Owner, business name and the demo stay in code.
@@ -35,9 +36,13 @@ const FIELDS = {
   // Caller rules and the named groups of numbers they can point at. See rules.js.
   rules: (v) => validRules(v, OVERRIDES),
   groups: validGroups,
+  // Each topic's own facts and questions, by the topic's number. The list of topics is in topics.js.
+  topicNotes: (v) => !!v && typeof v === "object" && !Array.isArray(v) && JSON.stringify(v).length <= 12000 && Object.entries(v).every(([id, n]) =>
+    /^\d{1,15}$/.test(id) && !!n && Object.keys(n).every((k) => k === "facts" || k === "questions")
+    && (n.facts === undefined || FIELDS.facts(n.facts)) && (n.questions === undefined || FIELDS.questions(n.questions))),
 };
-const { greetingOpen: _o, greetingClose: _c, ...rest } = FIELDS;
-const OVERRIDES = { greetingOpen: _o, greetingClose: _c, ...Object.fromEntries(Object.entries(rest).filter(([k]) => k !== "rules" && k !== "groups")) };
+// A rule can replace any of these. The rest belong to the whole setup.
+const OVERRIDES = Object.fromEntries(Object.entries(FIELDS).filter(([k]) => !["rules", "groups", "topicNotes"].includes(k)));
 
 // Only known fields with sensible values. Anything else, stored or sent, is dropped for the built-in one.
 const clean = (data) => Object.fromEntries(Object.entries(data || {}).filter(([k, v]) => Object.hasOwn(FIELDS, k) && FIELDS[k](v)));
@@ -75,17 +80,22 @@ async function tryNumber(env, body) {
 
 // The finished plan for one call: the version, with the first matching caller rule laid over it.
 // `call` is { from, to }. The assistant only ever sees the result, never the rules or their names.
-export function planFor(env, version, call, now = Date.now(), before) {
+export function planFor(env, version, call, now = Date.now(), before, topics = []) {
   const data = clean(version?.data), rule = matchRule(data, call, now, before);
-  const { answer = null, urgent = false, minutes = null, ...changes } = rule?.then ?? {};
+  const { answer = null, urgent = false, minutes = null, topic = null, ...changes } = rule?.then ?? {};
   const p = { ...profile, ...data, ...changes };
+  const on = topics.filter((t) => !t.retired).map((t) => ({ ...t, facts: data.topicNotes?.[t.id]?.facts ?? [], questions: data.topicNotes?.[t.id]?.questions ?? [] }));
+  // A topic's questions are numbered after the usual ones, and only asked on calls about it.
+  const asks = [...p.questions, ...on.flatMap((t) => t.questions.map((q) => `(Only if the call is about ${t.name}) ${q}`))];
   return {
     version: version?.id ?? null,
     rule: rule?.name ?? null,
     answer, urgent, minutes,
+    topic: on.some((t) => t.id === topic) ? topic : null,
+    topics: on.map(({ id, name }) => ({ id, name })),
     greeting: greeting(p),
-    instructions: instructions(p, call.from),
-    questions: p.questions,
+    instructions: instructions({ ...p, questions: asks }, call.from, on),
+    questions: [...p.questions, ...on.flatMap((t) => t.questions)],
     voice: p.voice || env.VOICE,
     pauseMs: p.pauseMs || +env.PAUSE_MS || 500,
   };
@@ -103,9 +113,10 @@ const one = async (env, state) =>
 export async function livePlan(env, call, wait = 1500) {
   let timer;
   const read = async () => {
-    const version = await one(env, "live");
+    // Trouble with the topics costs the tags, never the published setup.
+    const [version, topics] = await Promise.all([one(env, "live"), allTopics(env).catch((e) => (console.error("topics", e.message), []))]);
     const before = needsHistory(clean(version?.data).rules) ? await calledBefore(env, call).catch((e) => void console.error("history", e.message)) : undefined;
-    return planFor(env, version, call, Date.now(), before);
+    return planFor(env, version, call, Date.now(), before, topics);
   };
   try {
     return await Promise.race([read(), new Promise((_, no) => (timer = setTimeout(() => no(new Error("too slow")), wait)))]);
@@ -126,7 +137,7 @@ const goLive = (env, id, from, now) => [
 async function show(env) {
   const { results } = await env.DB.prepare("SELECT id, state, created_at, published_at FROM versions WHERE business_id = ?1 AND state = 'past' ORDER BY published_at DESC, id DESC LIMIT 100").bind(BUSINESS).all();
   const screen = { voices: VOICES, voice: env.VOICE, pauseMs: +env.PAUSE_MS || 500, automated: automated(profile) };
-  return { builtIn, screen, draft: (await one(env, "draft")) || null, live: (await one(env, "live")) || null, past: results.map((r) => ({ id: r.id, createdAt: r.created_at, publishedAt: r.published_at })) };
+  return { builtIn, screen, topics: await allTopics(env), draft: (await one(env, "draft")) || null, live: (await one(env, "live")) || null, past: results.map((r) => ({ id: r.id, createdAt: r.created_at, publishedAt: r.published_at })) };
 }
 
 // A saved sample of one voice, so listening never costs a call to Google. The files are in the public

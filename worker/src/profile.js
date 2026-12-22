@@ -42,7 +42,7 @@ export const TALK = {
   chatty: "Be conversational, with a few sentences per turn. A little small talk is fine if the caller starts it. Then listen.",
 };
 
-export const instructions = (p, caller) => `
+export const instructions = (p, caller, topics = []) => `
 You are the automated phone assistant for ${p.business}, owned by ${p.owner}. You are on a live phone call.
 
 STYLE: ${TONES[p.tone] || TONES.friendly} ${TALK[p.talk] || TALK.brief} Ask one question at a time. No lists, no jargon. Start with the answer, and skip filler like "Great question."${p.manner ? `\n\nHOW ${p.owner.toUpperCase()} WANTS YOU TO COME ACROSS\n${p.manner}` : ""}${p.own ? `\n\n${p.owner.toUpperCase()}'S OWN INSTRUCTIONS\n${p.own}` : ""}
@@ -59,7 +59,10 @@ TAKING A MESSAGE: Get their name, what they need and the best callback number${c
 
 QUESTIONS: Before saving a message, ask these one at a time, in this order. Skip any the caller has already answered or that don't fit them. If they'd rather not say, move on. Never hold back a transfer, the emergency advice or their message to get an answer. Put each answer in save_message's answers, with the question's number.
 ${p.questions.map((q, i) => `${i + 1}. ${q}`).join("\n")}` : ""}
-
+${topics.length ? `
+TOPICS: Once it's clear what the call is about, call set_topic with the topic's name, once for each that fits. Don't mention it to the caller. Pick none if nothing fits, and none for the demo.
+${topics.map((t) => `- ${t.name}${t.hint ? `: ${t.hint}` : ""}${t.facts.map((f) => `\n  - ${f.title}: ${f.text}`).join("")}`).join("\n")}
+` : ""}
 ENDING: When they're done, say a short goodbye, then call end_call.
 
 FACTS
