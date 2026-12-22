@@ -209,6 +209,13 @@ textarea { display: block; width: 100%; box-sizing: border-box; margin-bottom: 1
 #liveWords div { margin-top: 12px; white-space: pre-wrap }
 #liveWords b { display: block; font-size: 14px; color: var(--muted) } #liveWords .blue b { color: var(--ai) }
 #liveWords .blue { color: var(--ink) }
+.note { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line) }
+.note p { margin: 2px 0 0; color: var(--ink); white-space: pre-wrap } .note .actions { margin-top: 4px } .note textarea { margin: 6px 0 8px }
+#ended { position: fixed; z-index: 1; right: 16px; bottom: 16px; width: min(420px, calc(100vw - 32px)); max-height: calc(100dvh - 96px); overflow-y: auto; box-sizing: border-box; padding: 16px; border: 1px solid var(--edge); border-radius: 14px; background: #fff; box-shadow: 0 12px 40px rgba(20,22,26,.18); overflow-wrap: anywhere }
+#ended h2 { margin: 4px 0 0; font-size: 22px; letter-spacing: -.01em; text-transform: none; color: var(--ink) }
+#ended p { margin: 4px 0 0; font-size: 15px } #ended .request { margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: var(--ai-tint) } #ended .request p { color: var(--ink); font-size: 16px }
+#ended .request.own { background: var(--panel) }
+#ended > a { display: inline-flex; align-items: center; min-height: 44px; color: inherit; font-weight: 600; text-underline-offset: 3px }
 #live button, #liveShow { min-height: 44px } #liveTake { margin-bottom: 8px }
 #liveShow { position: fixed; z-index: 2; right: 16px; bottom: 16px; background: var(--ai); border-color: var(--ai) }
 [hidden] { display: none !important }
@@ -423,6 +430,7 @@ textarea { display: block; width: 100%; box-sizing: border-box; margin-bottom: 1
   <button type="button" id="liveTake">Take over the call</button>
   <button type="button" class="plain" id="liveHide"></button>
 </aside>
+<aside id="ended" aria-label="After your call" hidden></aside>
 <button type="button" id="liveShow" hidden>Live call · Show</button>
 <script nonce="NONCE">
 const $ = (id) => document.getElementById(id);
@@ -468,6 +476,9 @@ let fromSearch = null, searched = 0, typing;
 // Half-written texts, each staying with the person it was for, and kept through a reload of this tab.
 let drafts = JSON.parse(sessionStorage.getItem("drafts") || "{}");
 const keepDrafts = () => sessionStorage.setItem("drafts", JSON.stringify(drafts));
+// Notes being written, by call, kept the same way. "was" is the saved note each one started from.
+let noteDrafts = JSON.parse(sessionStorage.getItem("noteDrafts") || "{}");
+const keepNotes = () => sessionStorage.setItem("noteDrafts", JSON.stringify(noteDrafts));
 // "#p3" is a conversation. "#p3/CA..." is one call's transcript inside it.
 const route = () => location.hash.match(/^#(p\d+|CA[0-9a-f]{32})(?:\/(CA[0-9a-f]{32}))?$/) || [];
 const openId = () => route()[1];
@@ -483,6 +494,7 @@ function forget() {
   setup = null; dirty = false; audio.pause();
   for (const id of ["voices", "past", "heardText", "draftState", "facts", "questions", "topicList"]) $(id).replaceChildren();
   for (const id of ["greetingOpen", "greetingClose", "manner", "own", "words"]) $(id).value = "";
+  noteDrafts = {}; keepNotes(); endedNow = []; drawEnded();
   drafts = {}; keepDrafts(); $("say").value = ""; $("say").dataset.for = ""; $("compose").hidden = true;
   $("blockNumber").value = ""; asking = null; $("confirm").hidden = true;
   $("q").value = ""; fromSearch = null; searched++; clearTimeout(typing);
@@ -573,7 +585,45 @@ function card(call, next, head, { dated, link, tagged, topics = [] } = {}) {
     make("div", { className: "head" },
       make("div", { className: `label ${color}` }, color === "blue" && make("span", { className: "mark", ariaHidden: "true" }), text),
       make("time", { className: "quiet", textContent: dated ? `${day(call.at)}, ${clock(call.at)}` : clock(call.at) })),
-    ...lines, call.outcome !== "text" && topicRow(call, topics), tagged && (call.rule || call.verified) && make("div", { className: "quiet who", textContent: [call.verified && "Number verified", call.rule && `Rule: ${call.rule}`].filter(Boolean).join(". ") }), tags.length && make("div", { className: "tags" }, ...tags), more.length && make("div", { className: "actions" }, ...more), waiting && remind);
+    ...lines, call.outcome !== "text" && topicRow(call, topics), call.outcome !== "text" && noteRow(call), tagged && (call.rule || call.verified) && make("div", { className: "quiet who", textContent: [call.verified && "Number verified", call.rule && `Rule: ${call.rule}`].filter(Boolean).join(". ") }), tags.length && make("div", { className: "tags" }, ...tags), more.length && make("div", { className: "actions" }, ...more), waiting && remind);
+}
+// Matthew's note on a call: the words, or the box he's writing it in. "always" keeps the box open.
+function noteRow(call, { always, saved } = {}) {
+  const box = make("div", { className: "note" }), at = () => (noteDrafts[call.id] ??= { was: call.note, text: call.note || "" });
+  const draw = (focus) => {
+    if (!always && !noteDrafts[call.id]) return box.replaceChildren(
+      ...(call.note ? [make("span", { className: "label", textContent: "Your note" }), make("p", { textContent: call.note })] : []),
+      make("div", { className: "actions" }, button(call.note ? "Edit note" : "Add a note", () => { at(); keepNotes(); draw(true); }, "link")));
+    const text = make("textarea", { rows: 3, maxLength: 2000, ariaLabel: "Your note", value: noteDrafts[call.id]?.text || "" });
+    text.dataset.note = call.id;
+    text.oninput = () => { at().text = text.value; keepNotes(); };
+    const save = button("Save note", () => busy(async () => {
+      if (!(await saveNote(call, text))) return;
+      draw();
+      saved?.();
+      await load();
+    }), "");
+    box.replaceChildren(make("span", { className: "label", textContent: "Your note" }), text,
+      make("div", { className: "actions" }, save, !always && button("Cancel", () => { delete noteDrafts[call.id]; keepNotes(); draw(); })));
+    if (focus) text.focus();
+  };
+  draw();
+  return box;
+}
+// True once the server has it. Words typed while it was saving stay as a new draft.
+async function saveNote(call, text) {
+  const note = text.value, was = noteDrafts[call.id] ? noteDrafts[call.id].was : call.note;
+  const r = await ask("PUT", `/api/calls/${call.id}/note`, { note, was });
+  if (r.status === 401) return void load();
+  if (!r.ok) {
+    // Changed on another device: show what's there now, and let the next Save replace it.
+    if (r.status === 409) { noteDrafts[call.id] = { was: r.note, text: text.value }; keepNotes(); }
+    return void error(r.status === 409 ? `${r.error} It now says: ${r.note || "nothing"}` : r.error);
+  }
+  call.note = r.note;
+  if (text.value === note) delete noteDrafts[call.id]; else noteDrafts[call.id] = { was: r.note, text: text.value };
+  keepNotes();
+  return text.value === note;
 }
 // A call's tags, each saying who set it, and the topics that can still be added.
 function topicRow(call, topics) {
@@ -713,7 +763,11 @@ async function load() {
   // A withheld number can't have a rule of its own.
   const caller = one?.ok && (sid ? one.conversation : id).startsWith("p") && one.number;
   $("makeRule").replaceChildren(...(caller ? [make("div", { className: "actions" }, button("Make a rule for this caller", () => { ruleFor = { number: caller, name: head.name || phone(caller) }; location.hash = "#assistant"; }))] : []));
+  const at = document.activeElement?.dataset.note && $("calls").contains(document.activeElement) && document.activeElement;
   $("calls").replaceChildren(...(one?.ok ? (sid ? said(one, head) : timeline(one, head, id)) : []));
+  // Someone writing a note keeps their place when a new call redraws the page.
+  const again = at && $("calls").querySelector(`[data-note="${at.dataset.note}"]`);
+  if (again) { again.focus({ preventScroll: true }); again.setSelectionRange(at.selectionStart, at.selectionEnd); }
   $("compose").hidden = !(one?.ok && !sid && one.canText);
   if (id && $("say").dataset.for !== id) { $("say").dataset.for = id; $("say").value = drafts[id]?.body || ""; }
 }
@@ -1328,17 +1382,64 @@ async function watchLive() {
         const was = onAir.filter((c) => !c.ended).length;
         onAir = heardLive(onAir, [...r.calls, ...(r.yours || []).map((c) => ({ ...c, mine: true, lines: [] }))]);
         if (onAir.filter((c) => !c.ended).length < was) load(); // the inbox has the finished call
+        endedNow = heardEnded(endedNow, r.ended, noteDrafts);
+        nextThree = r.nextThree;
       }
       drawLive();
       await new Promise((done) => setTimeout(done, onAir.some((c) => !c.ended) ? 2e3 : 6e3));
     }
   } finally { watching = false; }
 }
+// "After your call": what the caller still has open, and a note. It comes up by itself when he hangs up, on
+// every screen, until he saves a note or closes it here.
+let endedNow = [], nextThree = 0;
+const closed = new Set(JSON.parse(sessionStorage.getItem("closed") || "[]"));
+// Half an hour later, or when the server can't say, a note he has started keeps its call on screen.
+function heardEnded(before, ended, drafts) {
+  if (!ended) return before;
+  return [...ended, ...before.filter((b) => drafts[b.id]?.text.trim() && !ended.some((c) => c.id === b.id))];
+}
+function closeEnded(id) {
+  closed.add(id);
+  sessionStorage.setItem("closed", JSON.stringify([...closed].slice(-20)));
+  drawEnded();
+}
+function drawEnded() {
+  const c = endedNow.find((e) => !closed.has(e.id)), box = $("ended");
+  box.hidden = !c || !$("live").hidden; // a call going on now comes first
+  if (!c) { box.dataset.drawn = ""; return box.replaceChildren(); }
+  const now = JSON.stringify([c, nextThree]);
+  if (box.dataset.drawn === now) return;
+  const same = box.dataset.call === c.id && box.querySelector(".note"); // the box he may be typing in stays put
+  box.dataset.drawn = now;
+  box.dataset.call = c.id;
+  const parts = [make("span", { className: "label", textContent: `You talked${long(c.seconds)}` }), make("h2", { textContent: c.name || phone(c.from) }),
+    c.requests.length && make("p", { textContent: c.requests.length > 1 ? "Which of these are taken care of?" : "Is this taken care of?" }),
+    ...c.requests.map((m) => make("div", { className: `request ${m.kind === "message" ? "" : "own"}` },
+      make("p", { textContent: m.reason || { voicemail: "Left a voicemail", text: "Sent an attachment" }[m.kind] || "No reason given" }),
+      make("div", { className: "actions" }, button("Done", () => endedAct("PUT", `/api/messages/${m.id}/done`), ""),
+        m.kind !== "text" && !m.remindAt && button(`Email me ${threeOn(nextThree)}`, () => endedAct("PUT", `/api/calls/${m.call}/reminder`, { at: nextThree })),
+        m.remindAt && make("span", { textContent: `Reminder email ${threeOn(m.remindAt)}` }))))].filter(Boolean);
+  const link = make("a", { href: `#${c.conversation}`, textContent: "See the conversation" });
+  if (same) {
+    while (same.previousSibling) same.previousSibling.remove();
+    return same.before(...parts);
+  }
+  const shut = button("Close", () => closeEnded(c.id));
+  box.replaceChildren(...parts, noteRow({ id: c.id, note: null }, { always: true, saved: () => closeEnded(c.id) }), make("div", { className: "row" }, shut, link));
+}
+const endedAct = async (method, path, body) => {
+  await act(method, path, body);
+  const r = await ask("GET", "/api/live", undefined, 5e3);
+  if (r.ok) { endedNow = heardEnded(endedNow, r.ended, noteDrafts); nextThree = r.nextThree; }
+  drawEnded();
+};
 const liveShown = () => onAir.find((c) => !hiddenCalls.has(c.id));
 function drawLive() {
   const c = liveShown(), words = $("liveWords");
   $("live").hidden = !c;
   $("liveShow").hidden = !!c || !onAir.some((o) => !o.ended);
+  drawEnded();
   if (!c) return words.replaceChildren();
   if (words.dataset.call !== c.id) { words.dataset.call = c.id; words.replaceChildren(); }
   const atEnd = words.scrollHeight - words.scrollTop - words.clientHeight < 40; // don't pull back someone reading

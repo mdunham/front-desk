@@ -69,7 +69,7 @@ export const SEND_TEXT = /^\/api\/conversations\/(p\d{1,15})\/text$/;
 export const CALL_BACK = /^\/api\/conversations\/(p\d{1,15}|CA[0-9a-f]{32})\/call$/;
 
 // One call as the page shows it, for every call in "ids" (an SQL query using ?1, ?2 and maybe more).
-const CALLS = (ids) => `SELECT id, person_id, from_number, started_at, outcome, assistant_seconds, owner_seconds, blocked, rule, verified, collect,
+const CALLS = (ids) => `SELECT id, person_id, from_number, started_at, outcome, assistant_seconds, owner_seconds, blocked, rule, verified, collect, note,
   (outcome = 'missed' AND ended_at IS NULL AND started_at > ?3) AS fresh,
   EXISTS (SELECT 1 FROM transcript_lines l WHERE l.call_id = calls.id) AS transcript,
   (SELECT due_at FROM reminders r WHERE r.call_id = calls.id AND r.done_at IS NULL) AS remind_at,
@@ -80,7 +80,7 @@ const MESSAGES = (ids) => `SELECT id, call_id, kind, name, callback, company, re
   WHERE business_id = ?1 AND call_id IN (${ids}) ORDER BY created_at, id`;
 const shown = (c, messages) => ({
   id: c.id, at: c.started_at, outcome: c.outcome, fresh: !!c.fresh, blocked: !!c.blocked, collect: c.collect, assistantSeconds: c.assistant_seconds, ownerSeconds: c.owner_seconds,
-  transcript: !!c.transcript, remindAt: c.remind_at, rule: c.rule, verified: !!c.verified, topics: JSON.parse(c.topics),
+  transcript: !!c.transcript, remindAt: c.remind_at, rule: c.rule, verified: !!c.verified, note: c.note, topics: JSON.parse(c.topics),
   messages: messages.filter((m) => m.call_id === c.id).map((m) => ({
     id: m.id, kind: m.kind, name: m.name, callback: m.callback, company: m.company, reason: m.reason, bestTime: m.best_time,
     urgent: !!m.urgent, seconds: m.seconds, done: m.done_at != null, answers: JSON.parse(m.answers || "[]"),

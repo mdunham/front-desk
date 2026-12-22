@@ -10,6 +10,7 @@ import { topicsApi, allTopics } from "./topics.js";
 import { talkRequest } from "./talk.js";
 import { setTextDone } from "./texts.js";
 import { liveCalls, ownerCalls } from "./live.js";
+import { noteApi, endedCalls } from "./notes.js";
 import { sendText, sentTexts, canText, LONGEST } from "./send.js";
 import { callBackState, startCallBack } from "./callback.js";
 import { ringApi } from "./referee.js";
@@ -113,8 +114,9 @@ async function signedInApi(request, env, path, me) {
     return reply(200, { ...list, ...(settings && { lineOff: settings.off }) });
   }
   if (path === "/api/live" && request.method === "GET") {
-    const [calls, yours] = await Promise.all([liveCalls(env), ownerCalls(env)]);
-    return reply(200, { calls, yours });
+    // "ended" is extra: if it can't be read it is left out, and the live words still come.
+    const [calls, yours, ended] = await Promise.all([liveCalls(env), ownerCalls(env), endedCalls(env).catch((e) => console.error("ended calls", e.message))]);
+    return reply(200, { calls, yours, ended, nextThree: nextThree() });
   }
   // Sent in the body, not the address, so names and numbers typed here stay out of request logs.
   if (path === "/api/search" && request.method === "POST") {
@@ -168,6 +170,8 @@ async function signedInApi(request, env, path, me) {
   if (hand && request.method === "POST") return reply(...(await handOffApi(env, hand[1], new URL(request.url).origin)));
   const ringing = path.match(/^\/api\/calls\/(CA[0-9a-f]{32})\/ring$/);
   if (ringing) return reply(...(await ringApi(request, env, ringing[1], me.id)));
+  const noted = path.match(/^\/api\/calls\/(CA[0-9a-f]{32})\/note$/);
+  if (noted && request.method === "PUT") return reply(...(await noteApi(request, env, noted[1])));
   const call = path.match(/^\/api\/calls\/(CA[0-9a-f]{32})(\/reminder)?$/);
   if (call && !call[2] && request.method === "GET") {
     const found = await transcript(env, call[1]);
