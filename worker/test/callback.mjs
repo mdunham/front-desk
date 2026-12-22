@@ -14,7 +14,7 @@ export async function callbackTests({ BASE, ok, emails, sql, post, mk, placed, t
   const hook = (address, more = {}, sign = true) => post(address.replace(BASE, ""), { CallSid: mk().CallSid, From: business, To: "+16205550123", ...more }, sign);
 
   ok("call back: which numbers", canCall({ OWNER_CELL: "+16205550123" }, "+16205550166", business) &&
-    ![business, "+16205550123", "+18765550100", "+19005550100", "+442079460000", "+266696687", "unknown"].some((n) => canCall({ OWNER_CELL: "+16205550123" }, n, business)));
+    ![business, "+16205550123", "+18765550100", "+19005550100", "+19075550100", "+17875550100", "+19395550100", "+18675550100", "+442079460000", "+266696687", "unknown"].some((n) => canCall({ OWNER_CELL: "+16205550123" }, n, business)));
 
   sql("DELETE FROM sign_in_codes");
   await post("/voice", { ...mk(), From: "+16205550166" });

@@ -5,8 +5,9 @@ import { line } from "./line.js";
 import { CALLBACK_MINUTES } from "./prices.js";
 
 // US and Canada only: the estimate uses US prices, and a callback to a dear number is a known way to steal.
-// These +1 area codes are other countries, or cost extra.
-const DEAR = /^\+1(242|246|264|268|284|345|441|473|649|658|664|721|758|767|784|809|829|849|868|869|876|900)/;
+// These +1 area codes are other countries, or cost extra: Alaska is nearly seven times the US price, and
+// Puerto Rico and Canada's far north are left out too.
+const DEAR = /^\+1(242|246|264|268|284|345|441|473|649|658|664|721|758|767|784|787|809|829|849|867|868|869|876|900|907|939)/;
 export const canCall = (env, number, business) =>
   /^\+1[2-9]\d{9}$/.test(number) && !DEAR.test(number) && personNumber(number, business) === number && number !== env.OWNER_CELL;
 
