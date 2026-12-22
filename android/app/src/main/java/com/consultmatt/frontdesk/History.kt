@@ -12,11 +12,17 @@ data class Message(
     val bestTime: String?, val answers: List<Pair<String, String>>, val media: Int, val done: Boolean, val urgent: Boolean,
 )
 
+/** One thing in a history, with when it happened. */
+sealed interface Entry {
+    val id: String
+    val at: Long
+}
+
 data class Call(
-    val id: String, val at: Long, val words: String, val tone: Tone, val messages: List<Message>,
+    override val id: String, override val at: Long, val words: String, val tone: Tone, val messages: List<Message>,
     val transcript: Boolean, val remindAt: Long?, val isText: Boolean, val topics: List<String>,
     val note: String? = null, val canNote: Boolean = false, // an older server has no notes
-) {
+) : Entry {
     val open get() = messages.any { !it.done }
 }
 
@@ -26,6 +32,7 @@ data class Said(val who: String, val words: String)
 data class History(
     val who: String, val name: String?, val number: String, val company: String?, val optedOut: Boolean,
     val nextThree: Long, val calls: List<Call>, val lines: List<Said>,
+    val sent: List<SentText> = emptyList(), val canText: Boolean = false, // the server decides who can be texted
 )
 
 private fun <T> JSONArray?.each(read: (JSONObject) -> T): List<T> = if (this == null) emptyList() else (0 until length()).map { read(getJSONObject(it)) }
@@ -61,15 +68,16 @@ fun historyOf(body: JSONObject): History {
         company = body.text("company") ?: calls.flatMap { it.messages }.lastOrNull { it.company != null }?.company,
         optedOut = body.optBoolean("optedOut"), nextThree = body.getLong("nextThree"), calls = calls,
         lines = body.optJSONArray("lines").each { val who = it.optString("who"); Said(if (who == "Caller") first else who, it.optString("text")) },
+        sent = body.optJSONArray("sent").each(::sentText), canText = body.optBoolean("canText"),
     )
 }
 
 /** Open requests first, newest on top. Then the rest, under a heading for each day. */
-fun timeline(calls: List<Call>, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): List<Pair<String, List<Call>>> {
-    val (open, rest) = calls.partition { it.open }
-    val days = mutableListOf<Pair<String, List<Call>>>()
+fun timeline(calls: List<Entry>, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): List<Pair<String, List<Entry>>> {
+    val (open, rest) = calls.partition { it is Call && it.open }
+    val days = mutableListOf<Pair<String, List<Entry>>>()
     if (open.isNotEmpty()) days += "Needs you" to open.reversed()
-    for (call in rest) {
+    for (call in rest.sortedBy { it.at }) {
         val day = day(call.at, now, zone, locale)
         if (days.lastOrNull()?.first == day) days[days.lastIndex] = day to days.last().second + call else days += day to listOf(call)
     }

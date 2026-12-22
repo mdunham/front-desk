@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
@@ -36,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -45,7 +48,7 @@ import kotlinx.coroutines.withContext
  * so one person's history is never shown under another's.
  */
 @Composable
-fun HistoryScreen(api: Api, showing: Boolean, notes: Notes, id: String, call: String?, backTo: String, back: () -> Unit, openCall: (String) -> Unit, signedOut: () -> Unit, unsaved: Boolean = false) {
+fun HistoryScreen(api: Api, showing: Boolean, notes: Notes, texts: Texts, id: String, call: String?, backTo: String, back: () -> Unit, openCall: (String) -> Unit, signedOut: () -> Unit, unsaved: Boolean = false) {
     var thread by remember { mutableStateOf<History?>(null) } // only what the server has said
     var updated by remember { mutableStateOf(0L) }
     var error by remember { mutableStateOf("") }
@@ -80,6 +83,28 @@ fun HistoryScreen(api: Api, showing: Boolean, notes: Notes, id: String, call: St
             again++
         }
     }
+    val list = rememberLazyListState()
+    var sent by remember { mutableStateOf<String?>(null) } // scrolled to once the history has it
+    LaunchedEffect(thread, sent) {
+        if (sent != null && thread?.sent?.any { it.id == sent } == true) {
+            list.scrollToItem(Int.MAX_VALUE) // the end
+            sent = null
+        }
+    }
+    fun send() {
+        val (text, body) = texts.start(id) ?: return
+        refused = ""
+        scope.launch {
+            // Leaving this screen doesn't stop it, so the box is right when you come back.
+            withContext(NonCancellable) {
+                val reply = withContext(Dispatchers.IO) { texts.settle(); api.sendText(id, text, body) }
+                refused = texts.answered(id, body, reply).orEmpty()
+            }
+            if (!api.signedIn) return@launch signedOut()
+            sent = text
+            again++
+        }
+    }
     var fixing by rememberSaveable { mutableStateOf<String?>(null) } // the answer being fixed
     fixing?.let { return FixScreen(api, it, unsaved, close = { fixing = null }, signedOut = signedOut) }
     HistoryPanel(
@@ -88,6 +113,8 @@ fun HistoryScreen(api: Api, showing: Boolean, notes: Notes, id: String, call: St
         remind = { sid, at -> act { if (at == null) api.cancelReminder(sid) else api.remind(sid, at) } },
         fix = { fixing = it },
         note = { NoteBox(api, it.id, it.note, notes) { again++ } },
+        list = list,
+        box = { if (call == null && thread?.canText == true) TextBox(texts[id], texts.isSending(id), { texts.write(id, it) }, ::send) },
     )
 }
 
@@ -95,6 +122,7 @@ fun HistoryScreen(api: Api, showing: Boolean, notes: Notes, id: String, call: St
 fun HistoryPanel(
     thread: History?, one: Boolean, backTo: String, error: String, refused: String, updated: Long, busy: Boolean, back: () -> Unit, retry: () -> Unit,
     openCall: (String) -> Unit, done: (String, Boolean) -> Unit, remind: (String, Long?) -> Unit, fix: (String) -> Unit = {}, note: @Composable (Call) -> Unit = {},
+    list: LazyListState = rememberLazyListState(), box: @Composable () -> Unit = {},
 ) {
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 8.dp)) {
@@ -113,7 +141,7 @@ fun HistoryPanel(
         }
         if (thread == null) {
             if (error.isEmpty()) Text("Loading…", Modifier.padding(20.dp), style = Body, color = Muted)
-        } else LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        } else LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp), list, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (one) {
                 items(thread.calls) { CallCard(it, thread, dated = true, link = null, busy, done, remind, note) }
                 item { Text("What was said", style = style(18, FontWeight.Bold)) }
@@ -125,14 +153,18 @@ fun HistoryPanel(
                         if (line.who == "Assistant") TextButton({ fix(line.words) }, Modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(0.dp)) { Text("Fix this") }
                     }
                 }
-            } else for ((heading, calls) in timeline(thread.calls)) {
+            } else for ((heading, calls) in timeline(thread.calls + thread.sent)) {
                 item(key = heading) { Text(heading, style = Strong, color = Muted) }
                 items(calls, key = { it.id }) { c ->
-                    CallCard(c, thread, dated = heading == "Needs you", link = { openCall(c.id) }.takeIf { c.transcript }, busy, done, remind, note)
+                    when (c) {
+                        is Call -> CallCard(c, thread, dated = heading == "Needs you", link = { openCall(c.id) }.takeIf { c.transcript }, busy, done, remind, note)
+                        is SentText -> SentCard(c)
+                    }
                 }
             }
             item { Box(Modifier.size(8.dp)) }
         }
+        box()
     }
 }
 

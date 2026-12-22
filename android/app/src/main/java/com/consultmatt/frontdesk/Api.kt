@@ -39,6 +39,8 @@ class Api(private val jar: Jar, internal val server: String = SERVER) {
     fun takeOver(sid: String) = ask("POST", "/api/calls/$sid/takeover")
     fun handOff(sid: String) = ask("POST", "/api/calls/$sid/handoff")
     fun conversation(id: String) = ask("GET", "/api/conversations/$id")
+    /** [id] names this text, so asking twice sends it once. */
+    fun sendText(conversation: String, id: String, body: String) = ask("POST", "/api/conversations/$conversation/text", JSONObject().put("id", id).put("body", body))
     fun call(sid: String) = ask("GET", "/api/calls/$sid")
     /** [was] is the note this one started from, so an old screen can't replace a newer one unseen. */
     fun saveNote(sid: String, note: String, was: String?) = ask("PUT", "/api/calls/$sid/note", JSONObject().put("note", note).put("was", was ?: JSONObject.NULL))
