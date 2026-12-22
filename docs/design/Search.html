@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Search</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}
+*{scrollbar-width:none}
+a{color:#14161A;text-decoration:none}a:hover{color:#1F4FE0}
+</style>
+</helmet>
+<div style="box-sizing: border-box; background: #FFFFFF; color: #14161A; font-family: Figtree, system-ui, sans-serif; font-size: 16px; line-height: 1.35; width: 390px; height: 844px; overflow: hidden; display: flex; flex-direction: column; position: relative">
+<div style="flex: none; padding: 28px 20px 0"><h1 style="margin: 0 0 16px; font-size: 34px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1">Search</h1>
+<div style="position: relative"><span style="position: absolute; left: 16px; top: 14px"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#5C616B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="m16 16 4.5 4.5"></path></svg></span><label for="q" style="position: absolute; width: 1px; height: 1px; overflow: hidden">Search calls and texts</label><input id="q" value="{{ q }}" onInput="{{ type }}" placeholder="Names, numbers or anything said" style="width: 100%; height: 52px; box-sizing: border-box; border: 2px solid #14161A; border-radius: 26px; padding: 0 18px 0 50px; font: 500 17px Figtree, system-ui, sans-serif; color: #14161A"></div>
+<div style="display: flex; gap: 8px; margin-top: 14px"><sc-for list="{{ chips }}" as="c" hint-placeholder-count="4"><button onClick="{{ c.pick }}" aria-pressed="{{ c.on }}" style="height: 44px; padding: 0 13px; border-radius: 22px; border: 1px solid {{ c.line }}; background: {{ c.bg }}; color: {{ c.ink }}; font: 600 15px Figtree, system-ui, sans-serif; white-space: nowrap; cursor: pointer">{{ c.label }}</button></sc-for></div>
+<div aria-live="polite" style="padding: 16px 0 4px; font-size: 14px; color: #5C616B">{{ count }}</div></div>
+<div style="flex: 1; min-height: 0; overflow-y: auto"><sc-for list="{{ hits }}" as="h" hint-placeholder-count="3"><a href="{{ h.href }}" style="display: block; padding: 14px 20px; border-top: 1px solid #E6E6E2"><span style="display: flex; justify-content: space-between; align-items: baseline"><span style="font-weight: 600; font-size: 17px">{{ h.name }}</span><span style="font-size: 14px; color: #5C616B">{{ h.when }}</span></span><span style="display: block; font-size: 14px; font-weight: 600; color: {{ h.color }}; margin: 2px 0 4px">{{ h.where }}</span><span style="display: block; color: #33373F">{{ h.a }}<mark style="background: #FFE27A; color: #14161A; border-radius: 3px">{{ h.m }}</mark>{{ h.b }}</span></a></sc-for></div>
+<nav aria-label="Main" style="flex: none; height: 80px; background: #FFFFFF; border-top: 1px solid #E6E6E2; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); font-size: 13px; font-weight: 600"><a href="Main.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: #5C616B"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#5C616B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"></path></svg>Inbox</a><a href="Search.html" aria-current="page" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: #14161A"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#14161A" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="m16 16 4.5 4.5"></path></svg>Search</a><a href="Assistant.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: #5C616B"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#5C616B" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 10v4"></path></svg>Assistant</a></nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { q: 'setup', f: 0 }; }
+  renderVals() { const L = [
+['Denise Harlan', 'Today', 'a', 'Assistant said', 'It’s 149 a month, and setup is free.', 'Transcript.html'],
+['Denise Harlan', 'Monday', 'a', 'Caller said', 'Is there a setup fee, or just the monthly?', 'Transcript.html'],
+['Luis Ortega', 'Yesterday', 'm', 'Your note', 'Told him setup takes one visit.', 'Search.html'],
+['Carl Whitmore', 'Dec 17', 't', 'Text from Carl', 'What do you need from me before setup?', 'Search.html'],
+['Ray Dobbins', 'Yesterday', 'a', 'Caller said', 'Pretend my furnace quit. What would you ask me?', 'Search.html'],
+['Carl Whitmore', 'Today', 't', 'Text from Carl', 'Thursday at 10 works. See you then.', 'Thread.html']];
+const q = this.state.q.trim().toLowerCase(), k = ['', 'a', 'm', 't'][this.state.f];
+const hits = L.filter((r) => (!k || r[2] === k) && (r[4] + r[0]).toLowerCase().includes(q)).map((r) => { const i = q ? r[4].toLowerCase().indexOf(q) : -1; return { name: r[0], when: r[1], where: r[3], href: r[5], color: r[3].startsWith('Assistant') ? '#1F4FE0' : '#5C616B', a: i < 0 ? r[4] : r[4].slice(0, i), m: i < 0 ? '' : r[4].slice(i, i + q.length), b: i < 0 ? '' : r[4].slice(i + q.length) }; });
+return { q: this.state.q, type: (e) => this.setState({ q: e.target.value }), hits, count: hits.length === 1 ? '1 match' : hits.length + ' matches', chips: ['All', 'Assistant', 'My notes', 'Texts'].map((label, i) => { const on = i === this.state.f; return { label, on, bg: on ? '#14161A' : '#FFFFFF', ink: on ? '#FFFFFF' : '#14161A', line: on ? '#14161A' : '#CFCFCA', pick: () => this.setState({ f: i }) }; }) }; }
+}
+</script>
+</body>
+</html>

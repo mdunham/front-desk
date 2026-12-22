@@ -1,0 +1,63 @@
+# Front desk
+
+An automated phone assistant for Consult Matt. It answers your Twilio number, talks using Gemini's live voice, takes messages, emails you the notes, and rings your cell when someone asks for a person or anything breaks. It runs on Cloudflare, so your laptop can be off.
+
+## Set it up (once)
+
+1. Install Node.js 22 or newer from nodejs.org.
+2. Get three things ready:
+   - **Twilio**: an upgraded (paid) account and one local number with Voice. The free trial blocks live audio and forwarding, so this can't run on it. Leave auto-recharge off, so your prepaid balance is a hard spending limit.
+   - **Gemini**: an API key from aistudio.google.com with billing turned on. Billing off is fine for tests with made-up details. Turn it on before real callers, because on the free tier Google may use what callers say to improve its products.
+   - **Resend**: an API key. The built-in test sender (onboarding@resend.dev) only delivers to the email you signed up with, which is all this needs.
+3. In this folder, run:
+
+       npm install
+       npm run setup
+
+   Paste each private value when asked. Never put them in a file, a chat or GitHub.
+4. In the Twilio console, open your number. Under Voice, set:
+   - **A call comes in**: Webhook, POST, `https://YOUR-ADDRESS.workers.dev/voice`
+   - **Primary handler fails**: a TwiML Bin containing `<Response><Dial>YOUR CELL</Dial></Response>`, so calls still reach you if Cloudflare is down.
+5. Set a spending alert in both Twilio and Google.
+6. Call it.
+
+## How a call reaches you
+
+Your cell rings first, showing your business number. Save that number as a contact, like "Consult Matt line". When you pick up:
+
+- Press **1** to take the call.
+- Press **2**, hang up or ignore it, and the assistant takes over.
+
+Set `RING_ME_SECONDS` in `wrangler.jsonc` to 0 when you want the assistant to answer right away.
+
+## Try to break it
+
+Call at least 10 times before you give anyone the number. Check that it:
+
+- says it's automated
+- reads your name and number back correctly
+- stops when you talk over it
+- rings your cell when you say "talk to a person"
+- plays the Cottonwood demo when you ask for one
+- refuses a card number
+- tells you to get out and call 911 if you say you smell gas (tell it that you're testing afterward)
+
+## Change what it says
+
+Edit `src/profile.js`, then run `npm run deploy`. Voice, call length and daily call limit are in `wrangler.jsonc`.
+
+## Make it feel quick
+
+Each call email shows the reply delay. Aim for about 1 second typical.
+
+- `PAUSE_MS` in `wrangler.jsonc` is how long a caller must pause before it answers. 500 is a good start. Go up to 700 if it cuts people off. Going much lower splits people's sentences.
+- Change one thing, call five times, and compare the emails.
+- Test from a quiet room on a normal cell call, not speakerphone.
+
+## Good to know
+
+- Call notes and transcripts go to your email. The program itself forgets a call after an hour. Workers logs show errors, not conversations.
+- No audio is recorded unless a caller leaves a voicemail.
+- It never sends texts. That needs carrier registration first.
+- `npm test` runs pretend calls with no accounts. `npm run logs` shows live errors.
+- If calls cut out on Cloudflare's free plan, check the logs for a CPU limit. The $5 a month plan raises it.

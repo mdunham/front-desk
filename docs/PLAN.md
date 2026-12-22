@@ -1,0 +1,111 @@
+# The plan
+
+Goal: when someone calls Consult Matt, Matthew can answer from his phone or browser, or let the assistant take it, and every call leaves an accurate message he can act on.
+
+Do the phases in order. If the next item waits on Matthew, skip to the next one marked **[free]**, which needs nothing from him. Items marked **[hard]** deserve the strongest model.
+
+## Decisions already made
+
+| Question | Answer |
+|---|---|
+| Where it runs | Cloudflare's free plan: one Worker, a Durable Object per call, a D1 database. |
+| What Hostinger does | Hosts consult-matt.com, and `line.consult-matt.com` forwards to the web app. His plan has no server that can carry live calls. |
+| What the laptop does | Signs in to things and gives commands. It never has to stay on. |
+| Android app | Native Kotlin and Compose, built by GitHub Actions. Installed straight on his phone, not through Google Play. |
+| Web app | Small TypeScript app served by the same Worker, so sign-in stays simple. |
+| Sign-in | Matthew only. A code by email, then a session per device he can cancel. |
+| Calls he takes himself | Not transcribed. Time, length, and his own note. |
+| Transcript notice | The greeting says it's automated and keeps a transcript. No "press 1 to agree". Keep the greeting in one place so this can change. |
+| Transcripts kept | One year, changeable. Deleting a call deletes it from search too. No call audio is kept, except voicemails. |
+| Texting | Only Matthew sends texts. The assistant never does. |
+| Spending limit | Twilio is prepaid with auto-recharge off. Google has a monthly cap. The app adds a daily call limit, a call length limit and a running estimate. |
+| More customers later | Give every table a `business_id`. Build nothing else for it yet. |
+
+## Phase 1: one real call
+
+Done when Matthew has called his own number five times and each call left one correct message.
+
+- 1.1 **[free]** Put the starter in the repository and get tests running on pull requests.
+- 1.2 **[free]** Pressing 0 during the assistant's part tries Matthew, same as asking for a person. Twilio sends keypad presses on the live audio connection.
+- 1.3 **[free]** Write `docs/phase-1-test.md`: a one-page script Matthew can follow on his phone.
+- 1.4 Matthew's part, then the five calls. Fix whatever they turn up before moving on.
+
+**Matthew's part**
+- Make a free Cloudflare account (`npm run setup` signs in to it).
+- Upgrade Twilio (it asks for a starting balance, usually about $20). Leave auto-recharge **off**. Buy one local 620 number with voice and texting.
+- Get a Gemini key. Billing can stay off for tests with made-up details. Turn it on, with a monthly cap, before the number goes on the website.
+- Get a Resend key.
+- On the laptop: `cd worker`, `npm install`, `npm run setup`, then point the number at the address it prints. `worker/README.md` has the steps.
+- Start texting registration (A2P 10DLC, sole proprietor). Approval can take days, so start now.
+
+**The five calls:** let it go to the assistant and leave a message. Interrupt it, and correct a digit of the callback number. Ask for Matthew and don't pick up. Press 1 and take the call. Let the cell's own voicemail try to grab the call, and confirm the caller never hears it.
+
+## Phase 2: the inbox on the web
+
+Done when a call shows up in the browser with the right summary, and Matthew can find it by a word someone said.
+
+- 2.1 **[free]** Database: people, calls, messages, transcript lines, reminders, usage. Save the call before anything else can fail.
+- 2.2 **[free]** Sign-in, sessions, and sign out everywhere. Limit wrong codes.
+- 2.3 **[free]** Inbox with All, Needs you and Missed. One thread per phone number.
+- 2.4 **[free]** Transcript screen, message card, done, and "Remind me at 3".
+- 2.5 **[free]** Search across names, numbers, transcripts, notes and texts.
+- 2.6 **[free]** Business line screen: this month's estimate, limits, transcripts kept, blocked numbers, data download. At the limit, stop starting paid AI time and ring Matthew.
+- 2.7 A practice copy built from `main`, with sample people only and no phone number, so Matthew can look before anything goes live. Real releases go out from `live`. Both use Cloudflare's GitHub connection, which Matthew connects once.
+- 2.8 Call back from the business number: ring Matthew's cell, then connect the caller.
+
+## Phase 3: prove the phone rings
+
+The riskiest part, so it comes before any polish. A plain app with two buttons.
+
+Done when the locked phone rings on Wi-Fi and on mobile data, 20 calls out of 20.
+
+- 3.1 **[hard] [free]** The referee: one place on the server that decides Answer, Let assistant answer, timeout and hang-up. First valid one wins, late taps are told what happened, and a caller who hangs up ends everything. Test every pair of these arriving together.
+- 3.2 **[hard]** Bare Android app: signs in, registers with Twilio, wakes from a push message, shows a full-screen call with Answer and Let assistant answer.
+- 3.3 GitHub Actions builds an installable file on every merge that changes `android/`. Matthew downloads it to his phone.
+- 3.4 If no app can ring, the cell rings with "press 1". Never both at once until that's been tested.
+
+**Matthew's part:** a free Firebase project for push messages, a Twilio key for the app, and an Android signing key saved as a GitHub secret. Write him exact steps when you get here.
+
+## Phase 4: the real app, and the browser rings too
+
+Done when both ring together, he answers on either one, and the other stops within two seconds.
+
+- 4.1 **[free]** Android inbox, person, transcript, search, reminders and new-message alerts.
+- 4.2 Call screens: ringing, connecting, on a call, and "After your call" with his note.
+- 4.3 Phone check, with a test ring.
+- 4.4 Browser ringing, after he clicks to turn it on. Only one tab rings.
+- 4.5 Who answers: three choices, work hours, favorites, ring time.
+- 4.6 **[free]** Poor-signal states: last updated time, saved drafts, "answered on your laptop".
+
+## Phase 5: teach the assistant
+
+Done when Matthew can fix a wrong answer from his phone, test it, and publish it, and a call already in progress keeps the old version.
+
+- 5.1 **[free]** Move the profile file into saved versions: one draft, one live, all past ones kept.
+- 5.2 **[free]** Edit what it knows, what it asks, rules and personality.
+- 5.3 **[free]** Fix an answer from a transcript line. It changes one fact, and warns if two facts disagree.
+- 5.4 **[free]** Test by typing. The original question and two variations run by themselves.
+- 5.5 Test by talking.
+- 5.6 **[free]** Publish, and go back to an earlier version.
+
+## Phase 6: texting
+
+Needs the carrier approval started in phase 1.
+
+- 6.1 **[free]** Receive texts into the thread. Honor STOP and HELP.
+- 6.2 **[free]** Send texts, with sending, sent, delivered and failed. Never retry by itself when the result is unknown.
+- 6.3 Turn it on once approved.
+
+## Phase 7: live extras
+
+Each one ships only if it recovers cleanly when it fails. Drop any that doesn't.
+
+- 7.1 Live words while the assistant talks.
+- 7.2 **[hard]** Take over a call from the assistant.
+- 7.3 **[hard]** Hand a call to the assistant. One job at first: take a message.
+
+## Before selling this to anyone
+
+- Ask a lawyer about the transcript notice, especially for callers in states where everyone must consent.
+- Re-read Google's terms on who may use the service, including its rules about minors, for customers who serve households.
+- Each customer needs their own texting registration.

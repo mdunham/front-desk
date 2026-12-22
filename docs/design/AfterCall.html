@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>After your call</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}
+*{scrollbar-width:none}
+a{color:#14161A;text-decoration:none}a:hover{color:#1F4FE0}
+</style>
+</helmet>
+<div style="box-sizing: border-box; background: #FFFFFF; color: #14161A; font-family: Figtree, system-ui, sans-serif; font-size: 16px; line-height: 1.35; width: 390px; height: 844px; overflow: hidden; display: flex; flex-direction: column; position: relative">
+<div style="flex: none; padding: 34px 20px 0"><div style="color: #5C616B">You talked for 4 min</div><h1 style="margin: 4px 0 0; font-size: 30px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15">Denise Harlan</h1></div>
+<div style="flex: 1; min-height: 0; overflow-y: auto; padding: 24px 20px 16px">
+<div style="padding: 14px 16px; border-radius: 16px; background: #E9EFFF"><div style="font-weight: 600; color: #1F4FE0">She asked for</div><div>A call after 3 PM. Wants to see it work.</div></div>
+<h2 style="margin: 24px 0 10px; font-size: 18px; font-weight: 700">Is that taken care of?</h2>
+<div style="display: flex; flex-direction: column; gap: 10px"><sc-for list="{{ opts }}" as="o" hint-placeholder-count="3"><label for="{{ o.id }}" style="display: flex; align-items: center; gap: 14px; min-height: 58px; padding: 0 16px; border-radius: 16px; border: 2px solid {{ o.line }}; background: {{ o.bg }}; font-weight: 600; font-size: 17px; cursor: pointer"><input id="{{ o.id }}" type="radio" name="done" checked="{{ o.on }}" onChange="{{ o.pick }}" style="width: 22px; height: 22px; margin: 0; accent-color: #14161A">{{ o.t }}</label></sc-for></div>
+<label for="note" style="display: block; margin: 24px 0 8px; font-size: 18px; font-weight: 700">Your note</label>
+<textarea id="note" rows="4" style="width: 100%; box-sizing: border-box; border: 1px solid #A9ABA6; border-radius: 16px; padding: 12px 14px; font: 400 16px/1.35 Figtree, system-ui, sans-serif; color: #14161A; resize: none">Demo at her shop Thursday at 8. Bring the phone.</textarea>
+<div style="margin-top: 8px; font-size: 14px; color: #5C616B">Calls you take yourself aren’t transcribed. Your note is searchable.</div></div>
+<div style="flex: none; padding: 12px 20px 30px; border-top: 1px solid #E6E6E2"><a href="Main.html" style="min-height: 52px; padding: 0 20px; border-radius: 26px; border: 0; box-sizing: border-box; background: #14161A; color: #FFFFFF; font: 600 16px Figtree, system-ui, sans-serif; display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; width: 100%">Save</a></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { k: 0 }; }
+  renderVals() { const T = ['Yes, done', 'Remind me again', 'Couldn’t reach her'];
+return { opts: T.map((t, i) => ({ id: 'o' + i, t, on: i === this.state.k, line: i === this.state.k ? '#14161A' : '#E6E6E2', bg: i === this.state.k ? '#F4F4F2' : '#FFFFFF', pick: () => this.setState({ k: i }) })) }; }
+}
+</script>
+</body>
+</html>
