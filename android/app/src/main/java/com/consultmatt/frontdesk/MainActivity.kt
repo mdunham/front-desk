@@ -1,6 +1,7 @@
 package com.consultmatt.frontdesk
 
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -26,12 +27,26 @@ class PhoneJar(context: Context) : Jar {
 
 class MainActivity : ComponentActivity() {
     private var showing by mutableStateOf(false)
+    private var opened by mutableStateOf<String?>(null) // the caller whose notification was tapped
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val api = Api(PhoneJar(applicationContext))
-        setContent { App(api, showing) }
+        val alerts = Alerts(applicationContext)
+        alerts.keepChecking()
+        if (savedInstanceState == null) take(intent)
+        setContent { App(api, showing, alerts, opened) { opened = null } }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        take(intent)
+    }
+
+    // Any app can start this one, and the id goes into a request, so only a real one is taken.
+    private fun take(intent: Intent) {
+        opened = intent.getStringExtra(OPEN)?.takeIf { Regex("""p\d{1,15}|CA[0-9a-f]{32}""").matches(it) }
     }
 
     // The screens only ask the server while you can see them.
