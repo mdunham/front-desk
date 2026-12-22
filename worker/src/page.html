@@ -94,11 +94,20 @@ article .tags { margin-top: 12px }
 @media (min-width: 761px) { #calls .line { display: grid; grid-template-columns: 88px 1fr; gap: 12px; align-items: baseline } }
 #error { color: var(--missed); font-weight: 600; margin: 20px 0 0 }
 main.wide #error { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); margin: 0; padding: 10px 16px; border: 1px solid var(--line); border-radius: 12px; background: #fff }
+main.search { max-width: 680px; padding-top: 28px }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+#q { height: 52px; border: 2px solid var(--ink); border-radius: 26px; padding: 0 20px; margin: 6px 0 12px; font-size: 17px; letter-spacing: 0 }
+#count { font-size: 14px; margin: 0 0 4px }
+#hits a { display: block; padding: 14px 4px; border-top: 1px solid var(--line); color: inherit; text-decoration: none; overflow-wrap: anywhere }
+#hits a:hover { background: #FAFAF9 }
+#hits .top { font-size: 17px }
+#hits .label { display: block; margin: 2px 0 4px }
+mark { background: #FFE27A; color: inherit; border-radius: 3px }
 [hidden] { display: none !important }
 </style>
 </head>
 <body>
-<header><span class="logo"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M5 10v4M12 5v14M19 9v6"/></svg></span><span class="name">Front Desk</span><nav id="nav" aria-label="Main" hidden><a id="toInbox" href="#">Inbox</a><a id="toDevices" class="me" href="#devices" aria-label="Signed-in devices">M</a></nav></header>
+<header><span class="logo"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M5 10v4M12 5v14M19 9v6"/></svg></span><span class="name">Front Desk</span><nav id="nav" aria-label="Main" hidden><a id="toInbox" href="#">Inbox</a><a id="toSearch" href="#search">Search</a><a id="toDevices" class="me" href="#devices" aria-label="Signed-in devices">M</a></nav></header>
 <main>
 <section id="start" hidden>
   <h1>Sign in</h1>
@@ -117,6 +126,13 @@ main.wide #error { position: fixed; bottom: 16px; left: 50%; transform: translat
   <p>Sign out any you don't use or don't recognize.</p>
   <ul id="list"></ul>
   <button class="plain" id="everywhere">Sign out everywhere</button>
+</section>
+<section id="search" hidden>
+  <h1>Search</h1>
+  <label class="unseen" for="q">Search calls</label>
+  <input id="q" type="search" autocomplete="off" maxlength="100" placeholder="Names, numbers or anything said">
+  <p id="count" aria-live="polite"></p>
+  <div id="hits"></div>
 </section>
 <div id="inbox" hidden>
   <section id="threads" aria-label="Conversations">
@@ -139,11 +155,11 @@ main.wide #error { position: fixed; bottom: 16px; left: 50%; transform: translat
 const $ = (id) => document.getElementById(id);
 const error = (text) => { $("error").textContent = text || ""; $("error").hidden = !text; };
 const show = (id) => {
-  for (const s of ["start", "enter", "devices", "inbox"]) $(s).hidden = s !== id;
-  const signedIn = id === "devices" || id === "inbox";
+  for (const s of ["start", "enter", "devices", "search", "inbox"]) $(s).hidden = s !== id;
+  const signedIn = id === "devices" || id === "search" || id === "inbox";
   $("nav").hidden = !signedIn;
-  document.querySelector("main").className = id === "inbox" ? "wide" : "";
-  for (const [link, on] of [["toInbox", id === "inbox"], ["toDevices", id === "devices"]]) on ? $(link).setAttribute("aria-current", "page") : $(link).removeAttribute("aria-current");
+  document.querySelector("main").className = id === "inbox" ? "wide" : id === "search" ? "search" : "";
+  for (const [link, on] of [["toInbox", id === "inbox"], ["toSearch", id === "search"], ["toDevices", id === "devices"]]) on ? $(link).setAttribute("aria-current", "page") : $(link).removeAttribute("aria-current");
   if (!signedIn) forget(); // nothing about callers stays on a signed-out page
   if (id === "enter") $("code").focus();
 };
@@ -165,12 +181,15 @@ async function busy(work) {
 }
 const make = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(Boolean)); return e; };
 let filter = "all", drawn = "", asked = 0;
+// The call opened from a search result, so the way back leads to the results.
+let fromSearch = null, searched = 0, typing;
 // "#p3" is a conversation. "#p3/CA..." is one call's transcript inside it.
 const route = () => location.hash.match(/^#(p\d+|CA[0-9a-f]{32})(?:\/(CA[0-9a-f]{32}))?$/) || [];
 const openId = () => route()[1];
 function forget() {
   asked++; drawn = "";
-  for (const id of ["rows", "calls", "title", "sub"]) $(id).replaceChildren();
+  for (const id of ["rows", "calls", "title", "sub", "hits", "count"]) $(id).replaceChildren();
+  $("q").value = ""; fromSearch = null; searched++; clearTimeout(typing);
 }
 
 const phone = (n) => { const us = n.match(/^\+1(\d{3})(\d{3})(\d{4})$/); return us ? `(${us[1]}) ${us[2]}-${us[3]}` : /^\+\d+$/.test(n) ? n : "Number withheld"; };
@@ -272,6 +291,7 @@ function timeline({ calls, nextThree }, head, id) {
 // Fetches the list and the open conversation. Only redraws when something changed, so focus stays put.
 async function load() {
   const mine = ++asked, [, id, sid] = route(), devices = location.hash === "#devices";
+  if (location.hash === "#search") return showSearch(mine);
   const [list, one] = await Promise.all([
     ask("GET", devices ? "/api/devices" : `/api/inbox?filter=${filter}`),
     !devices && id ? ask("GET", sid ? `/api/calls/${sid}` : `/api/conversations/${id}`) : null,
@@ -289,7 +309,7 @@ async function load() {
     b.textContent = { all: "All", needs: "Needs you", missed: "Missed" }[b.dataset.filter] + (n ? ` ${n}` : "");
     b.setAttribute("aria-pressed", String(b.dataset.filter === filter));
   }
-  const now = JSON.stringify([filter, id, sid, day(Date.now()), list.conversations, one]);
+  const now = JSON.stringify([filter, id, sid, fromSearch, day(Date.now()), list.conversations, one]);
   if (now === drawn) return;
   drawn = now;
   $("rows").replaceChildren(...(list.conversations.length ? list.conversations.map(row)
@@ -300,12 +320,51 @@ async function load() {
   $("title").textContent = first ? "No calls yet" : one?.ok ? one.name || phone(one.number) : "";
   $("up").hidden = !sid;
   $("back").hidden = !!sid;
-  if (sid) $("up").href = `#${id}`;
+  const back = sid && sid === fromSearch;
+  if (sid) $("up").href = back ? "#search" : `#${id}`;
+  $("up").textContent = back ? "Back to search" : "Back to conversation";
   const head = { name: one?.name, company: one?.company || one?.call?.messages.findLast((m) => m.company)?.company };
   $("sub").textContent = one?.ok ? [head.company, one.name && phone(one.number)].filter(Boolean).join(", ") : id ? "That conversation isn't here any more." : first ? "Calls will appear here after someone calls your business line." : list.conversations.length ? "Select a conversation." : "";
   $("calls").replaceChildren(...(one?.ok ? (sid ? said(one, head) : timeline(one, head, id)) : []));
 }
 
+// "Caller said", "Your note" and so on, above the words that matched.
+const where = (r) => r.source === "line" ? [r.who === "Caller" ? "Caller said" : r.who === "Assistant" ? "Assistant said" : `${r.who} said`, r.who === "Assistant" ? "blue" : ""]
+  : [{ message: "Message", note: "Your note", number: "Phone number", person: "Name" }[r.source], ""];
+function marked(text, marks) {
+  let at = 0;
+  return [...marks.flatMap(([a, b]) => { const before = text.slice(at, a); at = b; return [before, make("mark", { textContent: text.slice(a, b) })]; }), text.slice(at)];
+}
+function hit(r) {
+  const [what, color] = where(r);
+  return make("a", { href: `#${r.conversation}/${r.id}`, onclick: () => (fromSearch = r.id) },
+    make("span", { className: "top" }, make("span", { textContent: r.name || phone(r.number) }), make("time", { textContent: day(r.at) === "Today" ? clock(r.at) : day(r.at) })),
+    make("span", { className: `label ${color}`, textContent: what }),
+    make("span", {}, ...(r.source === "number" ? [phone(r.number)] : marked(r.text, r.marks))));
+}
+async function find() {
+  const mine = ++searched, q = $("q").value.trim();
+  if (q.length < 2) { $("count").textContent = ""; return $("hits").replaceChildren(); }
+  const r = await ask("POST", "/api/search", { q });
+  if (mine !== searched) return; // more has been typed since
+  if (r.status === 401) return load();
+  if (!r.ok) return error(r.error);
+  error();
+  const n = r.results.length;
+  $("count").textContent = r.more ? `The newest ${n} calls that match` : n ? `${n} call${n === 1 ? "" : "s"}` : "Nothing found.";
+  $("hits").replaceChildren(...r.results.map(hit));
+}
+// Asking for the devices list first proves this browser is still signed in before the page shows.
+async function showSearch(mine) {
+  if (!$("search").hidden) return;
+  const r = await ask("GET", "/api/devices");
+  if (mine !== asked) return;
+  if (r.status === 401) return show(waiting.get() ? "enter" : "start");
+  if (!r.ok) return error(r.error);
+  show("search");
+  $("q").focus();
+  await find(); // results may be older than a tap on "Done" or a new call
+}
 function showDevices(devices) {
   const when = (t) => new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" });
   $("list").replaceChildren(...devices.map((d) => {
@@ -341,6 +400,7 @@ $("enter").onsubmit = (e) => {
     await load();
   });
 };
+$("q").oninput = () => { clearTimeout(typing); typing = setTimeout(find, 300); };
 for (const b of document.querySelectorAll("[data-filter]")) b.onclick = () => { filter = b.dataset.filter; load(); };
 onhashchange = () => { error(); load(); };
 // New calls show up by themselves while the tab is in view.
