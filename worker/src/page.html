@@ -506,7 +506,7 @@ async function changed(r) {
 }
 const save = (name, value, confirm) => busy(async () => {
   const r = await ask("PUT", "/api/line", { name, value, ...(confirm !== undefined && { confirm }) });
-  $(name).blur();
+  $(name)?.blur(); // the line switch is a button, with no list to close
   if (r.status === 409 && r.deletes !== undefined) {
     asking = { name, value, deletes: r.deletes };
     $(name).value = $(name).dataset.saved; // still the saved time until there's a yes
