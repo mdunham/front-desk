@@ -6,6 +6,7 @@ import { search } from "./search.js";
 import { lineApi, downloadPart, line } from "./line.js";
 import { setupApi, voiceSample } from "./setup.js";
 import { topicsApi, allTopics } from "./topics.js";
+import { talkRequest } from "./talk.js";
 import { callBackState, startCallBack } from "./callback.js";
 import { nextThree, setReminder, cancelReminder, setDone } from "./reminders.js";
 
@@ -113,6 +114,10 @@ async function signedInApi(request, env, path, me) {
     const done = await lineApi(request, env, path);
     if (done) return reply(...done);
   }
+  // A browser opens a WebSocket with a GET, and sends cookies from any site under consult-matt.com, so the
+  // page's own Origin is checked here.
+  if (path === "/api/setup/talk" && request.method === "GET" && request.headers.get("upgrade") === "websocket")
+    return request.headers.get("origin") === new URL(request.url).origin ? talkRequest(env, request) : reply(403, { error: "Not allowed." });
   if (path === "/api/setup" || path.startsWith("/api/setup/")) {
     const done = await setupApi(request, env, path);
     if (done) return reply(...done);
@@ -185,7 +190,7 @@ export async function api(request, env, email) {
     const me = await session(request, env);
     if (!me) return reply(401, { error: "Sign in first." });
     const r = await signedInApi(request, env, path, me);
-    if (me.renew && !r.headers.has("set-cookie")) r.headers.append("set-cookie", me.renew);
+    if (me.renew && r.status !== 101 && !r.headers.has("set-cookie")) r.headers.append("set-cookie", me.renew);
     return r;
   } catch (e) {
     console.error("web app", e.message);

@@ -88,24 +88,41 @@ async function tryNumber(env, body) {
   return [200, { number, first: first.note ?? null, ...explain({ rules, groups }, number, when, before) }];
 }
 
-// "Test by typing": the draft, or what's live when there's no draft, answers as it would for this caller.
-async function testDraft(env, body) {
-  const { question, error: noQuestion } = typedQuestion(body), { number, when, error } = typedCaller(body);
-  if (error || noQuestion) return [400, { error: error || noQuestion }];
+// What a test starts from, typed or talked: the draft, or what's live when there's no draft, as it would
+// be for this caller. `plan` is missing when there is nothing to test, and `out` says why.
+async function planToTest(env, body) {
+  const { number, when, error } = typedCaller(body);
+  if (error) return { status: 400, out: { error } };
   const draft = await one(env, "draft");
-  if ((draft?.id ?? null) !== (body.draft ?? null)) return stale;
+  if ((draft?.id ?? null) !== (body?.draft ?? null)) return { status: stale[0], out: stale[1] };
   const version = draft || (await one(env, "live"));
   const [before, topics, first] = await Promise.all([number ? calledBefore(env, { from: number }) : undefined, allTopics(env), settledFirst(env, number)]);
   const time = when ? { today: when.day, at: +when.time.slice(0, 2) * 60 + +when.time.slice(3) } : Date.now();
   const plan = planFor(env, version, { from: number ?? "", to: "" }, time, before, topics);
   const notes = [first.note].filter(Boolean), seen = { rule: plan.rule, greeting: plan.greeting, notes, runs: [] };
   // The assistant never answers these callers, so there's nothing to ask it.
-  if (first.stops) return [200, { ...seen, rule: null, greeting: null }];
-  if (plan.answer === "voicemail") return [200, { ...seen, greeting: null, notes: [...notes, "This rule sends the caller straight to voicemail, so the assistant doesn't answer."] }];
+  if (first.stops) return { status: 200, out: { ...seen, rule: null, greeting: null } };
+  if (plan.answer === "voicemail") return { status: 200, out: { ...seen, greeting: null, notes: [...notes, "This rule sends the caller straight to voicemail, so the assistant doesn't answer."] } };
   if (plan.accept) notes.push("On a real call it first listens to the recording and presses the key. The test skips that.");
   if (plan.answer !== "assistant" && env.OWNER_CELL) notes.push("Your cell rings first. This is what happens if you don't take it.");
-  const [status, out] = await typedTest(env, question, plan);
-  return status === 200 ? [200, { ...seen, runs: out.runs }] : [status, out];
+  return { status: 200, out: seen, plan };
+}
+
+// "Test by typing": the draft answers a typed question.
+async function testDraft(env, body) {
+  const { question, error } = typedQuestion(body);
+  if (error) return [400, { error }];
+  const { status, out, plan } = await planToTest(env, body);
+  if (!plan) return [status, out];
+  const [asked, typed] = await typedTest(env, question, plan);
+  return asked === 200 ? [200, { ...out, runs: typed.runs }] : [asked, typed];
+}
+
+// "Talk to the draft" (talk.js). The plan, and what to say about it on the screen, or why not.
+export async function talkPlan(env, body) {
+  const { out, plan } = await planToTest(env, body);
+  const about = [out.rule ? `Uses the rule "${out.rule}".` : "No rule applies.", ...(out.notes ?? [])].join(" ");
+  return plan ? { plan, about } : { error: out.error ?? out.notes.join(" ") };
 }
 
 // The finished plan for one call: the version, with the first matching caller rule laid over it.

@@ -182,7 +182,7 @@ textarea { display: block; width: 100%; box-sizing: border-box; margin-bottom: 1
 .rule .item { border: 0; padding: 0 }
 .faked { padding: 10px 12px; border-radius: 10px; background: var(--panel); color: var(--ink); font-weight: 600 }
 :is(#try, #typed) .row { align-items: center; flex-wrap: nowrap } :is(#try, #typed) input { margin-bottom: 10px; font-size: 16px; letter-spacing: 0 } :is(#try, #typed) .row input { width: 140px; flex: none; margin: 0 } :is(#try, #typed) select { flex: 1; min-width: 0; max-width: none }
-#typed { margin-top: 16px } #testWords { font-size: 16px; margin-bottom: 12px } #tested { margin-top: 12px }
+#typed { margin-top: 16px } #testWords { font-size: 16px; margin-bottom: 12px } #tested, #talked { margin-top: 12px } #assistant #talked article p { color: var(--ink); font-size: 16px; white-space: pre-wrap } #assistant #talked article .label { color: var(--muted); font-size: 14px } #talkStart { width: 100% }
 .said { width: fit-content; max-width: 86%; margin: 16px 0 8px auto; padding: 10px 14px; border-radius: 16px 16px 4px 16px; background: var(--ink); color: #fff; overflow-wrap: anywhere }
 #assistant .said { color: #fff; font-size: 16px } #assistant #tested article p { color: var(--ink); font-size: 16px; white-space: pre-wrap } #assistant #tested article .label { color: var(--muted); font-size: 14px }
 #rules { margin-top: 14px } #describe { margin-top: 20px } #describe label { display: block; margin-bottom: 6px; font-weight: 600 } #filled ul { margin: 8px 0 0 } #tried ul { margin: 8px 0 0 }
@@ -322,6 +322,12 @@ textarea { display: block; width: 100%; box-sizing: border-box; margin-bottom: 1
     <div class="row"><select id="testDay" aria-label="Day"></select><input id="testTime" type="time" aria-label="Time, Central" value="12:00" hidden><button>Test</button></div>
   </form>
   <div id="tested" aria-live="polite"></div>
+  <h2>Or talk to it</h2>
+  <p>Talk as the caller. It answers in the draft's voice, as the number and day above. Nothing is saved, and nobody is rung.</p>
+  <p>Up to 3 minutes, 5 times a day. It costs about what a call does. Headphones stop it hearing itself.</p>
+  <button type="button" id="talkStart">Start talking</button>
+  <p id="talkState" role="status"></p>
+  <div id="talked" aria-live="polite"></div>
   </div>
   <div id="publishBar">
     <p id="draftState" role="status"></p>
@@ -391,6 +397,7 @@ function forget() {
   offFlag(false);
   asked++; drawn = ""; about = ""; $("about").hidden = true;
   ruleFor = null; $("tryNumber").value = ""; $("testNumber").value = ""; $("testWords").value = "";
+  stopTalk(); $("talked").replaceChildren(); $("talkState").textContent = "";
   for (const id of ["fix", "rules", "groups", "tried", "tested", "filled", "makeRule", "about", "rows", "callBack", "calls", "title", "sub", "hits", "count", "blocked", "lineNumber", "total", "parts"]) $(id).replaceChildren();
   setup = null; dirty = false; audio.pause();
   for (const id of ["voices", "past", "heardText", "draftState", "facts", "questions", "topicList"]) $(id).replaceChildren();
@@ -1092,6 +1099,91 @@ async function testDraft() {
       make("article", { className: "blue" }, make("div", { className: "label", textContent: "Assistant" }), make("p", { textContent: run.answer }),
         DOES[run.action] && make("p", { className: "label", textContent: DOES[run.action] }))]));
 }
+// "Talk to the draft". The microphone goes to the Worker as 16 kHz sound, and the voice comes back at 24 kHz.
+// Nothing is asked of the Worker until the microphone is allowed.
+let talking = null;
+const ENDED = { time: "Time's up.", idle: "Stopped: no sound was arriving.", transfer: "The test ends here.", end_call: "The assistant ended the call." };
+function stopTalk(words, playOut) {
+  const t = talking;
+  if (!t) return;
+  talking = null;
+  $("talkStart").textContent = "Start talking";
+  if (words !== undefined) $("talkState").textContent = words;
+  t.ws?.close();
+  t.mic?.getTracks().forEach((track) => track.stop());
+  t.tap?.disconnect();
+  // Let a goodbye finish before the sound is switched off.
+  setTimeout(() => t.sound.close(), playOut ? Math.max(0, t.until - t.sound.currentTime) * 1000 : 0);
+}
+async function startTalk() {
+  error();
+  // Made during the tap, before anything is waited for, or some phones won't play it.
+  const t = talking = { sound: new (window.AudioContext || window.webkitAudioContext)(), playing: [], until: 0, last: null };
+  $("talkStart").textContent = "Stop";
+  if (dirty && !(await saveDraft())) { if (talking === t) stopTalk(""); return; }
+  if (talking !== t) return;
+  $("talked").replaceChildren();
+  $("talkState").textContent = "Waiting for the microphone\u2026";
+  try { t.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+  catch { if (talking === t) stopTalk("The microphone isn't available. Allow it for this site and try again."); return; }
+  if (talking !== t) return t.mic.getTracks().forEach((track) => track.stop());
+  t.sound.resume();
+  $("talkState").textContent = "Connecting\u2026";
+  t.ws = new WebSocket(`${location.origin.replace(/^http/, "ws")}/api/setup/talk`);
+  t.ws.binaryType = "arraybuffer";
+  const day = $("testDay").value;
+  t.ws.onopen = () => t.ws.send(JSON.stringify({ number: $("testNumber").value, draft: setup.draft?.id ?? null, ...(day && { when: { day: +day, time: $("testTime").value } }) }));
+  t.ws.onclose = () => { if (talking === t) stopTalk("The test stopped. Check your connection and try again."); };
+  t.ws.onmessage = (e) => { if (talking === t) typeof e.data === "string" ? talkSaid(t, JSON.parse(e.data)) : talkPlay(t, new Int16Array(e.data)); };
+}
+function talkSaid(t, m) {
+  const add = (...e) => $("talked").append(...e);
+  if (m.error) { stopTalk(""); return error(m.error); }
+  if (m.about) add(make("p", { textContent: m.about }));
+  if (m.note) add(make("p", { textContent: m.note }));
+  if (m.did) { t.last = null; add(make("p", { className: "label", textContent: m.did })); }
+  if (m.ready) { $("talkState").textContent = "Listening. Talk when you like."; talkListen(t); }
+  if (m.clear) { t.playing.forEach((s) => s.stop()); t.playing = []; t.until = 0; }
+  if (m.text) {
+    if (t.last?.who !== m.who) {
+      const words = make("p", {});
+      t.last = { who: m.who, words };
+      add(make("article", { className: m.who === "You" ? "" : "blue" }, make("div", { className: "label", textContent: m.who }), words));
+    }
+    t.last.words.textContent += m.text;
+  }
+  if (m.ended) stopTalk(ENDED[m.ended] ?? "Stopped.", true);
+}
+function talkListen(t) {
+  const from = t.sound.createMediaStreamSource(t.mic), step = t.sound.sampleRate / 16000;
+  t.tap = t.sound.createScriptProcessor(2048, 1, 1); // old, but works everywhere and needs no second script
+  t.tap.onaudioprocess = (e) => {
+    if (talking !== t || t.ws.readyState !== 1) return;
+    const heard = e.inputBuffer.getChannelData(0), out = new Int16Array(Math.floor(heard.length / step));
+    for (let i = 0; i < out.length; i++) {
+      const a = Math.floor(i * step), b = Math.floor((i + 1) * step);
+      let sum = 0;
+      for (let k = a; k < b; k++) sum += heard[k];
+      out[i] = Math.max(-1, Math.min(1, sum / (b - a || 1))) * 32767;
+    }
+    t.ws.send(out.buffer);
+  };
+  from.connect(t.tap);
+  t.tap.connect(t.sound.destination); // it only runs while connected, and plays nothing
+}
+function talkPlay(t, pcm) {
+  if (!pcm.length) return;
+  const sound = t.sound.createBuffer(1, pcm.length, 24000), to = sound.getChannelData(0);
+  for (let i = 0; i < pcm.length; i++) to[i] = pcm[i] / 32768;
+  const s = t.sound.createBufferSource();
+  s.buffer = sound;
+  s.connect(t.sound.destination);
+  const at = Math.max(t.sound.currentTime, t.until);
+  s.start(at);
+  t.until = at + sound.duration;
+  t.playing.push(s);
+  s.onended = () => (t.playing = t.playing.filter((x) => x !== s));
+}
 const money = (n) => `$${(n / 1e6).toFixed(2)}`;
 const NAMES = {
   monthlyLimit: (v) => `$${v}`, callsPerDay: (v) => `${v} calls`, minutes: (v) => `${v} minutes`,
@@ -1238,7 +1330,7 @@ $("saveDraft").onclick = () => busy(saveDraft);
 $("publish").onclick = publish;
 for (const id of ["greetingOpen", "greetingClose", "manner", "own", "facts", "questions", "rules"]) $(id).oninput = edited;
 $("groups").oninput = () => { syncGroups(); edited(); };
-for (const b of document.querySelectorAll("[data-panel]")) b.onclick = () => panel(b.dataset.panel);
+for (const b of document.querySelectorAll("[data-panel]")) b.onclick = () => { stopTalk("Stopped."); panel(b.dataset.panel); };
 panel("answers");
 $("addRule").onclick = () => addRule({ name: "", who: { numbers: [] }, then: {} });
 $("addGroup").onclick = () => addRow("groups", groupRow({ name: "", numbers: [] }));
@@ -1247,6 +1339,9 @@ $("tryDay").onchange = () => ($("tryTime").hidden = !$("tryDay").value);
 $("testDay").replaceChildren(...[...$("tryDay").options].map((o) => o.cloneNode(true)));
 $("testDay").onchange = () => ($("testTime").hidden = !$("testDay").value);
 $("typed").onsubmit = (e) => { e.preventDefault(); busy(testDraft); };
+// Not through busy(): that would disable the button needed to stop.
+$("talkStart").onclick = () => (talking ? stopTalk("Stopped.") : startTalk());
+addEventListener("pagehide", () => stopTalk("Stopped."));
 $("describe").onsubmit = (e) => { e.preventDefault(); busy(describeRule); };
 $("try").onsubmit = (e) => { e.preventDefault(); busy(tryNumber); };
 $("addTopic").onclick = () => { const card = topicCard({}); $("topicList").append(card); card.querySelector("input").focus(); };
@@ -1255,7 +1350,7 @@ $("addQuestion").onclick = () => addRow("questions", questionRow(""));
 $("q").oninput = () => { clearTimeout(typing); typing = setTimeout(find, 300); };
 for (const b of document.querySelectorAll("[data-filter]")) b.onclick = () => { filter = b.dataset.filter; load(); };
 $("about").onchange = () => { about = $("about").value; load(); };
-onhashchange = () => { audio.pause(); closeConfirm(); error(); $("fix").replaceChildren(); load(); };
+onhashchange = () => { stopTalk("Stopped."); audio.pause(); closeConfirm(); error(); $("fix").replaceChildren(); load(); };
 // New calls show up by themselves while the tab is in view.
 const refresh = () => { if (!document.hidden && !$("nav").hidden) load(); };
 setInterval(refresh, 30e3);

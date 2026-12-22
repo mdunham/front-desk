@@ -8,6 +8,8 @@ import { callBackTwiml } from "./callback.js";
 import { line, runLine, pausedEmail } from "./line.js";
 import { phoneCost, reportedCost, guessedCost } from "./prices.js";
 import { says, isCollect, LISTEN_MS, QUIET_MS } from "./collect.js";
+import { dialVoice, voiceSetup } from "./voice.js";
+import { talk } from "./talk.js";
 
 const enc = new TextEncoder();
 const xml = (s) => String(s).replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -170,16 +172,6 @@ async function email(env, subject, text) {
   return r.ok;
 }
 
-const S = (description) => ({ type: "STRING", description });
-const tools = [{ functionDeclarations: [
-  { name: "save_message", description: "Save a message for the owner after reading it back to the caller.", parameters: { type: "OBJECT", required: ["name", "reason"], properties: { name: S("Caller's name"), callback: S("Best callback number"), reason: S("What they need, in one or two sentences"), business: S("Their business, if they have one"), best_time: S("When to reach them"), answers: { type: "ARRAY", description: "Answers to the numbered questions", items: { type: "OBJECT", required: ["number", "answer"], properties: { number: { type: "INTEGER" }, answer: S("What the caller said") } } }, urgent: { type: "BOOLEAN" } } } },
-  { name: "transfer_to_owner", description: "Connect the caller to a person. Use whenever they ask for one." },
-  { name: "end_call", description: "Hang up. Only after saying goodbye." },
-] }];
-// Only offered when Matthew has topics. The server checks the name against his list.
-const topicTool = { name: "set_topic", description: "Note which of the listed topics this call is about.", parameters: { type: "OBJECT", required: ["topic"], properties: { topic: S("The topic's name, exactly as listed") } } };
-const toolsFor = (plan) => (plan.topics?.length ? [{ functionDeclarations: [...tools[0].functionDeclarations, topicTool] }] : tools);
-
 import { DurableObject } from "cloudflare:workers";
 
 const KEEP = 6 * 3600e3;
@@ -265,7 +257,9 @@ export class Call extends DurableObject {
     this.begin(from);
   }
 
-  async fetch() {
+  async fetch(request) {
+    // One object of this class holds the talk test, if any. Only a signed-in session is sent here.
+    if (new URL(request.url).pathname === "/api/setup/talk") return talk(this, this.env);
     if (this.twilio) return new Response("busy", { status: 409 });
     const [client, server] = Object.values(new WebSocketPair());
     server.accept();
@@ -321,9 +315,7 @@ export class Call extends DurableObject {
   async connect(plain) {
     // The setup is read once, here, so a call keeps its version even if another is published meanwhile.
     const setup = plain ? { ...this.plan, voice: this.env.VOICE } : this.setup();
-    const base = this.env.GEMINI_URL || "https://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
-    const r = await fetch(`${base}?key=${encodeURIComponent(this.env.GEMINI_API_KEY)}`, { headers: { upgrade: "websocket" } });
-    if (!r.webSocket) throw new Error("no connection, status " + r.status);
+    const r = await dialVoice(this.env);
     const g = r.webSocket, plan = (this.plan = await setup);
     g.accept(); // after the wait, so nothing the voice does is missed
     if (this.over) return g.close(1000, "done"); // the call ended while we were connecting
@@ -345,14 +337,7 @@ export class Call extends DurableObject {
         this.finish(this.leaving || "failed");
       });
     });
-    this.send({ setup: {
-      model: "models/" + this.env.GEMINI_MODEL,
-      generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: plan.voice } } } },
-      systemInstruction: { parts: [{ text: plan.instructions }] },
-      // How long a caller must pause before it's the assistant's turn. Lower is faster but cuts people off.
-      realtimeInputConfig: { automaticActivityDetection: { silenceDurationMs: plan.pauseMs } },
-      tools: toolsFor(plan), inputAudioTranscription: {}, outputAudioTranscription: {},
-    } });
+    this.send(voiceSetup(this.env, plan));
   }
 
   send(o) { try { this.gemini?.send(JSON.stringify(o)); } catch (e) { console.error("send", e.message); } }
