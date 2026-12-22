@@ -88,6 +88,12 @@ export async function collectTests({ BASE, ok, emails, sql, post, mk, seen, hold
   ok("collect: and once greeted, no key is pressed", !c.tones() && !c.closed, x(c.got.map((m) => m.event)));
   await c.end();
 
+  // Someone on a listed number who asks for Matthew before the greeting still gets him.
+  c = await ring(FAMILY);
+  c.hears("Can I talk to Matthew?"); c.say({ toolCall: { functionCalls: [{ id: "8", name: "transfer_to_owner", args: {} }] } }); c.say({ serverContent: { turnComplete: true } });
+  await until(() => c.closed, 7000);
+  ok("collect: asking for Matthew while it listens rings him once the line goes quiet", c.closed && !c.tones() && !c.voice.texts.length && /<Dial/.test(await c.end()), x(c.got.map((m) => m.event)));
+
   // A number nobody listed.
   c = await ring(STRANGER);
   c.hears("Please press one for me."); await wait(600);

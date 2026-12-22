@@ -365,7 +365,8 @@ export class Call extends DurableObject {
     // A recording that goes quiet, or never says the words, is treated as an ordinary caller.
     if (this.collect === "listening") {
       const quiet = now - Math.max(this.answered, this.readyAt, this.callerAt || 0) >= QUIET_MS;
-      if (this.ready && (quiet || now - this.answered >= LISTEN_MS)) this.greet();
+      // If someone asked for Matthew meanwhile, and no recording's words followed, they get him.
+      if (this.ready && (quiet || now - this.answered >= LISTEN_MS)) this.wantsPerson ? this.finish("transfer") : this.greet();
       return;
     }
     if (this.listening) return;
@@ -478,7 +479,9 @@ export class Call extends DurableObject {
     if (m.toolCall) {
       const functionResponses = m.toolCall.functionCalls.map((f) => {
         let result = "ok";
-        if (this.listening || this.muted) result = "Not yet. Stay quiet until you're told to greet.";
+        // Kept, not lost: it may be a person asking, or only a recording that names Matthew.
+        if (this.collect === "listening" && f.name === "transfer_to_owner") { this.wantsPerson = true; result = "Noted. Stay quiet."; }
+        else if (this.listening || this.muted) result = "Not yet. Stay quiet until you're told to greet.";
         else if (f.name === "save_message") { this.messages.push({ ...f.args, answers: answered(f.args?.answers, this.plan?.questions), ...(this.plan?.urgent && { urgent: true }), at: Date.now() }); this.keep(); result = "Saved. Tell the caller Matthew will get it."; }
         else if (f.name === "transfer_to_owner") this.leave("transfer");
         else if (f.name === "end_call") this.leave("done");
