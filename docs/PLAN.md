@@ -31,6 +31,7 @@ Done when Matthew has called his own number five times and each call left one co
 - 1.4 Matthew's part, then the five calls. Fix whatever they turn up before moving on.
 
 **Matthew's part**
+- Make a free Cloudflare account (`npm run setup` signs in to it).
 - Upgrade Twilio (it asks for a starting balance, usually about $20). Leave auto-recharge **off**. Buy one local 620 number with voice and texting.
 - Get a Gemini key. Billing can stay off for tests with made-up details. Turn it on, with a monthly cap, before the number goes on the website.
 - Get a Resend key.
