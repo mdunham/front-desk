@@ -12,6 +12,7 @@ import { liveCalls } from "./live.js";
 import { sendText, sentTexts, canText, LONGEST } from "./send.js";
 import { callBackState, startCallBack } from "./callback.js";
 import { ringApi } from "./referee.js";
+import { takeOverApi } from "./takeover.js";
 import { nextThree, setReminder, cancelReminder, setDone } from "./reminders.js";
 
 const MINUTE = 60e3, DAY = 86400e3;
@@ -152,6 +153,8 @@ async function signedInApi(request, env, path, me) {
   }
   const back = path.match(CALL_BACK);
   if (back && request.method === "POST") return reply(...(await startCallBack(env, back[1], new URL(request.url).origin)));
+  const take = path.match(/^\/api\/calls\/(CA[0-9a-f]{32})\/takeover$/);
+  if (take && request.method === "POST") return reply(...(await takeOverApi(env, take[1], new URL(request.url).origin)));
   const ringing = path.match(/^\/api\/calls\/(CA[0-9a-f]{32})\/ring$/);
   if (ringing) return reply(...(await ringApi(request, env, ringing[1], me.id)));
   const call = path.match(/^\/api\/calls\/(CA[0-9a-f]{32})(\/reminder)?$/);

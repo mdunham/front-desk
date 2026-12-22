@@ -197,7 +197,7 @@ textarea { display: block; width: 100%; box-sizing: border-box; margin-bottom: 1
 #liveWords div { margin-top: 12px; white-space: pre-wrap }
 #liveWords b { display: block; font-size: 14px; color: var(--muted) } #liveWords .blue b { color: var(--ai) }
 #liveWords .blue { color: var(--ink) }
-#live button, #liveShow { min-height: 44px }
+#live button, #liveShow { min-height: 44px } #liveTake { margin-bottom: 8px }
 #liveShow { position: fixed; z-index: 2; right: 16px; bottom: 16px; background: var(--ai); border-color: var(--ai) }
 [hidden] { display: none !important }
 </style>
@@ -379,6 +379,7 @@ textarea { display: block; width: 100%; box-sizing: border-box; margin-bottom: 1
   <h2 id="liveWho"></h2>
   <div id="liveWords" role="log" aria-label="What's being said" tabindex="0"></div>
   <p id="liveNote" role="status"></p>
+  <button type="button" id="liveTake">Take over the call</button>
   <button type="button" class="plain" id="liveHide"></button>
 </aside>
 <button type="button" id="liveShow" hidden>Live call · Show</button>
@@ -1262,7 +1263,8 @@ const NAMES = {
 };
 // Live words. The server is asked every 2 seconds during a call and every 6 otherwise, only while the
 // page is in view. Each ask stands alone, so a dropped one costs nothing but a moment.
-let onAir = [], watching = false, behind = false;
+let onAir = [], watching = false, behind = false, taking = null, refused = null;
+const RINGING_YOU = "Ringing your cell. Answer and press 1. The assistant stays on until you do.";
 const hiddenCalls = new Set();
 // A call that's gone from the answer stays on screen, marked over, until it's closed. A hidden one just goes.
 function heardLive(before, calls) {
@@ -1310,7 +1312,9 @@ function drawLive() {
   const state = c.ended ? "The assistant is off this call" : "Assistant is on the call";
   if ($("liveState").textContent !== state) $("liveState").textContent = state;
   $("liveWho").textContent = c.name || phone(c.from || "");
-  $("liveNote").textContent = c.ended ? "The call is in your inbox." : behind ? "Lost the connection. These words may be behind." : "Words show up a second or two late.";
+  $("liveTake").hidden = !!c.ended;
+  $("liveTake").disabled = !!c.ringing || taking === c.id;
+  $("liveNote").textContent = c.ended ? "The call is in your inbox." : behind ? "Lost the connection. These words may be behind." : c.ringing ? RINGING_YOU : refused?.id === c.id ? refused.why : "Words show up a second or two late.";
   $("liveHide").textContent = c.ended ? "Close" : "Hide";
   if (atEnd) words.scrollTop = words.scrollHeight;
   liveClock();
@@ -1487,6 +1491,18 @@ $("liveHide").onclick = () => {
   const c = liveShown();
   if (c.ended) onAir = onAir.filter((o) => o !== c);
   else hiddenCalls.add(c.id);
+  drawLive();
+};
+// The assistant stays on until you press 1, so nothing here can strand the caller.
+$("liveTake").onclick = async () => {
+  const { id } = liveShown();
+  taking = id;
+  refused = null;
+  drawLive();
+  const r = await ask("POST", `/api/calls/${id}/takeover`);
+  taking = null;
+  if (r.ok) onAir = onAir.map((c) => (c.id === id ? { ...c, ringing: true } : c));
+  else refused = { id, why: r.error || "Couldn't do that. The assistant still has the call." };
   drawLive();
 };
 $("liveShow").onclick = () => { hiddenCalls.clear(); drawLive(); };

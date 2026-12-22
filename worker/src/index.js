@@ -5,6 +5,7 @@ import { writeCall, forgetOldTranscripts } from "./store.js";
 import { api, webPage, forgetOldSignIns } from "./signin.js";
 import { sendReminders } from "./reminders.js";
 import { callBackTwiml } from "./callback.js";
+import { takeOverTwiml } from "./takeover.js";
 import { line, runLine, pausedEmail } from "./line.js";
 import { phoneCost, reportedCost, guessedCost } from "./prices.js";
 import { says, isCollect, LISTEN_MS, QUIET_MS } from "./collect.js";
@@ -85,6 +86,7 @@ export default {
       try { return await callBackTwiml(env, url, p, { twiml, xml }); }
       catch (e) { console.error("call back", e.message); return twiml("<Say>Sorry, something went wrong. Goodbye.</Say><Hangup/>"); }
     }
+    if (url.pathname.startsWith("/takeover")) return takeOverTwiml(env, url, p, { twiml, xml, voicemail });
     // Whether a text Matthew sent arrived. If it can't be noted, Twilio is told, and logs it.
     if (url.pathname === "/sms/status") {
       try { await textStatus(env, url.searchParams.get("id") || "", p); }
@@ -301,9 +303,17 @@ export class Call extends DurableObject {
   // For the live words on screen. Nothing once the assistant is off the call, and it changes nothing.
   live() {
     if (this.over || !this.answered) return null;
-    return { seconds: Math.round((Date.now() - this.answered) / 1000), from: this.from, name: this.messages.at(-1)?.name || null,
+    return { seconds: Math.round((Date.now() - this.answered) / 1000), from: this.from, name: this.messages.at(-1)?.name || null, ringing: this.ringingUntil > Date.now(),
       lines: this.lines.slice(-200).map(({ who, text }) => ({ who, text: text.trim() })).filter((l) => l.text) };
   }
+
+  // For taking over (takeover.js). Null unless the assistant is on the line talking with a person.
+  async takeable() {
+    if (this.over || !this.answered || this.listening || this.leaving) return null;
+    return { from: this.from, to: (await this.record()).to, name: this.messages.at(-1)?.name || null };
+  }
+  takeRinging(until) { this.ringingUntil = until; } // your cell is ringing for this call, or 0
+  taking(yes) { this.taken = yes; } // the caller is being moved to you
 
   begin(from) {
     if (this.queue) return;
@@ -569,7 +579,7 @@ export class Call extends DurableObject {
       try { this.gemini?.close(1000, "done"); } catch {}
       const now = Date.now(), since = (t) => Math.round((now - t) / 1000);
       const paidSeconds = Math.ceil((now - this.began) / 1000);
-      this.keep({ endedAt: now, paidSeconds, voiceCost: this.ready ? Math.round(this.voiceCost || guessedCost(paidSeconds)) : 0, ...(this.answered && { assistantEnded: how === "collect" || how === "limit" ? "done" : how, assistantSeconds: since(this.answered), ...(this.refused && { outcome: "assistant" }) }) });
+      this.keep({ endedAt: now, paidSeconds, voiceCost: this.ready ? Math.round(this.voiceCost || guessedCost(paidSeconds)) : 0, ...(this.answered && { assistantEnded: this.taken ? "transfer" : how === "collect" || how === "limit" ? "done" : how, assistantSeconds: since(this.answered), ...(this.refused && { outcome: "assistant" }) }) });
       if (this.answered) await this.report(how);
     })());
   }
@@ -580,7 +590,7 @@ export class Call extends DurableObject {
     const label = { name: "Name", callback: "Call back", business: "Business", reason: "Needs", best_time: "Best time" };
     const body = [
       ...this.messages.map((m) => (m.urgent ? "URGENT\n" : "") + Object.keys(label).filter((k) => m[k]).map((k) => `${label[k]}: ${m[k]}`).concat((m.answers || []).map((a) => `${a.question}\n  ${a.answer}`)).join("\n")),
-      `Caller ID: ${this.from || "unknown"}\nLength: ${Math.floor(secs / 60)}m ${secs % 60}s\nEnded: ${{ done: "normally", transfer: "asked for you, so it rang your cell", failed: "assistant had a problem, so it rang your cell", collect: "collect call, not accepted", limit: "collect call, not accepted: your limit is used up, or couldn't be checked" }[how]}${gaps.length ? `\nReply delay: ${sec(gaps[gaps.length >> 1])} typical, ${sec(gaps.at(-1))} slowest (add about half a second for the phone network)` : ""}`,
+      `Caller ID: ${this.from || "unknown"}\nLength: ${Math.floor(secs / 60)}m ${secs % 60}s\nEnded: ${this.taken ? "you took over the call" : { done: "normally", transfer: "asked for you, so it rang your cell", failed: "assistant had a problem, so it rang your cell", collect: "collect call, not accepted", limit: "collect call, not accepted: your limit is used up, or couldn't be checked" }[how]}${gaps.length ? `\nReply delay: ${sec(gaps[gaps.length >> 1])} typical, ${sec(gaps.at(-1))} slowest (add about half a second for the phone network)` : ""}`,
       "TRANSCRIPT\n" + (this.lines.map((l) => `${l.who}: ${l.text.trim()}`).join("\n") || "(nothing said)"),
     ].join("\n\n");
     const who = this.messages[0]?.name || this.from || "unknown caller";

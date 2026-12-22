@@ -21,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,6 +33,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** The live words, kept for as long as you're signed in. */
@@ -67,7 +69,12 @@ fun LiveBar(show: () -> Unit) = Text(
 )
 
 @Composable
-fun LiveScreen(call: OnAir, behind: Boolean, hide: () -> Unit) {
+fun LiveScreen(api: Api, call: OnAir, behind: Boolean, hide: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var asking by remember(call.id) { mutableStateOf(false) }
+    var asked by remember(call.id) { mutableStateOf(false) } // until the next answer says it's ringing
+    var refused by remember(call.id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(call.ringing) { if (call.ringing) asked = false }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(call.id) { while (true) { now = System.currentTimeMillis(); delay(1_000) } }
     BackHandler(onBack = hide)
@@ -97,10 +104,18 @@ fun LiveScreen(call: OnAir, behind: Boolean, hide: () -> Unit) {
                     }
                 }
             }
-            Text(
-                if (call.ended != null) "The call is in your inbox." else if (behind) "Lost the connection. These words may be behind." else "Words show up a second or two late.",
-                style = Small, color = if (behind && call.ended == null) Red else Muted,
-            )
+            val shown = call.copy(ringing = call.ringing || asked)
+            Text(liveNote(shown, behind, refused), style = Small, color = if (behind && call.ended == null) Red else Muted)
+            // The assistant stays on until you press 1 on your cell, so a tap by mistake changes nothing.
+            if (call.ended == null) Action("Take over the call", !asking && !shown.ringing, Blue) {
+                asking = true
+                refused = null
+                scope.launch {
+                    val reply = withContext(Dispatchers.IO) { api.takeOver(call.id) }
+                    asking = false
+                    if (reply.ok) asked = true else refused = reply.error
+                }
+            }
             Action(if (call.ended == null) "Hide" else "Close", true, onClick = hide)
         }
     }
