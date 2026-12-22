@@ -19,6 +19,7 @@ import { collectRuleTests, collectTests } from "./collect.mjs";
 import { refereeRuleTests, refereeTests } from "./referee.mjs";
 import { textTests } from "./texts.mjs";
 import { sendTests } from "./send.mjs";
+import { noteTests } from "./notes.mjs";
 import { liveTests } from "./live.mjs";
 import { takeOverTests } from "./takeover.mjs";
 import { handOffTests, handOffMarkTests } from "./handoff.mjs";
@@ -209,6 +210,7 @@ try {
   await refereeTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), post, mk, placed, twilio: (s) => (twilio = s) });
   await textTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), post });
   await sendTests({ BASE, ok, emails, sql: (q) => rows(DIR, q), post, placed, twilio: (s) => (twilio = s) });
+  await noteTests({ BASE, ok, sql: (q) => rows(DIR, q) });
   await liveTests({ BASE, ok, sql: (q) => rows(DIR, q), post, mk, hold: () => (script = "hold"), seen: () => seen });
   await takeOverTests({ BASE, ok, sql: (q) => rows(DIR, q), post, mk, placed, twilio: (s) => (twilio = s), hold: () => (script = "hold") });
   await handOffTests({ BASE, ok, sql: (q) => rows(DIR, q), post, mk, placed, twilio: (s) => (twilio = s), hold: () => (script = "hold"), seen: () => seen });
