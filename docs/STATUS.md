@@ -7,7 +7,7 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 
 ## Waiting on Matthew
 
-- [ ] Release phase 5 (PR 39): run Astra's phase check, then merge. The Worker needs uploading from `main` before the app's Assistant tab works.
+- [ ] Release phase 5 (PR 39): run Astra's phase check, then merge.
 - [ ] Upgrade Twilio (auto-recharge off) and buy one 620 number. Set "A call comes in" to POST `https://fd.consult-matt.com/voice`. Also set "Call status changes" to POST `https://fd.consult-matt.com/status`, so a hang-up ends the call everywhere. And "A message comes in" to POST `https://fd.consult-matt.com/sms`.
 - [ ] Then run the five calls in `docs/phase-1-test.md`.
 - [ ] For 6.3: finish texting registration (A2P 10DLC) and say when it's approved. Sending is built but off (`TEXTING` in `worker/wrangler.jsonc`).
@@ -45,8 +45,8 @@ Nothing here has taken a real call yet.
 
 - Address: https://fd.consult-matt.com (Twilio webhook: POST `/voice`). It answers from outside; live audio through it is unproven. Fallback: https://frontdesk.md-inventory.workers.dev.
 - DNS stays at Hostinger. `fd` points at the Pages project `frontdesk-door`, whose only code is `worker/door/_worker.js`.
-- The Worker there runs `main` at 5d718f5 (through 5.2, migrations 0001 to 0005 applied; checked by hash, Dec 22). 5.3 onward is not uploaded, so the Android Assistant tab and Who answers say the server is older than the app. Uploads are manual until plan 2.7. Not yet proven there: a call saving to the live database, or a real call back.
-- The next upload needs: first apply `worker/migrations/0006_answers.sql`, then `0007_rules.sql`, then `0008_verified.sql`, then `0009_topics.sql`, then `0010_collect.sql`, then `0011_texts.sql`, then `0012_sent_texts.sql`, to the database (the new code can't save calls or messages without them), then every file in `worker/src` (`rules.js`, `describe.js`, `topics.js`, `collect.js`, `fix.js`, `typed.js`, `talk.js`, `voice.js`, `referee.js`, `texts.js`, `send.js`, `live.js`, `takeover.js`, `handoff.js` and `route.js` are new) with the `TEXT_MODEL` and `TEXTING` settings. No new secrets or Durable Object class. Voice samples aren't uploaded: the Worker reads them from `main` on GitHub, so they stop playing if the repository is made private.
+- The Worker there runs `main` at 5e86a91 (through 7.3, migrations 0001 to 0012 applied; checked by hash, Dec 22). 4.5 (`route.js`, no migration or new secret) is being uploaded right after this change; `npx wrangler deployments list` shows if it went. Until then the app's Who answers screen says the server is older than the app. Not yet proven there: a call saving to the live database, or a real call back.
+- To upload (manual until plan 2.7; Matthew has said to do it without asking): run `npm test`, then from a clean copy of `main`, `cd worker && npm ci && npm run deploy` on a computer signed in with `npx wrangler login`. It applies new migrations first and keeps the secrets. Voice samples aren't uploaded: the Worker reads them from `main` on GitHub, so they stop playing if the repository is made private.
 
 ## Learned the hard way
 
