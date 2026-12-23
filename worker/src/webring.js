@@ -38,7 +38,18 @@ export const screens = {
   // A device that signed out hears nothing more. With no session given, that's all of them.
   close(ctx, session) { for (const w of ctx.getWebSockets(session ? `session:${session}` : "screen")) try { w.send('{"event":"signedOut"}'); w.close(4001, "signed out"); } catch {} },
 };
-export const closeScreens = (env, session) => soon(lineObject(env).closeScreens(session));
+// The same for a call he's on from that device, or everyone he's talking with would still be heard there.
+export async function closeScreens(env, session) {
+  const calls = soon(line(env, "webTalking"), []).then((ids) => Promise.all(ids.map((id) => soon(env.CALL.get(env.CALL.idFromName(id)).signedOut(session)))));
+  await Promise.all([soon(lineObject(env).closeScreens(session)), calls]);
+}
+export function signedOut(call, session) {
+  const his = (by) => !session || by === `screen:${session}`, why = "This device was signed out.";
+  const { joining } = call;
+  if (joining && his(joining.by)) { joining.away(); hangUp(joining.server, { event: "ended", why }); }
+  if (call.owner && !call.gone && his(call.ownerBy)) { hangUp(call.owner, { event: "ended", why }); return leave(call, "failed"); }
+}
+const hangUp = (socket, o) => { try { socket?.send(JSON.stringify(o)); } catch {} try { socket?.close(1000, "done"); } catch {} };
 export const openScreens = (env) => soon(lineObject(env).tellScreens(), 0);
 export const screenRequest = (env, request, session) => lineObject(env).fetch(new Request(`${new URL(request.url).origin}/api/screen?by=${session}`, request));
 
@@ -107,9 +118,8 @@ export async function leave(call, how) {
   const asked = !!call.calling || how === "missed";
   stopRinging(call, how === "missed" ? "They can leave a message." : "The caller hung up.");
   clearInterval(call.joined);
-  const say = (socket, o) => { try { socket?.send(JSON.stringify(o)); } catch {} try { socket?.close(1000, "done"); } catch {} };
-  say(call.twilio, { event: "ended", how, wrote: !!call.messages?.length });
-  say(call.owner || call.joining?.server, { event: "ended", how });
+  hangUp(call.twilio, { event: "ended", how, wrote: !!call.messages?.length });
+  hangUp(call.owner || call.joining?.server, { event: "ended", how });
   clearTimeout(call.joining?.timer);
   call.joining = null;
   letGo(call);
@@ -151,12 +161,13 @@ async function join(call, by, round, take) {
   const r = mine() ? await call.referee({ type: "connect", by, round, id }) : { why: call.owner ? "Answered on another device." : call.queue && !call.over ? "The assistant has it." : "That call is over." };
   if (!r.ok || !mine()) return no(r.why || "That call is over.");
   stopRinging(call, "Answered on another device.");
-  bridge(call, server);
+  bridge(call, server, by);
   return page;
 }
 // Joins the two browsers. From here the visitor's sound goes to him (openWeb in index.js) and his to them.
-function bridge(call, server) {
+function bridge(call, server, by) {
   call.owner = server;
+  call.ownerBy = by;
   const began = (call.frameAt = call.ownerFrameAt = Date.now());
   let bytes = 0, held = began, asked = began;
   // Keeps his hold on being on one call. It lasts 60 seconds from the last time it was renewed, so without word for
@@ -165,6 +176,9 @@ function bridge(call, server) {
     const { ok, other } = await holdHim(call, (await call.record()).id);
     if (ok) held = now;
     if (other) await leave(call, "failed");
+    // Signed out in the moment before he was joined.
+    const session = +by.split(":")[1];
+    if (await soon(call.env.DB.prepare("SELECT count(*) AS n FROM sessions WHERE id = ?1").bind(session).first("n")) === 0) await signedOut(call, session);
   };
   server.addEventListener("message", (e) => {
     if (typeof e.data === "string") return void (/"hangup"/.test(e.data) && leave(call, "owner"));
@@ -195,6 +209,7 @@ function takeOver(call, server, by) {
     letGo(call);
     if (!call.over) call.tell("Matthew couldn't join after all. Say so in one short sentence, and carry on helping.");
   };
+  joining.away = away;
   server.addEventListener("message", (e) => typeof e.data === "string" && /"hangup"/.test(e.data) && away());
   for (const how of ["close", "error"]) server.addEventListener(how, away);
   call.toVisitor({ event: "clear" });
@@ -207,7 +222,7 @@ export function joinNow(call) {
   clearTimeout(joining.timer);
   call.joining = null;
   call.taken = joining.by;
-  bridge(call, joining.server);
+  bridge(call, joining.server, joining.by);
   call.finish("transfer"); // the voice is let go, and its part is saved. Then afterAssistant.
 }
 // Nobody talks faster than time passes. 16 kHz sound is 32,000 bytes a second.

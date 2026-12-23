@@ -197,9 +197,12 @@ export async function webCallTests({ BASE, ok, emails, sql, seen, script }) {
   ok("web take over: the visitor leaves as he joins, and he is told", last(o1)?.event === "ended", x(o1.said));
 
   // A device that signs out stops hearing about calls.
+  ({ way, v } = await going());
+  const stolen = await take(way.id); await heard(stolen, (m) => m.event === "joined");
   const mine = (await go("GET", "/api/devices")).devices.find((d) => d.thisOne).id;
   sql("DELETE FROM sign_in_codes"); await go("POST", "/api/code"); await go("POST", "/api/session", { code: emails.at(-1).text.match(/^(\d{4} \d{4})\n/)[1] });
-  const s3 = await socket("/api/screen"); await go("DELETE", `/api/devices/${mine}`); await wait(300);
+  const s3 = await socket("/api/screen"); await go("DELETE", `/api/devices/${mine}`); await wait(500);
+  ok("web take over: and ends the call it was on, so nobody there goes on listening", stolen.said.some((m) => m.event === "joined") && /signed out/.test(last(stolen)?.why) && !!stolen.closed && ended(v)?.how === "failed", x([stolen.said, v.said]));
   ok("web ring: signing a device out closes its screens, and no others", last(s1)?.event === "signedOut" && last(s2)?.event === "signedOut" && !s3.said.length, x([last(s1), last(s2), s3.said]));
   for (const s of [s1, s2, s3]) s.w.close(); await wait(300);
 

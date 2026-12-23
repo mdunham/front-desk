@@ -43,7 +43,7 @@ The `versions` table has one row per version, marked `draft`, `live` or `past`. 
 
 - **Saving** replaces the draft with a new row. The page sends the ID of the draft it was showing. If that isn't the current one, the save is refused, so an old tab can't wipe out newer work.
 - **Publishing** marks the live one past and the draft live, together or not at all.
-- **Use again** does the same with a past version. Nothing is ever overwritten.
+- **Use again** copies a past version into a new live one. The old row keeps the time it was live, and nothing is ever overwritten.
 
 Each call saves the version and rule it used, so an old call can always be explained.
 

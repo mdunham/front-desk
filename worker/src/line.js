@@ -154,6 +154,7 @@ const methods = {
     sql.exec("INSERT INTO talking (id, until) VALUES (?1, ?2) ON CONFLICT DO UPDATE SET until = ?2", id, now + 60e3);
     return { ok: true };
   },
+  webTalking(sql, env, now = Date.now()) { return sql.exec("SELECT id FROM talking WHERE until >= ?", now).toArray().map((t) => t.id); },
   webTalkOver(sql, env, id) { sql.exec("DELETE FROM talking WHERE id = ?", id); },
   webOver(sql, env, id, now = Date.now()) { sql.exec("UPDATE web SET until = min(until, ?) WHERE id = ?", now, id); },
   // Room for the assistant to take a call Matthew hands to it (handoff.js), on top of any time the call has had.

@@ -80,8 +80,9 @@ export async function setupTests({ BASE, ok, emails, sql, post, mk, seen, refuse
   await c.finish();
 
   r = await go("POST", `/api/setup/versions/${builtInId}/live`);
-  ok("setup: go back to an earlier version", r.live?.id === builtInId && r.past.length === 2, x(r));
-  ok("setup: can't go to one that isn't past", (await go("POST", `/api/setup/versions/${builtInId}/live`)).status === 409 && (await go("POST", "/api/setup/versions/999/live")).status === 409 && (await go("GET", "/api/setup")).live.id === builtInId);
+  ok("setup: go back to an earlier version", r.live?.id > second.draft.id && r.live.data.greetingOpen === r.builtIn.greetingOpen && r.past.length === 3 && r.past.some((v) => v.id === builtInId && v.publishedAt === 0), x(r));
+  const restored = r.live.id;
+  ok("setup: can't go to one that isn't past", (await go("POST", `/api/setup/versions/${restored}/live`)).status === 409 && (await go("POST", "/api/setup/versions/999/live")).status === 409 && (await go("GET", "/api/setup")).live.id === restored);
   c = await assistant();
   ok("setup: and callers hear it again", c.heard.includes(BUILT_IN), c.heard);
   await c.finish();

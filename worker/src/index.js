@@ -3,7 +3,7 @@ import { livePlan } from "./setup.js";
 import { decodeMulaw, Up2, Down3, fromB64, toB64, pcmBytes, bytesPcm } from "./audio.js";
 import { writeCall, forgetOldTranscripts, isWeb } from "./store.js";
 import { webCallApi } from "./webcall.js";
-import { screens, openScreens, passOn, startAssistant, afterAssistant, leave, joinOwner, joinNow, tooFast } from "./webring.js";
+import { screens, signedOut, openScreens, passOn, startAssistant, afterAssistant, leave, joinOwner, joinNow, tooFast } from "./webring.js";
 import { api, webPage, visitorPage, forgetOldSignIns } from "./signin.js";
 import { sendReminders } from "./reminders.js";
 import { callBackTwiml } from "./callback.js";
@@ -198,6 +198,8 @@ export default {
     if (url.pathname === "/status") {
       if (["completed", "busy", "failed", "no-answer", "canceled"].includes(p.get("CallStatus")) && (await referee(env, sid, { type: "hangup" })).open)
         save({ endedAt: Date.now() });
+      // The caller is gone, so a take over still ringing his cell is for nobody.
+      if (gone()) ctx.waitUntil(stopTakeOver(env, call()).catch((e) => console.error("take over", e.message)));
       return twiml("");
     }
     if (url.pathname === "/voice" || url.pathname === "/ai") {
@@ -231,8 +233,11 @@ export default {
       if (how === "done") return twiml("<Hangup/>");
       // A collect call that wasn't accepted. 0 still tries Matthew.
       if (how === "collect" || how === "limit") return twiml(ruleVoicemail());
-      // His cell may still be ringing because he tapped Take over. That stops first, so he isn't rung twice.
-      await within(4000, stopTakeOver(env, call())).catch((e) => console.error("take over", e.message));
+      // His cell may still be ringing because he tapped Take over. That stops first, so he isn't rung twice. If
+      // Twilio can't stop it, the caller waits a little: it rings for about 20 seconds, no longer than these tries.
+      const tries = +url.searchParams.get("t") || 0;
+      if (tries < 4 && !(await within(4000, stopTakeOver(env, call())).catch((e) => void console.error("take over", e.message))))
+        return twiml(`<Say>One moment${tries ? " more" : ""}. I'm getting Matthew.</Say><Pause length="4"/><Redirect>/after?t=${tries + 1}</Redirect>`);
       return twiml(await ringCell(how === "transfer" ? "Connecting you now." : "Sorry, I'm having trouble. Let me ring Matthew."));
     }
     if (url.pathname === "/dialed") {
@@ -314,9 +319,9 @@ export class Call extends DurableObject {
     for (const k of Object.keys(this)) if (!["ctx", "env", "rec", "copying", "gaveUp"].includes(k)) delete this[k];
     await this.ctx.storage.delete("outcome");
     this.prior = h;
+    this.earlier = rec;
     const cap = (await this.keptPlan())?.minutes;
-    if (!(await this.start(from, Math.min(HANDOFF_MINUTES, cap || HANDOFF_MINUTES), h.voiceCost))) return "gone";
-    Object.assign(this, { lines: [...(rec.lines || [])], messages: [...(rec.messages || [])], topics: [...(rec.topics || [])] });
+    if (!(await this.start(from, Math.min(HANDOFF_MINUTES, cap || HANDOFF_MINUTES), h.voiceCost, HANDOFF_MINUTES))) return "gone";
     return "ready";
   }
 
@@ -387,15 +392,18 @@ export class Call extends DurableObject {
     return { from: this.from, to: (await this.record()).to, name: this.messages.at(-1)?.name || null };
   }
   takeRinging(until, leg) { this.ringingUntil = until; this.ringingLeg = leg; } // your cell is ringing for this call, or 0
-  // The call to your cell, once. After this nobody else ends it. Null if you already have the caller.
-  endRinging() { const leg = !this.taken && this.ringingUntil > Date.now() && this.ringingLeg; this.takeRinging(0); return leg || null; }
+  // The call ringing your cell, with no `leg` until Twilio has said which it is. Null if nothing rings, or you have the caller.
+  ringingNow() { return !this.taken && this.ringingUntil > Date.now() ? { leg: this.ringingLeg } : null; }
   taking(yes) { this.taken = yes; } // the caller is being moved to you
 
   begin(from) {
     if (this.queue) return;
     this.web = isWeb(from);
-    Object.assign(this, { from, up: new Up2(), down: new Down3(), pending: [], outbox: [], lines: [], messages: [], topics: [], gaps: [], began: Date.now(), queue: Promise.resolve() });
-    this.timers = [setTimeout(() => this.twilio || this.finish("done"), 20e3)]; // the audio line never opened
+    Object.assign(this, { from, up: new Up2(), down: new Down3(), pending: [], outbox: [], gaps: [], began: Date.now(), queue: Promise.resolve() });
+    // What an earlier turn on this call wrote down. New messages follow it, so none takes the number of an old one.
+    for (const k of ["lines", "messages", "topics"]) this[k] = [...(this.earlier?.[k] || [])];
+    // The audio line never opened, or opened and never started. The caller may still be there, so his cell rings.
+    this.timers = [setTimeout(() => this.answered || this.hungUp(), 20e3)];
     this.playingUntil = 0; // when the caller will have heard everything sent so far
     this.connect().catch((e) => { console.error("voice service", e.message); this.finish("failed"); });
   }
@@ -403,12 +411,14 @@ export class Call extends DurableObject {
   async warm(from, minutes) {
     if (this.queue) return "ready"; // Twilio may ask twice
     const cap = (await this.keptPlan())?.minutes;
-    return (await this.start(from, Math.min(minutes, cap || minutes))) ? "ready" : "gone";
+    return (await this.start(from, Math.min(minutes, cap || minutes), 0, minutes)) ? "ready" : "gone";
   }
   // Starts the paid voice, unless the caller has already hung up. Then the money set aside is given back,
-  // down to what an earlier turn on this call cost.
-  async start(from, minutes, cost = 0) {
-    await this.ctx.storage.put("minutes", minutes); // kept, in case this object restarts before the line opens
+  // down to what an earlier turn on this call cost. `paidFor` is how many minutes the money was set aside for.
+  async start(from, minutes, cost, paidFor) {
+    this.room = guessedCost(paidFor * 60 + 30);
+    await this.ctx.storage.put("minutes", minutes); // both kept, in case this object restarts before the line opens
+    await this.ctx.storage.put("room", this.room);
     if ((await this.ctx.storage.get("ring"))?.state === "gone") {
       await this.save({ endedAt: Date.now(), voiceCost: cost });
       return false;
@@ -451,6 +461,13 @@ export class Call extends DurableObject {
     // hasn't had it yet may start one (this object can restart in between). A forgotten call has neither.
     if (!this.queue && (!minutes || (await this.ctx.storage.get("outcome")))) return new Response("no", { status: 409 });
     this.minutes ??= minutes;
+    if (!this.queue) { // restarted, so what start() and warmHandoff() knew is read again
+      this.earlier = await this.record();
+      this.room = await this.ctx.storage.get("room");
+      const handed = await this.ctx.storage.get("handed");
+      if (handed?.ready) this.prior = handed;
+      if (this.twilio) return new Response("busy", { status: 409 }); // another got here first
+    }
     const [client, server] = Object.values(new WebSocketPair());
     server.accept();
     this.twilio = server;
@@ -458,6 +475,8 @@ export class Call extends DurableObject {
     if (isWeb(from)) this.openWeb(server, from);
     else server.addEventListener("message", (e) => this.twilio === server && this.fromTwilio(JSON.parse(e.data)));
     for (const how of ["close", "error"]) server.addEventListener(how, () => this.twilio === server && this.hungUp());
+    // After a restart nothing else is counting. Without a start, Twilio is let go and asks /after what to do.
+    if (!this.queue) setTimeout(() => { if (this.twilio !== server || this.queue) return; this.twilio = null; server.close(1000, "no start"); }, 10e3);
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -484,6 +503,8 @@ export class Call extends DurableObject {
     // It ended before the page got here, so the page has to be told now.
     if (this.gone) { this.toVisitor({ event: "ended", how: this.gone, wrote: false }); return server.close(1000, "done"); }
     this.fromTwilio({ event: "start", start: { streamSid: "web", customParameters: { from } } });
+    // So the page can tell a quiet moment from a connection that died.
+    const here = setInterval(() => (this.gone || server.readyState > 1 ? clearInterval(here) : this.toVisitor({ event: "here" })), 4000);
   }
   toVisitor(o) { try { this.twilio?.send(JSON.stringify(o)); } catch {} }
   // The visitor left. Once the assistant is off a website call, there is still a ring or Matthew to end.
@@ -497,6 +518,7 @@ export class Call extends DurableObject {
   // For webring.js and signin.js.
   tellScreens(message) { return screens.tell(this.ctx, message); }
   closeScreens(session) { screens.close(this.ctx, session); }
+  signedOut(session) { return signedOut(this, session); }
   webSocketMessage() {} // screens only say hello, which is answered without waking this object
   webSocketClose(socket) { try { socket.close(); } catch {} }
   chatTurn(words) { return chatTurn(this, words); }
@@ -676,8 +698,22 @@ export class Call extends DurableObject {
   }
   keep(more) { this.ctx.waitUntil(this.save({ lines: this.lines, messages: this.messages, ...(this.plan && { version: this.plan.version, rule: this.plan.rule, ...(this.plan.topic && { ruleTopic: this.plan.topic }) }), ...(this.topics?.length && { topics: this.topics }), ...(this.refused && { collect: this.refused }), ...more }).catch((e) => console.error("call not saved", e.message))); }
 
+  // Money for one call is set aside before it starts. Short turns or long instructions can use it up before the
+  // time limit. Each turn costs more than the last, so it wraps up while there is room for a few, and is off
+  // before one more could go past.
+  spend(cost) {
+    this.voiceCost = (this.voiceCost || 0) + cost;
+    this.dearest = Math.max(this.dearest || 0, cost);
+    if (this.over || !this.room) return;
+    const left = this.room - this.voiceCost;
+    if (left < this.dearest * 1.5) return this.finish("spent");
+    if (left < this.dearest * 5 && !this.wrapping && this.answered && !this.listening) {
+      this.wrapping = true;
+      this.tell("The call has reached its limit. Say so kindly in one sentence, offer that Matthew will call back, say goodbye, then call end_call.");
+    }
+  }
   fromGemini(m) {
-    if (m.usageMetadata) this.voiceCost = (this.voiceCost || 0) + reportedCost(m.usageMetadata);
+    if (m.usageMetadata) this.spend(reportedCost(m.usageMetadata));
     if (this.over) return;
     if (m.setupComplete) {
       this.ready = true;
@@ -779,8 +815,8 @@ export class Call extends DurableObject {
       try { this.gemini?.close(1000, "done"); } catch {}
       const now = Date.now(), since = (t) => Math.round((now - t) / 1000);
       const paidSeconds = Math.ceil((now - this.began) / 1000), before = this.prior || {}; // what an earlier turn on this call used
-      this.keep({ endedAt: now, paidSeconds: (before.paidSeconds || 0) + paidSeconds, voiceCost: (before.voiceCost || 0) + (this.ready ? Math.round(this.voiceCost || guessedCost(paidSeconds)) : 0), ...(this.answered && { assistantEnded: this.taken ? "transfer" : ["collect", "limit", "dropped"].includes(how) ? "done" : how, assistantSeconds: (before.assistantSeconds || 0) + since(this.answered), ...(this.refused && { outcome: "assistant" }) }) });
-      if (this.web) await afterAssistant(this, this.left ? "done" : how).catch((e) => console.error("after the assistant", e.message));
+      this.keep({ endedAt: now, paidSeconds: (before.paidSeconds || 0) + paidSeconds, voiceCost: (before.voiceCost || 0) + (this.ready ? Math.round(this.voiceCost || guessedCost(paidSeconds)) : 0), ...(this.answered && { assistantEnded: this.taken ? "transfer" : ["collect", "limit", "dropped", "spent"].includes(how) ? "done" : how, assistantSeconds: (before.assistantSeconds || 0) + since(this.answered), ...(this.refused && { outcome: "assistant" }) }) });
+      if (this.web) await afterAssistant(this, this.left ? "done" : how === "spent" ? "failed" : how).catch((e) => console.error("after the assistant", e.message));
       if (this.answered) await this.report(how);
     })());
   }
@@ -790,7 +826,7 @@ export class Call extends DurableObject {
     const secs = Math.round((Date.now() - this.answered) / 1000), urgent = this.messages.some((m) => m.urgent);
     const body = [
       ...written(this.messages),
-      `Caller ID: ${this.web ? "none, called from your website" : this.from || "unknown"}\nLength: ${Math.floor(secs / 60)}m ${secs % 60}s\nEnded: ${this.taken ? "you took over the call" : { done: "normally", transfer: `asked for you, so it rang your ${this.web ? "open Front Desk screens" : "cell"}`, failed: `assistant had a problem${this.web ? "" : ", so it rang your cell"}`, dropped: "the audio connection dropped. If they were still there, it rang your cell", collect: "collect call, not accepted", limit: "collect call, not accepted: your limit is used up, or couldn't be checked" }[how]}${gaps.length ? `\nReply delay: ${sec(gaps[gaps.length >> 1])} typical, ${sec(gaps.at(-1))} slowest (add about half a second for the phone network)` : ""}`,
+      `Caller ID: ${this.web ? "none, called from your website" : this.from || "unknown"}\nLength: ${Math.floor(secs / 60)}m ${secs % 60}s\nEnded: ${this.taken ? "you took over the call" : { done: "normally", transfer: `asked for you, so it rang your ${this.web ? "open Front Desk screens" : "cell"}`, failed: `assistant had a problem${this.web ? "" : ", so it rang your cell"}`, dropped: "the audio connection dropped. If they were still there, it rang your cell", spent: `the money set aside for one call was used up${this.web ? "" : ", so it rang your cell"}`, collect: "collect call, not accepted", limit: "collect call, not accepted: your limit is used up, or couldn't be checked" }[how]}${gaps.length ? `\nReply delay: ${sec(gaps[gaps.length >> 1])} typical, ${sec(gaps.at(-1))} slowest (add about half a second for the phone network)` : ""}`,
       "TRANSCRIPT\n" + (spoken(this.lines) || "(nothing said)"),
     ].join("\n\n");
     const who = this.messages[0]?.name || (this.web ? "a website visitor" : this.from) || "unknown caller";

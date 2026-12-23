@@ -1,5 +1,6 @@
 // The web page on a poor connection: its own functions, with a pretend screen.
 import { readFileSync } from "node:fs";
+import { mock } from "node:test";
 import { TABLES } from "../src/line.js";
 
 const page = readFileSync(new URL("../src/page.html", import.meta.url), "utf8");
@@ -93,4 +94,31 @@ ok("page: and every row of everything else the server offers", TABLES.every((t) 
 file = null; broken = "sent_texts";
 await download();
 ok("page: a piece that fails means no file", file === null && /didn't finish/.test(shown));
+
+// Signed out from another device while Search or the Assistant is open, which don't redraw by themselves.
+let went = "", screenSocket;
+class Socket { constructor() { screenSocket = this; this.readyState = 1; } close() {} send() {} }
+const standBy = new Function("$", "show", "waiting", "location", "WebSocket", `let standing = null, tries = 0, rings = []; ${page.slice(page.indexOf("function standBy()"), page.indexOf("function standDown()"))}; return standBy;`)(
+  () => ({ hidden: false }), (id) => (went = id), { get: () => false }, { origin: "https://desk.test" }, Socket);
+standBy();
+screenSocket.onmessage({ data: '{"event":"signedOut"}' });
+ok("page: a device signed out from another one leaves every section", went === "start");
+
+// The visitor's page. After the first sound, only the server's own word shows the connection is still there.
+const visitor = readFileSync(new URL("../src/call.html", import.meta.url), "utf8");
+const talking = async (says) => {
+  let how = null, line;
+  class Line { constructor() { line = this; } }
+  const start = new Function("$", "window", "navigator", "location", "WebSocket", "post", "error", "listen", "show", "stop", "said", "play", "over", `let now = null, way, chat = null; const WHY = {}; ${visitor.slice(visitor.indexOf("async function call()"), visitor.indexOf("// The sound of a phone ringing"))}; return { call, heard: () => clearTimeout(now.quiet) };`)(
+    () => ({ replaceChildren() {}, setAttribute() {}, focus() {} }), { AudioContext: class { resume() {} } }, { mediaDevices: { getUserMedia: async () => ({}) } }, { origin: "https://desk.test" }, Line,
+    async () => ({ ok: true, id: "1", key: "k" }), () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, (h) => (how ??= h));
+  mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1e12 });
+  await start.call();
+  line.onmessage({ data: new ArrayBuffer(2) }); start.heard(); // the assistant speaks
+  for (let s = 1; s <= 60; s++) { mock.timers.tick(1000); if (says && s % 4 === 0) line.onmessage({ data: '{"event":"here"}' }); }
+  mock.timers.reset();
+  return how;
+};
+ok("page: a visitor whose connection dies quietly gets the message form", (await talking(false)) === "failed");
+ok("page: a quiet moment on a good connection doesn't end the call", (await talking(true)) === null);
 process.exit(fails ? 1 : 0);
