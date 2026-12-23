@@ -4,7 +4,7 @@
 //
 // Choices: "answer" (an app says it is picking up), "connect" (a phone really picked up), "pass" (Let
 // assistant answer, or voicemail when the assistant already had its turn), "timeout" (nobody did) and
-// "hangup" (the caller left). "moved" records that Twilio did move a passed call.
+// "hangup" (the caller left). "lost" is a phone that took it but dropped before the two were joined. "moved" records that Twilio did move a passed call.
 
 const CLAIM_MS = 10e3; // an app that says "answer" has this long to connect, or the call is open again
 const SCREEN_MS = 30e3; // past the ring time: the cell may pick up at the last second and still press 1
@@ -44,6 +44,7 @@ export function decide(ring, event, now) {
   const open = ring.state === "ringing" || ring.state === "answering";
   // Twilio stopped ringing. `next` says which kind of round it stopped, so it can't end a newer one.
   if (type === "timeout") return yes(open && ring.next === event.next ? { ...ring, state: "timeout" } : ring);
+  if (type === "lost") return yes(ring.state === "owner" && ring.next === event.next ? { ...ring, state: "timeout", by: undefined, owner: false } : ring);
   if (open && now > ring.until) ring = { ...ring, state: "timeout" };
 
   // A device repeating its own winning tap still wins.

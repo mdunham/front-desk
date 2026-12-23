@@ -205,6 +205,52 @@ await settle();
 text = await w.post("/after?t=4");
 ok("order: and the wait ends", /<Dial/.test(text), text);
 stopStatus = 200;
+// The caller presses 0 after the tap on Take over, but before anything rings.
+let paid;
+w = await onCall({ settled: (method) => (method === "startTakeover" ? new Promise((r) => (paid = () => r({ id: "t1", n: 1, until: Date.now() + 40e3 }))) : {}) });
+twilio = [];
+const slow = takeOverApi(w.env, SID, "http://desk.test");
+await settle();
+w.call.finish("transfer");
+await settle();
+text = await w.post("/after");
+ok("order: a caller who presses 0 while a take over is being set up waits, and your cell isn't rung for both", /<Redirect>\/after\?t=1</.test(text) && !/<Dial/.test(text), text);
+paid();
+[status] = await slow;
+text = await w.post("/after?t=1");
+ok("order: then the take over never rings, and the caller rings your cell", status === 409 && !twilio.length && /<Dial/.test(text), `${status} ${JSON.stringify(twilio)} ${text}`);
+
+// Matthew presses 1, and his phone drops before Twilio joins the two.
+for (const [path, next, then] of [["/ai", "assistant", /<Stream/], ["/dialed", "voicemail", /<Record/]]) {
+  for (const [bridged, says] of [["false", then], ["true", /<Hangup\/><\/Response>$/]]) {
+    w = world({ stored: { plan: PLAN, rec: { id: SID, startedAt: 1, outcome: "owner", ownerAt: 1 }, ring: { round: 1, state: "owner", by: "cell", owner: true, next } } });
+    text = await w.post(path, { DialCallStatus: "completed", DialCallDuration: "2", DialBridged: bridged });
+    await settle();
+    ok(`order: you press 1 and ${bridged === "true" ? "talk: the call ends when you do" : "drop before you're joined: the caller goes on"} (${path})`, says.test(text) && (bridged === "true") === !/<Stream|<Record/.test(text) && w.kept.get("rec").outcome === (bridged === "true" ? "owner" : "missed"), `${text} ${JSON.stringify(w.kept.get("rec"))}`);
+    if (w.call.queue) w.call.finish("done");
+  }
+}
+
+w = world({ stored: { rec: { id: SID, startedAt: 1 } } });
+text = await w.post(`/takeover/ended?c=${SID}&id=t1&n=1`, { DialCallStatus: "completed", DialBridged: "false" });
+ok("order: a take over that drops before you're joined gives the caller voicemail", /<Record/.test(text), text);
+
+// The money is set aside only after the caller was sent on.
+let late;
+w = world({ stored: { plan: PLAN }, claim: () => new Promise((r) => (late = r)) });
+voices = 0;
+text = await w.post("/ai"); // two seconds
+late({ minutes: 6 });
+await settle();
+ok("order: money set aside too late is given back, and no voice starts", /<Record/.test(text) && voices === 0 && w.kept.get("rec").voiceCost === 0, `${text} ${JSON.stringify(w.kept.get("rec"))}`);
+let webClaimed;
+const ended = [];
+w = world({ stored: { plan: PLAN, rec: { id: SID, from: "web:1", startedAt: 1 } }, settled: (method) => (method === "webClaim" ? new Promise((r) => (webClaimed = r)) : (ended.push(method), {})) });
+const turnedAway = await w.call.assistWeb();
+webClaimed({ minutes: 6 });
+await settle();
+ok("order: the same for a website call", turnedAway === "trouble" && w.kept.get("rec").voiceCost === 0 && ended.includes("webOver"), JSON.stringify([turnedAway, ended]));
+
 // The caller hangs up while his cell rings for a take over.
 w = await onCall(TAKE);
 twilio = [];
