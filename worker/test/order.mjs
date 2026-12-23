@@ -12,6 +12,8 @@ registerHooks({
 });
 const { default: worker, Call } = await import("../src/index.js");
 const { joinOwner } = await import("../src/webring.js");
+const { takeOverApi } = await import("../src/takeover.js");
+const { setupApi } = await import("../src/setup.js");
 
 let fails = 0;
 const ok = (n, c, x = "") => { console.log(c ? "PASS" : "FAIL", n, c ? "" : x); if (!c) fails++; };
@@ -26,12 +28,15 @@ let line;
 globalThis.WebSocketPair = class { constructor() { this.client = socket(); this.server = line = socket(); } };
 const NodeResponse = Response;
 globalThis.Response = class extends NodeResponse { constructor(body, init) { super(body, init?.status === 101 ? { ...init, status: 200 } : init); } };
-let voices = 0;
-globalThis.fetch = async () => { voices++; return { status: 101, webSocket: socket() }; };
+let voices = 0, twilio = [];
+globalThis.fetch = async (url, init) => {
+  if (String(url).startsWith("http://twilio.test")) { twilio.push({ url, form: Object.fromEntries(init.body) }); return new NodeResponse(JSON.stringify({ sid: LEG }), { status: 201 }); }
+  voices++; return { status: 101, webSocket: socket() };
+};
 
-const TOKEN = "test-token", SID = "CA" + "1".repeat(32), FROM = "+16205550111";
+const TOKEN = "test-token", SID = "CA" + "1".repeat(32), LEG = "CA" + "2".repeat(32), FROM = "+16205550111";
 function world({ claim = async () => ({ minutes: 6 }), stored = {}, settled = async () => ({}) } = {}) {
-  const kept = new Map(Object.entries(stored)), env = { TWILIO_AUTH_TOKEN: TOKEN, MAX_MINUTES: "6", OWNER_CELL: "+16205550123", VOICE: "v", GEMINI_MODEL: "m", GEMINI_API_KEY: "k", GEMINI_URL: "http://voice.test" };
+  const kept = new Map(Object.entries(stored)), env = { TWILIO_AUTH_TOKEN: TOKEN, MAX_MINUTES: "6", OWNER_CELL: "+16205550123", VOICE: "v", GEMINI_MODEL: "m", GEMINI_API_KEY: "k", GEMINI_URL: "http://voice.test", TWILIO_URL: "http://twilio.test", TWILIO_ACCOUNT_SID: "AC1", TWILIO_API_KEY_SID: "SK1", TWILIO_API_KEY_SECRET: "s" };
   const storage = { get: async (k) => kept.get(k), put: async (k, v) => void kept.set(k, v), delete: async (k) => void kept.delete(k), getAlarm: async () => 1, setAlarm: async () => {} };
   const call = new Call({ storage, waitUntil: (p) => void Promise.resolve(p).catch(() => {}) }, env);
   const settings = { line: async (method) => (method === "claim" ? claim(call) : settled(method)), tellScreens: async () => 0 };
@@ -47,7 +52,7 @@ function world({ claim = async () => ({ minutes: 6 }), stored = {}, settled = as
     line.on.message({ data: JSON.stringify({ event: "start", start: { streamSid: "MZ1", customParameters: { from: FROM } } }) });
     await settle();
   };
-  return { call, kept, post, answer };
+  return { call, kept, post, answer, env };
 }
 const PLAN = { voice: "v", greeting: "Hi.", instructions: "", pauseMs: 500 };
 
@@ -121,6 +126,78 @@ w = world({ stored: { rec: { id: SID, startedAt: 1, outcome: "owner", ownerAt: D
 await w.post("/status", { CallStatus: "completed" });
 ok("order: a call you took over from the assistant ends too, without counting a second cell ring", w.kept.get("rec").endedAt > 0 && w.kept.get("rec").cellFirst === undefined, JSON.stringify(w.kept.get("rec")));
 
+// The audio connection closes. Only Twilio's "stop" means the caller hung up.
+const onCall = async (more) => { const w = world({ stored: { plan: PLAN }, ...more }); await w.post("/ai"); await w.answer(); return w; };
+w = await onCall();
+line.on.close();
+await settle();
+text = await w.post("/after");
+ok("order: a caller whose audio dropped reaches your cell, not a hang-up", /<Dial[^>]*><Number/.test(text), text);
+ok("order: and the call is still saved as ended by the assistant", w.kept.get("rec").assistantEnded === "done", JSON.stringify(w.kept.get("rec")));
+w = await onCall();
+line.on.message({ data: JSON.stringify({ event: "stop" }) });
+line.on.close();
+await settle();
+text = await w.post("/after");
+ok("order: a caller who hung up rings nobody", /<Hangup/.test(text) && !/<Dial/.test(text), text);
+
+// Twilio reports the hang-up but the audio connection never closes.
+w = await onCall();
+await w.post("/status", { CallStatus: "completed" });
+await settle();
+ok("order: a hang-up ends the paid voice even if the audio line stays open", w.call.over === true && line.closed);
+
+// The settings can't be read, so there's no telling if the caller is blocked or the line is off.
+const down = (times) => async (method) => { if (method === "arrive" && times-- > 0) throw new Error("down"); return method === "arrive" ? { blocked: false, route: "assistant" } : {}; };
+w = world({ settled: down(1) });
+text = await w.post("/voice");
+ok("order: settings that fail once are read again", !/<Record/.test(text), text);
+for (const [what, more] of [["the caller is blocked", { blocked: true }], ["the line is off", { blocked: false, off: true }]]) {
+  let first = true;
+  w = world({ settled: async (method) => { if (method !== "arrive") return {}; if (first) { first = false; throw new Error("down"); } return more; } });
+  text = await w.post("/voice");
+  ok(`order: and then ${what}, nothing rings`, /<Record/.test(text) && !/<Dial|<Stream|<Redirect/.test(text), text);
+}
+w = world({ settled: down(9) });
+voices = 0;
+text = await w.post("/voice");
+await settle();
+ok("order: settings that can't be read send the caller to voicemail, with no assistant", /<Record/.test(text) && !/<Dial|<Stream|<Redirect/.test(text) && voices === 0, text);
+
+// Matthew taps Take over and his cell rings. Then the caller presses 0, which rings it too.
+const TAKE = { settled: async (method) => (method === "startTakeover" ? { id: "t1", n: 1, until: Date.now() + 40e3 } : {}) };
+const press0 = () => line.on.message({ data: JSON.stringify({ event: "dtmf", dtmf: { track: "inbound_track", digit: "0" } }) });
+w = await onCall(TAKE);
+twilio = [];
+let [status] = await takeOverApi(w.env, SID, "http://desk.test");
+press0();
+w.call.finish("transfer");
+await settle();
+text = await w.post("/after");
+ok("order: pressing 0 during a take over stops the first ring, then rings your cell once", status === 200 && twilio.length === 2 && twilio[1].url.endsWith(`/Calls/${LEG}.json`) && twilio[1].form.Status === "completed" && /<Dial/.test(text), `${status} ${JSON.stringify(twilio)} ${text}`);
+await w.post("/after");
+ok("order: and it is only stopped once", twilio.length === 2);
+// The same, but the caller presses 0 before Twilio has said which call is ringing.
+w = await onCall(TAKE);
+twilio = [];
+const placing = takeOverApi(w.env, SID, "http://desk.test");
+while (!twilio.length) await Promise.resolve();
+w.call.finish("transfer");
+[status] = await placing;
+ok("order: a ring placed too late is stopped at once", status === 409 && twilio.length === 2 && twilio[1].form.Status === "completed", `${status} ${JSON.stringify(twilio)}`);
+
+// Two devices edit the setup. This one's save lands, then the other's, then this one is told what the draft is.
+const setupWith = async (after) => {
+  let draft = { id: 5, state: "draft", data: "{}", created_at: 1 };
+  const query = (sql) => ({ sql, bind() { return this; }, all: async () => ({ results: /'draft'|state = \?2/.test(sql) && draft ? [draft] : [] }), first: async () => draft });
+  const DB = { prepare: query, batch: async () => { draft = { ...draft, id: 6 }; const done = [{ meta: {} }, { meta: { last_row_id: 6 } }]; if (after) draft = { ...draft, id: after }; return done; } };
+  return setupApi(new Request("http://desk.test/api/setup/draft", { method: "PUT", body: JSON.stringify({ base: 5, data: {} }) }), { DB, VOICE: "v" }, "/api/setup/draft");
+};
+let saved = await setupWith();
+ok("order: a saved draft comes back with its own number", saved[0] === 200 && saved[1].draft.id === 6, JSON.stringify(saved));
+saved = await setupWith(7);
+ok("order: a save never hands back another device's draft to publish", saved[0] === 409, JSON.stringify(saved));
+
 // How long the call lasts, on a pretend clock. The voice answers, so only the limit can end it.
 const lasts = async (w, before = async () => {}) => {
   mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1e12 });
@@ -136,6 +213,9 @@ let s = await lasts(world({ stored: { plan: { ...PLAN, minutes: 3 } } }), (w) =>
 ok("order: a rule's shorter limit ends the call", s === 210, s);
 s = await lasts(world({ stored: { plan: PLAN, minutes: 3 } }));
 ok("order: a restart before the audio line opens keeps the limit", s === 210, s);
+
+s = await lasts(world({ stored: { plan: { ...PLAN, minutes: 1 }, handed: { ready: true, voiceCost: 0 }, rec: { id: SID, startedAt: 1 } } }), (w) => w.call.warmHandoff(FROM));
+ok("order: a rule's shorter limit also holds for a call you hand off", s === 90, s);
 
 // The rule couldn't be kept when the call came in, and is only found once the call has started.
 w = world();

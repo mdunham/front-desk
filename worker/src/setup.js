@@ -209,14 +209,15 @@ export async function voiceSample(request, env, id) {
 }
 
 const stale = [409, { error: "The draft changed somewhere else. Reload to see it." }];
-// Each save is a new row, so its number says which draft the page has. False if another save got there first.
+// Each save is a new row, so its number says which draft the page has. Gives the new number, or false if another
+// save got there first.
 async function replaceDraft(env, draft, data, now) {
   try {
-    await env.DB.batch([
+    const done = await env.DB.batch([
       env.DB.prepare("DELETE FROM versions WHERE business_id = ?1 AND state = 'draft' AND id = ?2").bind(BUSINESS, draft?.id ?? 0),
       insert(env, "draft", JSON.stringify(data), now),
     ]);
-    return true;
+    return done.at(-1).meta.last_row_id;
   } catch (e) {
     if (/UNIQUE/.test(e.message)) return false; // two first saves at once
     throw e;
@@ -255,7 +256,9 @@ export async function setupApi(request, env, path) {
     // `base` is the draft the page was showing, so an old tab can't save over newer work.
     const draft = await one(env, "draft");
     if ((draft?.id ?? null) !== (body.base ?? null)) return stale;
-    return (await replaceDraft(env, draft, data, now)) ? [200, await show(env)] : stale;
+    const saved = await replaceDraft(env, draft, data, now), all = saved && (await show(env));
+    // Another device may have saved since. This page publishes the draft it is given, so it is never given that one.
+    return all && all.draft?.id === saved ? [200, all] : stale;
   }
 
   // "Fix this answer": find the one fact to change, then change it in the draft. See fix.js.

@@ -60,7 +60,7 @@ export async function collectTests({ BASE, ok, emails, sql, post, mk, seen, hold
     c.noise = () => { const t = setInterval(() => w.readyState === 1 && w.send(x({ event: "media", media: { track: "inbound", payload: Buffer.alloc(160, 0x20).toString("base64") } })), 20); return () => clearInterval(t); };
     c.tones = () => c.sent("dtmf").map((m) => m.dtmf.digits).join("");
     c.echo = () => w.send(x({ event: "mark", mark: { name: "pressed" } }));
-    c.end = async () => { w.close(); await until(() => c.closed); await wait(500); return (await post("/after", q)).text; };
+    c.end = async () => { if (w.readyState === 1) w.send(x({ event: "stop" })); w.close(); await until(() => c.closed); await wait(500); return (await post("/after", q)).text; };
     return c;
   }
 

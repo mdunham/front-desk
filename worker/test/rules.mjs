@@ -95,7 +95,7 @@ export async function rulesTests({ BASE, ok, emails, sql, post, mk, seen }) {
     await new Promise((r, j) => { w.on("open", r); w.on("error", j); });
     w.send(JSON.stringify({ event: "start", streamSid: "MZ1", start: { streamSid: "MZ1", customParameters: { from: q.From } } }));
     await wait(400);
-    if (key) w.send(JSON.stringify({ event: "dtmf", streamSid: "MZ1", dtmf: { digit: key } })); else w.close();
+    if (key) w.send(JSON.stringify({ event: "dtmf", streamSid: "MZ1", dtmf: { digit: key } })); else { w.send(JSON.stringify({ event: "stop" })); w.close(); }
     await new Promise((r) => w.on("close", r));
     await wait(300);
     return (await post("/after", q)).text;

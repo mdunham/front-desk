@@ -99,7 +99,7 @@ There are three layers. Each works if the others fail.
 
 **How the money limit works.** Before the assistant starts, the server sets aside the most that call could cost. If there isn't room, the assistant doesn't start. When the call ends, the real estimate replaces what was set aside. So several calls at once can't slip past the limit together.
 
-At a limit, Matthew's cell rings once and then callers get voicemail. He gets one email about it. **If the settings can't be read at all, no paid assistant time starts.**
+At a limit, Matthew's cell rings once and then callers get voicemail. He gets one email about it. **If the settings can't be read at all, callers get voicemail and no paid assistant time starts.**
 
 **The estimate is meant to come out high.** Some examples from `prices.js`:
 
