@@ -97,7 +97,7 @@ There are three layers. Each works if the others fail.
 
 3. **Fixed limits in the code:** 20 written-helper uses, 5 talk tests, 30 sent texts, 10 website calls and 200 replies in website chats a day. A call back or take over ends at 30 minutes.
 
-**How the money limit works.** Before the assistant starts, the server sets aside the most that call could cost. If there isn't room, the assistant doesn't start. When the call ends, the real estimate replaces what was set aside. So several calls at once can't slip past the limit together.
+**How the money limit works.** Before the assistant starts, the server sets aside the most that call could cost. If there isn't room, the assistant doesn't start. When the call ends, the real estimate replaces what was set aside. So several calls at once can't slip past the limit together. The assistant also counts what Google reports during the call. Short, quick turns or long instructions can use up the amount early. Then it wraps up, and before one more turn could go past, it leaves: Matthew's cell rings, or a website visitor gets the message form.
 
 At a limit, Matthew's cell rings once and then callers get voicemail. He gets one email about it. **If the settings can't be read at all, callers get voicemail and no paid assistant time starts.**
 

@@ -28,9 +28,9 @@ let line;
 globalThis.WebSocketPair = class { constructor() { this.client = socket(); this.server = line = socket(); } };
 const NodeResponse = Response;
 globalThis.Response = class extends NodeResponse { constructor(body, init) { super(body, init?.status === 101 ? { ...init, status: 200 } : init); } };
-let voices = 0, twilio = [];
+let voices = 0, twilio = [], stopStatus = 200;
 globalThis.fetch = async (url, init) => {
-  if (String(url).startsWith("http://twilio.test")) { twilio.push({ url, form: Object.fromEntries(init.body) }); return new NodeResponse(JSON.stringify({ sid: LEG }), { status: 201 }); }
+  if (String(url).startsWith("http://twilio.test")) { twilio.push({ url, form: Object.fromEntries(init.body) }); return new NodeResponse(JSON.stringify({ sid: LEG }), { status: url.endsWith("/Calls.json") ? 201 : stopStatus }); }
   voices++; return { status: 101, webSocket: socket() };
 };
 
@@ -186,6 +186,74 @@ w.call.finish("transfer");
 [status] = await placing;
 ok("order: a ring placed too late is stopped at once", status === 409 && twilio.length === 2 && twilio[1].form.Status === "completed", `${status} ${JSON.stringify(twilio)}`);
 
+// Twilio can't stop the first ring. The caller waits, and his cell isn't rung again until it has stopped.
+w = await onCall(TAKE);
+twilio = []; stopStatus = 500;
+await takeOverApi(w.env, SID, "http://desk.test");
+w.call.finish("transfer");
+await settle();
+text = await w.post("/after");
+ok("order: if the first ring can't be stopped, the caller waits and your cell isn't rung twice", /<Say>.*<Pause.*<Redirect>\/after\?t=1</.test(text) && !/<Dial/.test(text), text);
+stopStatus = 200;
+text = await w.post("/after?t=1");
+ok("order: then it is tried again, and your cell rings", twilio.filter((t) => t.form.Status === "completed").length === 2 && /<Dial/.test(text), text);
+w = await onCall(TAKE);
+stopStatus = 500;
+await takeOverApi(w.env, SID, "http://desk.test");
+w.call.finish("transfer");
+await settle();
+text = await w.post("/after?t=4");
+ok("order: and the wait ends", /<Dial/.test(text), text);
+stopStatus = 200;
+// The caller hangs up while his cell rings for a take over.
+w = await onCall(TAKE);
+twilio = [];
+await takeOverApi(w.env, SID, "http://desk.test");
+await w.post("/status", { CallStatus: "completed" });
+await settle();
+ok("order: a caller who hangs up during a take over stops your cell ringing", twilio.length === 2 && twilio[1].form.Status === "completed", JSON.stringify(twilio));
+
+// The assistant took a message, Matthew took the call and handed it back. Then this object restarts.
+const first = { name: "Pat", reason: "A quote", at: 1 };
+w = world({ stored: { plan: PLAN, minutes: 3, room: 500000, handed: { ready: true, voiceCost: 700 }, rec: { id: SID, from: FROM, startedAt: 1, messages: [first], lines: [{ who: "Caller", text: "Hello", at: 1 }], topics: [2] } } });
+await w.answer();
+ok("order: a restart during a hand off keeps the first message, the cost and its one job", w.call.messages[0]?.name === "Pat" && w.call.lines.length === 1 && w.call.topics[0] === 2 && w.call.prior?.voiceCost === 700 && /HANDED OVER/.test(w.call.plan.instructions) && !w.kept.has("handed"), JSON.stringify([w.call.messages, w.call.prior]));
+w.call.finish("done");
+
+// The audio line opens, but Twilio never says it started. Or it never opens at all.
+for (const opens of [true, false]) {
+  w = world({ stored: { plan: PLAN } });
+  mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1e12 });
+  await w.call.warm(FROM, 3);
+  if (opens) await w.call.fetch(new Request("http://desk.test/media"));
+  await settle();
+  mock.timers.tick(21e3);
+  mock.timers.reset();
+  await settle();
+  text = await w.post("/after");
+  ok(`order: an audio line that ${opens ? "never starts" : "never opens"} ends the paid voice, and your cell rings`, w.call.over === true && /<Dial/.test(text), `${w.call.over} ${text}`);
+}
+w = world({ stored: { plan: PLAN, minutes: 3 } });
+mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1e12 });
+await w.call.fetch(new Request("http://desk.test/media"));
+mock.timers.tick(11e3);
+mock.timers.reset();
+text = await w.post("/after");
+ok("order: the same after a restart", line.closed && /<Dial/.test(text), text);
+
+// Short turns and long instructions cost more than was set aside for the minutes.
+w = world({ stored: { plan: PLAN } });
+await w.call.warm(FROM, 3);
+await w.answer();
+const { room } = w.call, told = [];
+w.call.tell = (t) => told.push(t);
+let turns = 0;
+while (!w.call.over && turns < 500) w.call.fromGemini({ usageMetadata: { promptTokenCount: 1500 + 200 * turns++, responseTokenCount: 60 } });
+await settle();
+text = await w.post("/after");
+ok("order: the voice stops before it costs more than was set aside", room > 0 && w.call.voiceCost <= room && w.call.voiceCost > room / 2, `${w.call.voiceCost} of ${room}`);
+ok("order: it is told once to wrap up first, and then the caller gets your cell", told.length === 1 && /limit/.test(told[0]) && /<Dial/.test(text), `${told} ${text}`);
+
 // Two devices edit the setup. This one's save lands, then the other's, then this one is told what the draft is.
 const setupWith = async (after) => {
   let draft = { id: 5, state: "draft", data: "{}", created_at: 1 };
@@ -226,15 +294,15 @@ ok("order: a rule found late still shortens the call", s === 210, s);
 
 // Matthew is on a website call, and his hold on being on one call at a time can't be renewed. It lapses after 60
 // seconds, and then he could answer another visitor, so this call has to be over by then.
-const talks = async (renewal) => {
+const talks = async (renewal, by = "screen:7", most = 120) => {
   let asked = 0;
   w = world({ settled: async (method) => (method !== "webTalk" ? {} : asked++ ? renewal() : { ok: true }), stored: { rec: { id: SID, startedAt: 1 } } });
   const { ring } = await w.call.referee({ type: "ring", key: "web", next: "voicemail", secs: 30 });
   Object.assign(w.call, { web: true, calling: { id: SID, round: ring.round } });
   mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: Date.now() });
-  await joinOwner(w.call, "laptop", ring.round);
+  await joinOwner(w.call, by, ring.round);
   let s = 0;
-  while (!w.call.gone && s < 120) { w.call.frameAt = w.call.ownerFrameAt = Date.now(); mock.timers.tick(1000); s++; await settle(); }
+  while (!w.call.gone && s < most) { w.call.frameAt = w.call.ownerFrameAt = Date.now(); mock.timers.tick(1000); s++; await settle(); }
   mock.timers.reset();
   clearInterval(w.call.joined);
   return s;
@@ -243,6 +311,12 @@ s = await talks(async () => ({ ok: true }));
 ok("order: a website call you're on goes on while the hold is renewed", s === 120 && !!w.call.owner, s);
 s = await talks(async () => { throw new Error("down"); });
 ok("order: it ends before a hold that can't be renewed lapses", s > 40 && s < 55, s);
+for (const [who, session, over] of [["this device", 7, true], ["every device", undefined, true], ["another device", 8, false]]) {
+  s = await talks(async () => ({ ok: true }), "screen:7", 5);
+  const his = w.call.owner;
+  await w.call.signedOut(session);
+  ok(`order: signing out ${who} ${over ? "ends" : "doesn't end"} the website call it is on`, !!w.call.gone === over && his.closed === over, w.call.gone);
+}
 s = await talks(async () => ({ other: true, why: "On another." }));
 ok("order: it ends at once if another call holds you", s <= 11, s);
 

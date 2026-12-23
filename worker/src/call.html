@@ -129,7 +129,7 @@ function stop() {
   const t = now;
   if (!t) return;
   now = null;
-  clearInterval(t.tick); clearTimeout(t.quiet); hush(t);
+  clearInterval(t.tick); clearTimeout(t.quiet); clearInterval(t.alive); hush(t);
   t.ws?.close();
   t.mic?.getTracks().forEach((track) => track.stop());
   t.tap?.disconnect();
@@ -169,8 +169,10 @@ async function call() {
     $("title").focus();
   };
   t.ws.onclose = () => { if (now === t) over("failed"); };
-  t.ws.onmessage = (e) => { if (now === t) typeof e.data === "string" ? said(t, JSON.parse(e.data)) : play(t, new Int16Array(e.data)); };
+  t.ws.onmessage = (e) => { t.heardAt = Date.now(); if (now === t) typeof e.data === "string" ? said(t, JSON.parse(e.data)) : play(t, new Int16Array(e.data)); };
   t.quiet = setTimeout(() => now === t && over("failed"), 15e3); // nothing heard at all
+  // The server says it's there every 4 seconds. A connection can die without the browser noticing.
+  t.alive = setInterval(() => t.heardAt && Date.now() - t.heardAt > 15e3 && over("failed"), 1000);
 }
 // The sound of a phone ringing, so waiting isn't silence.
 function ringing(t) {

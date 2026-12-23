@@ -52,7 +52,7 @@ Every signed-in Front Desk page keeps one connection open that says when a visit
 
 **Asking for Matthew** during the call rings the open screens for the usual ring time. If he doesn't answer, or presses **Can't talk now**, the visitor gets the message form. With no screen open, the assistant says he can't be connected and takes a message. His cell never rings for these, because that takes Twilio.
 
-**One at a time.** Matthew can be on one website call at a time, whichever pages or devices he has open. Two would both hear him. The server keeps this, not the page: a second Answer or Take over is refused with "You're already on another website call", and that visitor keeps ringing or stays with the assistant. The hold is renewed every 10 seconds while he talks. If it can't be renewed for 45, his call ends and the visitor can leave a message, because after 60 another visitor could be put through to him.
+**One at a time.** Matthew can be on one website call at a time, whichever pages or devices he has open. Two would both hear him. The server keeps this, not the page: a second Answer or Take over is refused with "You're already on another website call", and that visitor keeps ringing or stays with the assistant. The hold is renewed every 10 seconds while he talks. If it can't be renewed for 45, his call ends and the visitor can leave a message, because after 60 another visitor could be put through to him. Signing a device out ends the call it is on.
 
 **Taking over.** A website call shows as a live call with its words, like a phone call, and nothing rings. **Take over the call** connects Matthew from the page he's on, a phone's browser too. There is no cell and no key to press:
 
@@ -63,6 +63,8 @@ Every signed-in Front Desk page keeps one connection open that says when a visit
 The live card can take up to 6 seconds to show a new call, and only shows while the page is in view.
 
 **One winner.** The referee that settles phone calls settles these, so two screens can't both get a visitor and a late tap is told what happened. The server decides when the ringing ends.
+
+**A connection that dies quietly.** The server tells the visitor's page it is there every 4 seconds. After 15 without a word, the page shows the message form.
 
 **While he's on a call** the server passes the sound straight across, both ways. Nothing is written down or sent to Google, and no assistant time is used. It ends when either side hangs up, when one side sends nothing for 15 seconds, or after an hour. If his connection drops, the visitor is offered the message form. Afterwards it's in the inbox as a call he took, and After your call asks for a note.
 

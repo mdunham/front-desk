@@ -57,11 +57,15 @@ export async function takeOverApi(env, sid, origin) {
   return [502, { error: "Couldn't tell if your cell is ringing. The assistant still has the call." }];
 }
 
-// Stops his cell ringing for a take over, because the caller is about to ring it another way. "completed" ends a
-// call that is still ringing too. Twilio then reports it to /takeover/status, which gives the money back.
+// Stops his cell ringing for a take over, because the caller left or is about to ring it another way. True once
+// nothing rings. It stays marked as ringing until Twilio says it stopped it, so this can be tried again.
+// "completed" ends a call that is still ringing too, and /takeover/status then gives the money back.
 export async function stopTakeOver(env, call) {
-  const leg = await call.endRinging();
-  if (leg) await twilioApi(env, `Calls/${leg}.json`, { Status: "completed" });
+  const on = await call.ringingNow();
+  if (!on) return true;
+  if (!on.leg || !(await twilioApi(env, `Calls/${on.leg}.json`, { Status: "completed" }))) return false;
+  await call.takeRinging(0);
+  return true;
 }
 
 // Twilio's requests during a take-over. index.js has already checked the signature.

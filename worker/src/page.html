@@ -1390,7 +1390,8 @@ function standBy() {
       if (document.hidden && window.Notification?.permission === "granted") try { ring.alert = new Notification("Website visitor calling", { tag: m.id, body: "Open Front Desk to answer." }); ring.alert.onclick = () => { focus(); ring.alert.close(); }; } catch {}
       drawWeb();
     }
-    if (m.event === "signedOut") { s.ws.close(); load(); } // this device was signed out from another one
+    // Signed out from another device. Every section goes, also one that wouldn't redraw over what's being typed.
+    if (m.event === "signedOut") { s.ws.close(); show(waiting.get() ? "enter" : "start"); }
     if (m.event === "stop") stopped(rings.find((r) => r.id === m.id), m.why);
   };
   s.ws.onclose = () => {
@@ -1531,7 +1532,7 @@ async function watchLive() {
     while (!document.hidden && !$("nav").hidden) {
       const r = await ask("GET", "/api/live", undefined, 5e3);
       if ($("nav").hidden) break; // signed out while it was asking
-      if (r.status === 401) { load(); break; }
+      if (r.status === 401) { show(waiting.get() ? "enter" : "start"); break; }
       behind = !r.ok;
       if (r.ok) {
         const was = onAir.filter((c) => !c.ended).length;

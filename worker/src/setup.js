@@ -180,10 +180,13 @@ export async function livePlan(env, call, wait = 1500) {
 
 const insert = (env, state, data, now, published = null) =>
   env.DB.prepare("INSERT INTO versions (business_id, state, data, created_at, published_at) VALUES (?1, ?2, ?3, ?4, ?5)").bind(BUSINESS, state, data, now, published);
-// Moves one version to live, and the live one to past, together or not at all.
+// Puts a version live, and moves the live one to past, together or not at all. The draft becomes the live one. A
+// past one is copied, so its own row still says when it was live before.
 const goLive = (env, id, from, now) => [
   env.DB.prepare("UPDATE versions SET state = 'past' WHERE business_id = ?1 AND state = 'live' AND EXISTS (SELECT 1 FROM versions WHERE business_id = ?1 AND id = ?2 AND state = ?3)").bind(BUSINESS, id, from),
-  env.DB.prepare("UPDATE versions SET state = 'live', published_at = ?4 WHERE business_id = ?1 AND id = ?2 AND state = ?3").bind(BUSINESS, id, from, now),
+  env.DB.prepare(from === "past"
+    ? "INSERT INTO versions (business_id, state, data, created_at, published_at) SELECT ?1, 'live', data, ?4, ?4 FROM versions WHERE business_id = ?1 AND id = ?2 AND state = ?3"
+    : "UPDATE versions SET state = 'live', published_at = ?4 WHERE business_id = ?1 AND id = ?2 AND state = ?3").bind(BUSINESS, id, from, now),
 ];
 
 async function show(env) {

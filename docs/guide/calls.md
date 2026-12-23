@@ -35,7 +35,7 @@ Twilio rings about 5 seconds longer than it is told to, so the server asks for 5
 | `/screen`, `/screened` | Matthew's cell picked up, then pressed a key | "Press 1 to take it, or 2 to send it to your assistant" |
 | `/ai` | The cell stopped ringing | Nothing if Matthew took it, otherwise start the assistant |
 | `/media/...` | The live audio connects | A WebSocket, not TwiML |
-| `/after` | The assistant is off the call | Hang up, ring the cell, or voicemail. If only the audio connection dropped, the caller may still be there, so it rings the cell. If the cell was already ringing for a take over, that ring is stopped first |
+| `/after` | The assistant is off the call | Hang up, ring the cell, or voicemail. If only the audio connection dropped, or never started within 20 seconds, the caller may still be there, so it rings the cell. If the cell was already ringing for a take over, that ring is stopped first |
 | `/dialed` | The cell stopped ringing, and the assistant isn't next | Hang up if he took it, otherwise voicemail |
 | `/zero` | The caller pressed 0 before a voicemail | Ring the cell |
 | `/recorded` | A voicemail was left | "Thanks. Goodbye." and an email |
@@ -122,9 +122,9 @@ From a number that isn't listed, a recording that says "collect call" and "press
 
 ## Taking over, handing off, calling back
 
-**Take over** (`takeover.js`). Matthew taps the button and his cell rings. The assistant keeps talking until he presses 1, so a mistaken tap changes nothing for the caller. Then his call waits in a Twilio queue, the caller is moved into the same queue, and Twilio joins them. If the caller presses 0 or asks for him while his cell is still ringing for this, that ring is stopped and his cell rings once more with the caller on the line. If he drops off first, the caller gets voicemail.
+**Take over** (`takeover.js`). Matthew taps the button and his cell rings. The assistant keeps talking until he presses 1, so a mistaken tap changes nothing for the caller. Then his call waits in a Twilio queue, the caller is moved into the same queue, and Twilio joins them. If the caller presses 0 or asks for him while his cell is still ringing for this, that ring is stopped and his cell rings once more with the caller on the line. If Twilio can't stop it, the caller hears "One moment" for up to about 30 seconds while it rings out, so it never rings twice at once. If he drops off before they are joined, the caller gets voicemail. Once they have talked, the call ends when either side goes, like any phone call: Twilio reports a lost signal and a hang-up the same way, so nobody is asked for a voicemail after a finished call.
 
-**Hand off** (`handoff.js`). The other direction: Matthew is on a call and gives it to the assistant to take a message, for up to 3 minutes, or less if a caller rule sets a shorter limit. The server marks the call and sets the money aside, and only then moves the caller. If Twilio refuses, Matthew still has the call. It works for calls that came in, not ones he placed with Call back.
+**Hand off** (`handoff.js`). The other direction: Matthew is on a call and gives it to the assistant to take a message, for up to 3 minutes, or less if a caller rule sets a shorter limit. Messages from earlier in the call are kept, even if the call's object restarts in between. The server marks the call and sets the money aside, and only then moves the caller. If Twilio refuses, Matthew still has the call. It works for calls that came in, not ones he placed with Call back.
 
 **Call back** (`callback.js`). Rings Matthew's cell first and calls the other person only after he presses 1. They see the business number. It is limited to the US and Canada, leaves out area codes that cost more, and ends at 30 minutes. The number comes from the database, never from the page, so nobody can make it dial something else.
 
