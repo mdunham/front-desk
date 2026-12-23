@@ -1,0 +1,1897 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Front Desk</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&display=swap">
+<style nonce="NONCE">
+:root { --ink: #14161A; --muted: #5C616B; --line: #E6E6E2; --panel: #F4F4F2; --ai: #1F4FE0; --ai-tint: #E9EFFF; --missed: #B3261E; --edge: #CFCFCA }
+body { margin: 0; background: #fff; color: var(--ink); font: 400 16px/1.4 Figtree, system-ui, sans-serif; -webkit-font-smoothing: antialiased }
+:focus-visible { outline: 2px solid var(--ai); outline-offset: 2px }
+header { display: flex; align-items: center; gap: 12px; height: 64px; box-sizing: border-box; padding: 0 20px; border-bottom: 1px solid var(--line); font-weight: 700; font-size: 18px; letter-spacing: -.01em }
+header nav { display: flex; align-items: center; gap: 12px; flex: 1; font-size: 15px; margin-left: 12px }
+header a { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; border-radius: 10px; font-weight: 600; text-decoration: none; color: var(--muted) }
+header a[aria-current] { background: var(--panel); color: var(--ink) }
+header a.me { margin-left: auto; width: 44px; padding: 0; border-radius: 22px; background: var(--ink); color: #fff }
+header a.me[aria-current] { background: var(--ink); color: #fff; box-shadow: 0 0 0 3px var(--edge) }
+.logo { width: 32px; height: 32px; border-radius: 9px; background: var(--ai); display: flex; align-items: center; justify-content: center }
+main { max-width: 440px; margin: 0 auto; padding: 40px 24px }
+main.wide { display: flex; max-width: none; padding: 0; height: calc(100dvh - 64px) }
+h1 { font-size: 30px; line-height: 1.15; letter-spacing: -.02em; margin: 0 0 10px }
+p { margin: 0 0 20px; color: var(--muted) }
+button { min-height: 48px; padding: 0 22px; border-radius: 12px; border: 1px solid var(--ink); background: var(--ink); color: #fff; font: 600 16px Figtree, system-ui, sans-serif; cursor: pointer }
+button.plain { background: #fff; color: var(--ink); border-color: var(--edge) }
+button:disabled { opacity: .5; cursor: default }
+label { display: block; font-weight: 600; margin-bottom: 8px }
+input { width: 100%; box-sizing: border-box; height: 56px; border: 1px solid var(--edge); border-radius: 12px; padding: 0 16px; margin-bottom: 16px; font: 600 24px Figtree, system-ui, sans-serif; letter-spacing: 3px; color: inherit }
+.row { display: flex; flex-wrap: wrap; gap: 10px }
+ul { list-style: none; margin: 0 0 24px; padding: 0 }
+li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--line) }
+li b { display: block; font-weight: 600 }
+li span { font-size: 14px; color: var(--muted) }
+#inbox { display: flex; flex: 1; min-width: 0 }
+#threads { width: 376px; flex: none; box-sizing: border-box; overflow-y: auto; padding: 14px 12px; border-right: 1px solid var(--line) }
+#thread { flex: 1; min-width: 0; overflow-y: auto; background: #FAFAF9 }
+#thread > div { max-width: 680px; margin: 0 auto; padding: 24px 28px 40px }
+.filters { display: flex; gap: 2px; margin-bottom: 10px; padding: 3px; border-radius: 12px; background: var(--panel) }
+#about { width: 100%; max-width: none; min-height: 44px; margin-bottom: 10px }
+.filters button { flex: 1; min-height: 44px; padding: 0 6px; font-size: 15px; border: 0; border-radius: 9px; background: none; color: var(--muted) }
+.filters button[aria-pressed="true"] { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgba(20,22,26,.14) }
+#rows a { display: flex; gap: 12px; padding: 12px 10px; border-radius: 12px; color: inherit; text-decoration: none; overflow-wrap: anywhere }
+#rows a:hover { background: #FAFAF9 }
+#rows a[aria-current] { background: var(--panel) }
+#rows p, .empty { padding: 32px 12px; text-align: center }
+.face { position: relative; flex: none; width: 42px; height: 42px; border-radius: 21px; background: #E4E4DF; display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 15px }
+.face .mark { position: absolute; right: -4px; bottom: -3px; border: 2px solid #fff }
+.mark { display: inline-flex; align-items: center; justify-content: center; width: 17px; height: 17px; border-radius: 6px; background: var(--ai) }
+.mark::before { content: ""; width: 2px; height: 9px; border-radius: 2px; background: #fff }
+.mark::after { content: ""; position: absolute; width: 2px; height: 5px; border-radius: 2px; background: transparent; box-shadow: -4px 0 0 #fff, 4px 0 0 #fff }
+.head .mark { position: relative }
+.what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px }
+.top { display: flex; justify-content: space-between; gap: 8px; font-weight: 600 }
+.top time, .quiet { font-weight: 400; font-size: 13px; color: var(--muted); white-space: nowrap }
+.label { font-size: 14px; font-weight: 600; color: var(--muted) }
+.blue { color: var(--ai) } .black { color: var(--ink) } .red { color: var(--missed) }
+.preview { font-size: 15px; line-height: 1.35; margin: 1px 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden }
+.outcome { font-size: 13px; color: var(--muted) }
+.tags { display: flex; gap: 6px; margin-top: 4px }
+.tag { padding: 1px 8px; border-radius: 6px; font-size: 12px; font-weight: 700; background: var(--ink); color: #fff }
+.tag.urgent { background: var(--missed) }
+#compose { margin-top: 20px } #compose textarea { margin: 0; background: #fff }
+#calls .said { white-space: pre-wrap; color: #fff; font-size: 16px; margin-bottom: 4px } #calls .state { margin: 0; text-align: right; font-size: 13px }
+#title { font-size: 22px; margin: 0; overflow-wrap: anywhere }
+#sub { margin: 2px 0 8px }
+#callBack .actions { margin: 4px 0 8px }
+#back { display: none }
+#inbox.first #threads { display: none }
+#inbox.first #thread > div { padding-top: 96px; text-align: center }
+h2 { margin: 22px 0 8px; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted) }
+article { margin-top: 10px; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--line); background: #fff; overflow-wrap: anywhere }
+article.blue { color: var(--ink); border-color: #CBD8FB; background: linear-gradient(var(--ai-tint), #fff 76px) }
+.head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px }
+.head .label { display: flex; align-items: center; gap: 8px }
+article p { margin: 8px 0 0 }
+article p.reason { font-size: 19px; line-height: 1.3; font-weight: 600; letter-spacing: -.01em; color: var(--ink) }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 12px 0 0; padding-top: 12px; border-top: 1px solid var(--line); font-size: 15px }
+dt { color: var(--muted) } dd { margin: 0; font-weight: 600 }
+dl.answers { display: block } .answers dd { margin-bottom: 8px }
+.item { margin-bottom: 14px; padding-bottom: 14px; border-bottom: 1px solid var(--line) }
+.item textarea, .item input { margin-bottom: 8px }
+.item input { height: 44px; font-size: 16px; letter-spacing: 0 }
+.item button, #assistant .add { min-height: 44px; padding: 0 16px; font-size: 15px }
+article .tags { margin-top: 12px }
+.who { margin-top: 8px; white-space: normal }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px }
+.actions button, .actions a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; font-size: 15px }
+.actions a { padding: 0 4px; color: inherit; font-weight: 600; text-underline-offset: 3px }
+.actions span { font-size: 14px; font-weight: 600 }
+.actions.status { flex-wrap: nowrap; justify-content: space-between; padding-top: 8px; border-top: 1px solid var(--line) }
+.actions button.link { padding: 0 4px; border: 0; background: none; color: var(--muted); text-decoration: underline; text-underline-offset: 3px }
+#calls .line { margin-top: 22px }
+.line .label { display: block }
+.line button.link { padding: 0; min-height: 44px; border: 0; background: none; color: var(--muted); font-size: 14px; text-decoration: underline; text-underline-offset: 3px }
+#fix select { max-width: 100%; width: 100%; margin-bottom: 8px } #fix input { height: 44px; font-size: 16px; letter-spacing: 0 }
+#fix label { display: block; margin-top: 12px } #fix .warn { border-color: var(--missed) }
+.line p { margin: 0; font-size: 17px; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere }
+#up, #toLine { display: inline-flex; min-height: 44px; align-items: center; font-weight: 600; color: inherit }
+@media (max-width: 760px) {
+  header { padding: 0 12px; gap: 8px } header .name { display: none } header nav { margin-left: 0; gap: 4px } header nav a:not(.me) { padding: 0 10px }
+  #threads { width: 100%; border: 0 } #thread > div { padding: 8px 14px 32px }
+  #inbox:not(.open) #thread, #inbox.open #threads { display: none }
+  #inbox.first:not(.open) #thread { display: block }
+  #inbox.first #back { display: none }
+  #back { display: inline-flex; min-height: 44px; align-items: center; font-weight: 600; color: inherit }
+}
+@media (max-width: 480px) { .set.long { flex-direction: column; align-items: stretch; gap: 10px } .set.long select { max-width: none } #line .set.long button { justify-content: center } }
+@media (min-width: 761px) { #calls .line { display: grid; grid-template-columns: 88px 1fr; gap: 12px; align-items: baseline } }
+#error { color: var(--missed); font-weight: 600; margin: 20px 0 0 }
+main.wide #error, #line:not([hidden]) ~ #error, #answers:not([hidden]) ~ #error { position: fixed; width: max-content; max-width: calc(100vw - 32px); box-sizing: border-box; bottom: 16px; left: 50%; transform: translateX(-50%); margin: 0; padding: 10px 16px; border: 1px solid var(--line); border-radius: 12px; background: #fff }
+main.search { max-width: 680px; padding-top: 28px }
+.texted { white-space: pre-wrap; overflow-wrap: anywhere }
+#line h1 { font-size: 24px; margin: 0 }
+#line h2 { margin-top: 32px }
+#line p { margin: 4px 0 0; font-size: 15px }
+#power { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 20px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 14px }
+#power b { display: block; font-size: 18px } #line #power p { font-size: 14px }
+#line #power button { flex: none; min-height: 44px; padding: 0 16px; font-size: 15px }
+#line #webTitle { font-size: 16px; font-weight: 600; color: var(--ink) } #line #webButton { flex: none; min-height: 44px }
+#power.off { border: 2px solid var(--missed); background: #FDF0EF } #power.off b { color: var(--missed) }
+#offFlag { margin-left: auto; display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 10px; background: var(--missed); color: #fff; font-size: 14px; white-space: nowrap; text-decoration: none }
+#offFlag[hidden] { display: none }
+@media (max-width: 480px) { #power { flex-direction: column; align-items: stretch } header:has(#offFlag:not([hidden])) :is(.name, .logo) { display: none } header:has(#offFlag:not([hidden])) nav a:not(.me) { padding: 0 6px } header #offFlag { margin-left: 0; padding: 0 8px } }
+#money { margin-top: 20px; padding: 18px; border: 1px solid var(--line); border-radius: 14px }
+#money .top { align-items: center }
+#money .total { font-size: 40px; font-weight: 700; letter-spacing: -.02em; line-height: 1.2 }
+.meter { display: block; width: 100%; height: 10px; margin: 6px 0 12px; border: 0; border-radius: 5px; overflow: hidden; appearance: none; background: #D9D9D4 }
+.meter::-webkit-progress-bar { background: #D9D9D4 } .meter::-webkit-progress-value { background: var(--ink) } .meter::-moz-progress-bar { background: var(--ink) }
+#usage { padding: 4px 18px; border: 1px solid var(--line); border-radius: 14px; background: #fff } #usage > * { padding: 14px 0 } #usage > * + * { border-top: 1px solid var(--line) }
+#usage .top { align-items: baseline; font-weight: 600 } #usage .top b { font-size: 20px; white-space: nowrap } #usage p { margin: 4px 0 0; font-size: 14px }
+input.count { flex: none; width: 110px; height: 44px; margin: 0; padding: 0 12px; font-size: 16px; letter-spacing: 0; text-align: right }
+#money dl { margin: 14px 0 0 } #money dd { text-align: right }
+#line details { margin-top: 4px; font-size: 14px; color: var(--muted) } #line details p { font-size: 14px }
+summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; text-decoration: underline; text-underline-offset: 3px }
+#state { font-size: 17px; font-weight: 700; text-align: right } .green { color: #0E7A43 }
+.set { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--line) }
+.set label, .set b { margin: 0; font-weight: 600 }
+.set span { display: block; font-size: 14px; font-weight: 400; color: var(--muted) }
+select { flex: none; max-width: 55%; min-height: 44px; padding: 0 12px; border: 1px solid var(--edge); border-radius: 12px; background: #fff; font: 600 15px Figtree, system-ui, sans-serif; color: inherit }
+#confirm { margin-top: 12px; padding: 16px; border: 1px solid var(--missed); border-radius: 14px }
+#confirm b { display: block; font-size: 18px } #confirm strong { display: block; margin-top: 6px; color: var(--missed) }
+#line #confirmText { font-size: 14px } #confirmYes { background: var(--missed); border-color: var(--missed) }
+:is(#block, #favorite) { display: flex; gap: 10px; margin-top: 12px }
+#answers h1 { font-size: 24px } #answers h2 { margin-top: 32px } #answers p { font-size: 15px }
+#answers input:is([type=checkbox], [type=radio]) { width: 22px; height: 22px; margin: 0; flex: none; accent-color: var(--ink) }
+#answers input[type=time] { width: auto; height: 44px; margin: 0; padding: 0 10px; font-size: 16px; letter-spacing: 0 }
+#answers fieldset { border: 0; margin: 16px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px }
+#modes label { display: flex; gap: 14px; margin: 0; padding: 14px 16px; border: 2px solid var(--line); border-radius: 14px; cursor: pointer }
+#modes label:has(:checked) { border-color: var(--ink); background: var(--panel) } #modes span { display: block; font-weight: 400; color: var(--muted) }
+#days { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 12px 0 } #days label { display: flex; align-items: center; gap: 6px; min-height: 44px; margin: 0 }
+#hours .row { align-items: center } #hours button { margin-left: auto }
+#line .set a, #answers button { min-height: 44px } #answers > a { display: inline-flex; align-items: center; min-height: 44px; color: inherit; font-weight: 600 }
+:is(#block, #favorite) input { flex: 1; min-width: 0; height: 48px; margin: 0; font-size: 16px; letter-spacing: 0 }
+#line .set button, #line .set a { flex: none; display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; font-size: 15px }
+#line .set a { color: inherit; font-weight: 600; text-underline-offset: 3px }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+#q { height: 52px; padding: 0 16px; margin: 6px 0 12px; font-size: 17px; letter-spacing: 0 }
+#q:focus-visible { outline-offset: -1px; border-color: var(--ai) }
+#count { font-size: 14px; margin: 0 0 4px }
+#hits a { display: block; padding: 14px 4px; border-top: 1px solid var(--line); color: inherit; text-decoration: none; overflow-wrap: anywhere }
+#hits a:hover { background: #FAFAF9 }
+#hits .top { font-size: 14px; color: var(--muted) }
+#hits .label { display: block; margin: 6px 0 2px; font-size: 13px }
+#hits .quiet { display: block; white-space: normal }
+#hits .found { display: block; font-size: 18px; line-height: 1.35; font-weight: 600 }
+mark { background: #FFE27A; color: inherit; border-radius: 3px }
+#assistant h1 { font-size: 24px; margin: 0 }
+#assistant h2 { margin-top: 28px }
+#assistant p { font-size: 15px; margin: 4px 0 0 }
+#heard { margin-top: 16px } #assistant #heardText { font-size: 19px; line-height: 1.35; font-weight: 600; color: var(--ink); overflow-wrap: anywhere }
+textarea { display: block; width: 100%; box-sizing: border-box; margin-bottom: 14px; padding: 11px 14px; border: 1px solid var(--edge); border-radius: 12px; font: 400 16px/1.35 Figtree, system-ui, sans-serif; color: inherit; resize: vertical }
+.voice { display: flex; gap: 8px; margin-bottom: 8px }
+.voice button.pick { flex: 1; text-align: left; padding: 8px 16px; background: #fff; color: var(--ink); border: 1px solid var(--edge) }
+.voice .pick span { display: block; font-size: 14px; font-weight: 400; color: var(--muted) }
+.voice .pick[aria-pressed="true"] { border: 2px solid var(--ink); background: var(--panel) }
+.voice button.plain { flex: none; min-width: 84px; padding: 0 14px; font-size: 15px }
+.choices { margin: 0 0 14px } .choices button { min-height: 44px }
+#publishBar { position: sticky; bottom: 0; margin-top: 20px; padding: 12px 0; background: #fff; border-top: 1px solid var(--line) }
+#assistant #draftState { margin: 0 0 10px; font-weight: 600; color: var(--ink) }
+#past li button { min-height: 44px; font-size: 15px; padding: 0 16px }
+#panels { margin: 16px 0 4px }
+#callers input, .rule select, .rule textarea, #describe textarea { font-size: 16px; letter-spacing: 0 }
+#callers input { height: 44px; margin-bottom: 12px }
+#callers input[type=checkbox] { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--ink) }
+.topics { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px }
+.topics button, .topics select { min-height: 44px; padding: 0 12px; font-size: 14px }
+.rule, .group, .topic { margin-bottom: 10px; padding: 4px 16px 12px; border: 1px solid var(--line); border-radius: 14px }
+.group, .topic { padding-top: 12px }
+.topic input, .topic textarea { font-size: 16px; letter-spacing: 0 } .topic input { height: 44px; margin-bottom: 8px }
+#topicList { margin-top: 14px } .topic .label { display: block; margin: 14px 0 6px } #assistant .topic .row button, .topic > div button { min-height: 44px; padding: 0 14px; font-size: 15px }
+.rule summary { display: block; padding: 8px 0 0; text-decoration: none; overflow-wrap: anywhere }
+.rule summary b { display: block; font-size: 17px } .rule summary span { display: block; font-size: 14px; color: var(--muted) }
+.rule.off summary b { color: var(--muted) }
+.rule label, .rule .label { display: block; margin: 12px 0 6px }
+.rule select, #try select { width: 100%; max-width: none; margin-bottom: 4px }
+.rule .check { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0; font-weight: 600 }
+.days { display: flex; flex-wrap: wrap; gap: 0 14px }
+.rule .row button, .rule > div button, .group button { min-height: 44px; padding: 0 14px; font-size: 15px }
+.rule .item { border: 0; padding: 0 }
+.faked { padding: 10px 12px; border-radius: 10px; background: var(--panel); color: var(--ink); font-weight: 600 }
+:is(#try, #typed) .row { align-items: center; flex-wrap: nowrap } :is(#try, #typed) input { margin-bottom: 10px; font-size: 16px; letter-spacing: 0 } :is(#try, #typed) .row input { width: 140px; flex: none; margin: 0 } :is(#try, #typed) select { flex: 1; min-width: 0; max-width: none }
+#typed { margin-top: 16px } #testWords { font-size: 16px; margin-bottom: 12px } #tested, #talked { margin-top: 12px } #assistant #talked article p { color: var(--ink); font-size: 16px; white-space: pre-wrap } #assistant #talked article .label { color: var(--muted); font-size: 14px } #talkStart { width: 100% }
+.said { width: fit-content; max-width: 86%; margin: 16px 0 8px auto; padding: 10px 14px; border-radius: 16px 16px 4px 16px; background: var(--ink); color: #fff; overflow-wrap: anywhere }
+#assistant .said { color: #fff; font-size: 16px } #assistant #tested article p { color: var(--ink); font-size: 16px; white-space: pre-wrap } #assistant #tested article .label { color: var(--muted); font-size: 14px }
+#rules { margin-top: 14px } #describe { margin-top: 20px } #describe label { display: block; margin-bottom: 6px; font-weight: 600 } #filled ul { margin: 8px 0 0 } #tried ul { margin: 8px 0 0 }
+#tried li { display: block; padding: 8px 0; font-size: 14px }
+#live { position: fixed; z-index: 2; right: 16px; bottom: 16px; width: min(420px, calc(100vw - 32px)); max-height: min(560px, calc(100dvh - 96px)); box-sizing: border-box; display: flex; flex-direction: column; padding: 16px; border: 1px solid #CBD8FB; border-radius: 14px; background: linear-gradient(var(--ai-tint), #fff 76px); box-shadow: 0 12px 32px rgba(20,22,26,.18); overflow-wrap: anywhere }
+#live h2 { margin: 8px 0 0; font-size: 22px; font-weight: 700; letter-spacing: -.01em; text-transform: none; color: var(--ink) }
+#live p { margin: 4px 0 0; font-size: 15px }
+#liveWords { flex: 1; min-height: 80px; overflow-y: auto; margin: 8px 0 }
+#liveWords div { margin-top: 12px; white-space: pre-wrap }
+#liveWords b { display: block; font-size: 14px; color: var(--muted) } #liveWords .blue b { color: var(--ai) }
+#liveWords .blue { color: var(--ink) }
+.note { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line) }
+.note p { margin: 2px 0 0; color: var(--ink); white-space: pre-wrap } .note .actions { margin-top: 0 } .note .actions button.link { padding: 0 } .note textarea { margin: 6px 0 8px }
+#ended { position: fixed; z-index: 1; right: 16px; bottom: 16px; width: min(420px, calc(100vw - 32px)); max-height: calc(100dvh - 96px); overflow-y: auto; box-sizing: border-box; padding: 16px; border: 1px solid var(--edge); border-radius: 14px; background: #fff; box-shadow: 0 12px 40px rgba(20,22,26,.18); overflow-wrap: anywhere }
+#ended h2 { margin: 4px 0 0; font-size: 22px; letter-spacing: -.01em; text-transform: none; color: var(--ink) }
+#ended p { margin: 4px 0 0; font-size: 15px } #ended .request { margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: var(--ai-tint) } #ended .request p { color: var(--ink); font-size: 16px }
+#ended .request.own { background: var(--panel) }
+#ended > .row { align-items: center; margin-top: 8px } #ended .row button { min-height: 44px; padding: 0 16px; font-size: 15px } #ended .row a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; color: inherit; font-weight: 600; text-underline-offset: 3px }
+#live button, #liveShow { min-height: 44px } #liveTake { margin-bottom: 8px }
+#webCall { position: fixed; z-index: 3; right: 16px; bottom: 16px; width: min(420px, calc(100vw - 32px)); box-sizing: border-box; padding: 20px; border-radius: 14px; background: var(--ink); color: #fff; box-shadow: 0 12px 40px rgba(20,22,26,.35) }
+#webCall h2 { margin: 6px 0 0; font-size: 24px; letter-spacing: -.01em; text-transform: none; color: #fff } #webCall p { margin: 4px 0 0; color: #D9D9D4; font-size: 15px } #webCall .label { color: #D9D9D4 }
+#webCall .row { margin-top: 16px; flex-wrap: wrap } #webCall button { flex: 1; min-height: 52px; background: #fff; border-color: #fff; color: var(--ink) } #webCall button.plain { background: none; border-color: #8A8D93; color: #fff } #webCall button.off { background: #B3261E; border-color: #B3261E; color: #fff }
+#liveShow { position: fixed; z-index: 2; right: 16px; bottom: 16px; background: var(--ai); border-color: var(--ai) }
+[hidden] { display: none !important }
+</style>
+</head>
+<body>
+<header><span class="logo"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M5 10v4M12 5v14M19 9v6"/></svg></span><span class="name">Front Desk</span><a id="offFlag" href="#line" hidden>Line is off</a><nav id="nav" aria-label="Main" hidden><a id="toInbox" href="#">Inbox</a><a id="toSearch" href="#search">Search</a><a id="toAssistant" href="#assistant">Assistant</a><a id="toDevices" class="me" href="#line" aria-label="Business line">M</a></nav></header>
+<main>
+<section id="start" hidden>
+  <h1>Sign in</h1>
+  <p>We'll email you a code.</p>
+  <button id="send">Email me a code</button>
+</section>
+<form id="enter" hidden>
+  <h1>Check your email</h1>
+  <p>The code works for 10 minutes, only in this browser.</p>
+  <label for="code">8-digit code</label>
+  <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="12">
+  <div class="row"><button>Sign in</button><button type="button" class="plain" id="again">Send a new code</button></div>
+</form>
+<section id="line" hidden>
+  <h1>Business line</h1>
+  <p><span id="lineNumber"></span>Callers never see your cell number.</p>
+  <div id="power">
+    <div><b id="powerTitle" aria-live="polite"></b><p id="powerNote"></p></div>
+    <button type="button" id="powerButton"></button>
+  </div>
+  <div class="set"><b>Who answers<span id="answersNow"></span></b><a href="#answers">Change</a></div>
+  <div class="set"><b><span id="webTitle"></span><span id="webNote"></span></b><button type="button" id="webButton"></button></div>
+  <div class="set" id="answerHere"><b>Answer on this device<span id="answerNote" role="status"></span></b><button type="button" class="plain" id="answerSet">Set up</button></div>
+  <div id="money">
+    <div class="top"><span class="label">This month, estimated</span><span id="limit" class="label"></span></div>
+    <div class="top"><span id="total" class="total"></span><span id="state" aria-live="polite"></span></div>
+    <progress id="bar" class="meter" aria-label="Share of the monthly limit used" max="100"></progress>
+    <p id="stateNote"></p>
+    <dl id="parts"></dl>
+  </div>
+  <details><summary>How this is estimated</summary><p id="basis"></p></details>
+  <h2>Used and left</h2>
+  <div id="usage" aria-live="polite"></div>
+  <details><summary>Google's daily limits</summary>
+    <p>Google doesn't tell Front Desk what's left, so this counts Front Desk's own requests since midnight Pacific. Anything else using the same Google project isn't counted. Google has other limits too, such as calls at the same moment, so it can turn a call down with some left here.</p>
+    <p>Copy the requests a day (RPD) from <a href="https://aistudio.google.com/rate-limit" target="_blank" rel="noreferrer">AI Studio</a>. Leave a box empty if it says Unlimited. These only move the meter. They don't stop calls.</p>
+    <div class="set"><label for="limit-voice">Voice requests a day<span>The live voice model</span></label><input id="limit-voice" class="count" inputmode="numeric" autocomplete="off" maxlength="9" placeholder="None"></div>
+    <div class="set"><label for="limit-text">Text requests a day<span>The Flash-Lite model</span></label><input id="limit-text" class="count" inputmode="numeric" autocomplete="off" maxlength="9" placeholder="None"></div>
+  </details>
+  <h2>Limits</h2>
+  <div class="set"><label for="monthlyLimit">Monthly limit<span>The assistant pauses before the estimate passes this.</span></label><select id="monthlyLimit"></select></div>
+  <div class="set"><label for="callsPerDay">Assistant calls a day<span id="today"></span></label><select id="callsPerDay"></select></div>
+  <div class="set"><label for="minutes">Longest assistant call<span>Then it says goodbye and offers a call back.</span></label><select id="minutes"></select></div>
+  <h2>Blocked callers</h2>
+  <p>They go straight to voicemail. Your cell doesn't ring, the assistant doesn't answer, and you get no email.</p>
+  <form id="block"><label class="unseen" for="blockNumber">Number to block</label><input id="blockNumber" type="tel" autocomplete="off" maxlength="24" placeholder="Phone number"><button>Block</button></form>
+  <div id="blocked"></div>
+  <div class="set long"><label for="hidden">Callers who hide their number<span>They can't be told apart, so this covers all of them.</span></label><select id="hidden"></select></div>
+  <h2>Your data</h2>
+  <div class="set"><label for="transcriptDays">Keep transcripts<span>Messages and the list of calls stay.</span></label><select id="transcriptDays"></select></div>
+  <div id="confirm" role="alertdialog" aria-labelledby="confirmTitle" aria-describedby="confirmText" hidden>
+    <b id="confirmTitle"></b>
+    <strong>This can't be undone.</strong>
+    <p id="confirmChange"></p>
+    <p id="confirmText"></p>
+    <div class="actions"><button type="button" id="confirmYes"></button><button type="button" class="plain" id="confirmNo">Cancel</button></div>
+  </div>
+  <div class="set long"><b>Download my data<span>Calls, messages, transcripts and settings in one file. It holds callers' private details.</span></b><button type="button" class="plain" id="download">Download</button></div>
+  <div class="set"><b>Signed-in devices<span>See them, or sign out.</span></b><a href="#devices">Open</a></div>
+</section>
+<section id="answers" hidden>
+  <a href="#line">Back to business line</a>
+  <h1>Who answers</h1>
+  <p id="answersOff" class="red">Your line is off, so nothing here applies until you turn it on.</p>
+  <fieldset id="modes"><legend class="unseen">When someone calls</legend>
+    <label><input type="radio" name="answer" value="ring"><div>Ring me first<span>If you don't pick up, the assistant does.</span></div></label>
+    <label><input type="radio" name="answer" value="assistant"><div>Assistant answers<span>Your phone stays quiet. You get the notes.</span></div></label>
+    <label><input type="radio" name="answer" value="only"><div>Only ring me<span>If you miss it, they can leave a voicemail.</span></div></label>
+  </fieldset>
+  <div class="set"><label for="ringSeconds">Ring me for<span>Your phone may ring a few seconds longer.</span></label><select id="ringSeconds"></select></div>
+  <div class="set"><label for="workOn">When I'm at work<span>The assistant answers right away. Central time.</span></label><input type="checkbox" role="switch" id="workOn"></div>
+  <form id="hours">
+    <div id="days"></div>
+    <div class="row"><input type="time" id="workFrom" aria-label="Work starts" required><span>to</span><input type="time" id="workTo" aria-label="Work ends" required><button class="plain">Save hours</button></div>
+  </form>
+  <div class="set"><label for="favoritesRing">Always ring for favorites<span>Even at work, or when the assistant answers. A caller can fake a number.</span></label><input type="checkbox" role="switch" id="favoritesRing"></div>
+  <form id="favorite"><label class="unseen" for="favoriteNumber">Favorite's number</label><input id="favoriteNumber" type="tel" autocomplete="off" maxlength="24" placeholder="Phone number"><button>Add</button></form>
+  <div id="favorites"></div>
+  <p>A caller rule that says who answers wins over this page.</p>
+</section>
+<section id="devices" hidden>
+  <a id="toLine" href="#line">Back to business line</a>
+  <h1>Signed-in devices</h1>
+  <p>Sign out any you don't use or don't recognize.</p>
+  <ul id="list"></ul>
+  <button class="plain" id="everywhere">Sign out everywhere</button>
+</section>
+<section id="search" hidden>
+  <h1>Search</h1>
+  <label class="unseen" for="q">Search calls</label>
+  <input id="q" type="search" autocomplete="off" maxlength="100" placeholder="Names, numbers, topics or anything said">
+  <p id="count" aria-live="polite"></p>
+  <div id="hits"></div>
+</section>
+<section id="assistant" hidden>
+  <h1>Assistant</h1>
+  <p>Callers hear the published version. A draft is only for you.</p>
+  <div class="filters" id="panels" role="group" aria-label="What to set up"><button type="button" data-panel="answers">How it answers</button><button type="button" data-panel="callers">Caller rules</button><button type="button" data-panel="topics">Topics</button><button type="button" data-panel="test">Test</button></div>
+  <div id="answers">
+  <article class="blue" id="heard"><div class="head"><div class="label blue"><span class="mark" aria-hidden="true"></span>Callers will hear</div></div><p id="heardText" aria-live="polite"></p></article>
+  <h2>Voice</h2>
+  <div id="voices" role="group" aria-label="Voice"></div>
+  <h2>Greeting</h2>
+  <label for="greetingOpen">Opening words</label><textarea id="greetingOpen" rows="2" maxlength="300"></textarea>
+  <label for="greetingClose">Closing words</label><textarea id="greetingClose" rows="2" maxlength="300"></textarea>
+  <p>Between them it always says it's automated and keeps a transcript.</p>
+  <h2>Personality</h2>
+  <b class="label">How much it says</b><div class="filters choices" id="talk" role="group" aria-label="How much it says"></div>
+  <b class="label">How it sounds</b><div class="filters choices" id="tone" role="group" aria-label="How it sounds"></div>
+  <b class="label">When a caller pauses</b><div class="filters choices" id="pauseMs" role="group" aria-label="When a caller pauses"></div>
+  <label for="manner">In your own words</label><textarea id="manner" rows="4" maxlength="600" placeholder="For example: be upbeat, and use the caller's first name."></textarea>
+  <p>Asking for a person or pressing 0 always tries you, whatever you write here.</p>
+  <h2>What it knows</h2>
+  <p>It only answers from these. Anything here can be repeated to any caller.</p>
+  <div id="facts"></div>
+  <button type="button" class="plain add" id="addFact">Add a fact</button>
+  <h2>What it asks</h2>
+  <p>Asked in this order before it takes a message. Answers show on the message.</p>
+  <div id="questions"></div>
+  <button type="button" class="plain add" id="addQuestion">Add a question</button>
+  <h2>Your instructions</h2>
+  <label class="unseen" for="own">Your instructions</label><textarea id="own" rows="5" maxlength="2000" placeholder="For example: offer Thursday visits first."></textarea>
+  <p>Plain sentences. A caller could be told anything written here.</p>
+  </div>
+  <div id="callers" hidden>
+  <p>The first rule that matches a caller is the only one used. Blocked numbers are checked before any rule, and anyone can still press 0 to try you.</p>
+  <div id="rules"></div>
+  <button type="button" class="plain add" id="addRule">Add a rule</button>
+  <form id="describe">
+    <label for="words">Describe a rule</label>
+    <textarea id="words" rows="3" maxlength="600" placeholder="For example: when a new caller calls after 6 PM, take a message and mark it urgent."></textarea>
+    <p>It fills in a new rule above for you to check. Nothing is saved until you save the draft.</p>
+    <button class="plain">Fill in the form</button>
+  </form>
+  <div id="filled" aria-live="polite"></div>
+  <h2>Groups</h2>
+  <p>A named list of numbers that rules can share, such as Suppliers.</p>
+  <div id="groups"></div>
+  <button type="button" class="plain add" id="addGroup">Add a group</button>
+  <h2>Try a number</h2>
+  <p>Checks the rules as they are on this screen. Times are Central. Leave the number empty to try a withheld one.</p>
+  <form id="try">
+    <label class="unseen" for="tryNumber">Number to try</label><input id="tryNumber" type="tel" autocomplete="off" maxlength="24" placeholder="Phone number">
+    <div class="row"><select id="tryDay" aria-label="Day"></select><input id="tryTime" type="time" aria-label="Time, Central" value="12:00" hidden><button>Try</button></div>
+  </form>
+  <div id="tried" aria-live="polite"></div>
+  </div>
+  <div id="topics" hidden>
+  <p>Your products and services. The assistant tags each call with the ones it hears about. Changes to a name or how to recognize it apply right away. A topic's facts and questions are part of the draft, and any caller can be told them.</p>
+  <div id="topicList"></div>
+  <button type="button" class="plain add" id="addTopic">Add a topic</button>
+  </div>
+  <div id="test" hidden>
+  <p>Type what a caller would say. Your draft answers it, and two other ways of asking it. Nothing calls or texts anyone.</p>
+  <p>This is a typed stand-in. The live voice may word things differently.</p>
+  <form id="typed">
+    <label for="testWords">What the caller says</label><textarea id="testWords" rows="2" maxlength="300" placeholder="For example: is there a setup fee?"></textarea>
+    <label for="testNumber">Calling from</label><input id="testNumber" type="tel" autocomplete="off" maxlength="24" placeholder="Phone number, or empty for withheld">
+    <div class="row"><select id="testDay" aria-label="Day"></select><input id="testTime" type="time" aria-label="Time, Central" value="12:00" hidden><button>Test</button></div>
+  </form>
+  <div id="tested" aria-live="polite"></div>
+  <h2>Or talk to it</h2>
+  <p>Talk as the caller. It answers in the draft's voice, as the number and day above. Nothing is saved, and nobody is rung.</p>
+  <p>Up to 3 minutes, 5 times a day. It costs about what a call does. Headphones stop it hearing itself.</p>
+  <button type="button" id="talkStart">Start talking</button>
+  <p id="talkState" role="status"></p>
+  <div id="talked" aria-live="polite"></div>
+  </div>
+  <div id="publishBar">
+    <p id="draftState" role="status"></p>
+    <div class="row"><button type="button" class="plain" id="saveDraft">Save draft</button><button type="button" id="publish">Publish</button></div>
+  </div>
+  <h2 id="pastTitle">Earlier versions</h2>
+  <ul id="past"></ul>
+</section>
+<div id="inbox" hidden>
+  <section id="threads" aria-label="Conversations">
+    <div class="filters"><button data-filter="all">All</button><button data-filter="needs">Needs you</button><button data-filter="missed">Missed</button></div>
+    <select id="about" aria-label="Topic" hidden></select>
+    <div id="rows"></div>
+  </section>
+  <section id="thread" aria-label="Conversation">
+    <div>
+      <a id="back" href="#">Back to inbox</a>
+      <a id="up" hidden>Back to conversation</a>
+      <h1 id="title"></h1>
+      <p id="sub"></p>
+      <div id="callBack" role="status"></div>
+      <div id="makeRule"></div>
+      <div id="calls"></div>
+      <form id="compose" hidden>
+        <label class="unseen" for="say">Text message</label>
+        <textarea id="say" rows="2" maxlength="480" placeholder="Text from your business number"></textarea>
+        <div class="actions"><button>Send text</button></div>
+      </form>
+      <div id="fix" aria-live="polite"></div>
+    </div>
+  </section>
+</div>
+<p id="error" role="alert" hidden></p>
+</main>
+<aside id="live" aria-label="Live call" hidden>
+  <div class="head"><span class="label blue" id="liveState" role="status"></span><span class="label" id="liveTime"></span></div>
+  <h2 id="liveWho"></h2>
+  <div id="liveWords" role="log" aria-label="What's being said" tabindex="0"></div>
+  <p id="liveNote" role="status"></p>
+  <button type="button" id="liveTake">Take over the call</button>
+  <button type="button" class="plain" id="liveHide"></button>
+</aside>
+<aside id="webCall" aria-label="Website call" hidden>
+  <div class="head"><span class="label" id="webState" role="status"></span><span class="label" id="webTime"></span></div>
+  <h2>Website visitor</h2>
+  <p id="webSays" role="status"></p>
+  <div class="row"><button type="button" id="webAnswer">Answer</button><button type="button" class="plain" id="webPass">Can't talk now</button><button type="button" class="plain" id="webMute" aria-pressed="false">Mute</button><button type="button" class="off" id="webHang">Hang up</button><button type="button" class="plain" id="webClose">Close</button></div>
+</aside>
+<aside id="ended" aria-label="After your call" hidden></aside>
+<button type="button" id="liveShow" hidden>Live call · Show</button>
+<script nonce="NONCE">
+const $ = (id) => document.getElementById(id);
+const error = (text) => { $("error").textContent = text || ""; $("error").hidden = !text; };
+const show = (id) => {
+  for (const s of ["start", "enter", "line", "answers", "devices", "search", "assistant", "inbox"]) $(s).hidden = s !== id;
+  const signedIn = id === "line" || id === "answers" || id === "devices" || id === "search" || id === "assistant" || id === "inbox";
+  $("nav").hidden = !signedIn;
+  document.querySelector("main").className = id === "inbox" ? "wide" : id === "search" || id === "line" || id === "answers" || id === "assistant" ? "search" : "";
+  for (const [link, on] of [["toInbox", id === "inbox"], ["toSearch", id === "search"], ["toAssistant", id === "assistant"], ["toDevices", id === "line" || id === "answers" || id === "devices"]]) on ? $(link).setAttribute("aria-current", "page") : $(link).removeAttribute("aria-current");
+  if (!signedIn) forget(); // nothing about callers stays on a signed-out page
+  else { watchLive(); standBy(); }
+  if (id === "enter") $("code").focus();
+};
+// Phones often reload a tab after a trip to the email app, so remember that a code is on its way.
+const waiting = { get: () => +sessionStorage.getItem("codeSent") > Date.now() - 10 * 60e3, set: (on) => on ? sessionStorage.setItem("codeSent", Date.now()) : sessionStorage.removeItem("codeSent") };
+
+async function ask(method, path, body, patience = 20e3) {
+  try {
+    // A read that hangs on a weak signal gives up, so the screen can say so. A change is never cut off.
+    const r = await fetch(path, { method, ...(method === "GET" && { signal: AbortSignal.timeout(patience) }), ...(body && { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) });
+    return { status: r.status, ok: r.ok, ...(await r.json()) };
+  } catch { return { status: 0, ok: false, error: "Can't reach Front Desk. Check your connection." }; }
+}
+const heard = {}; // when each section last got what it shows from the server
+// A read failed: whatever is still on screen says how old it is.
+function lost(r) {
+  const t = heard[["inbox", "line", "answers"].find((s) => $(s)?.hidden === false)];
+  error(t ? `${r.error} Last updated ${day(t) === "Today" ? "" : `${day(t)}, `}${clock(t)}.` : r.error);
+}
+// One tap, one request: buttons are off until the server answers.
+async function busy(work) {
+  const buttons = [...document.querySelectorAll("button, select")].filter((b) => !b.closest("#webCall"));
+  buttons.forEach((b) => (b.disabled = true));
+  error();
+  try { await work(); } finally { buttons.forEach((b) => (b.disabled = false)); }
+}
+const make = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(Boolean)); return e; };
+let filter = "all", about = "", drawn = "", asked = 0; // "about" is the topic the inbox is narrowed to
+let asking = null; // a shorter time for transcripts, waiting for a yes
+// The call opened from a search result, so the way back leads to the results.
+let fromSearch = null, searched = 0, typing;
+// Half-written texts, each staying with the person it was for, and kept through a reload of this tab.
+let drafts = JSON.parse(sessionStorage.getItem("drafts") || "{}");
+const keepDrafts = () => sessionStorage.setItem("drafts", JSON.stringify(drafts));
+// Notes being written, by call, kept the same way. "was" is the saved note each one started from.
+let noteDrafts = JSON.parse(sessionStorage.getItem("noteDrafts") || "{}");
+const keepNotes = () => sessionStorage.setItem("noteDrafts", JSON.stringify(noteDrafts));
+// "#p3" is a conversation. "#p3/CA..." is one call's transcript inside it.
+const route = () => location.hash.match(/^#(p\d+|CA[0-9a-f]{32})(?:\/(CA[0-9a-f]{32}))?$/) || [];
+const openId = () => route()[1];
+function forget() {
+  onAir = []; hiddenCalls.clear(); drawLive(); standDown();
+  offFlag(false);
+  delete heard.inbox; delete heard.line; delete heard.answers;
+  $("favorites").replaceChildren(); $("favorites").dataset.list = ""; $("favoriteNumber").value = ""; $("answersNow").textContent = "";
+  asked++; drawn = ""; about = ""; $("about").hidden = true;
+  ruleFor = null; $("tryNumber").value = ""; $("testNumber").value = ""; $("testWords").value = "";
+  stopTalk(); $("talked").replaceChildren(); $("talkState").textContent = "";
+  for (const id of ["fix", "rules", "groups", "tried", "tested", "filled", "makeRule", "about", "rows", "callBack", "calls", "title", "sub", "hits", "count", "blocked", "lineNumber", "total", "parts"]) $(id).replaceChildren();
+  setup = null; dirty = false; audio.pause();
+  for (const id of ["voices", "past", "heardText", "draftState", "facts", "questions", "topicList"]) $(id).replaceChildren();
+  for (const id of ["greetingOpen", "greetingClose", "manner", "own", "words"]) $(id).value = "";
+  noteDrafts = {}; keepNotes(); endedNow = []; drawEnded();
+  drafts = {}; keepDrafts(); $("say").value = ""; $("say").dataset.for = ""; $("compose").hidden = true;
+  $("blockNumber").value = ""; asking = null; $("confirm").hidden = true;
+  $("q").value = ""; fromSearch = null; searched++; clearTimeout(typing);
+}
+
+const phone = (n) => { if (n.startsWith("web:")) return "Website visitor"; const us = n.match(/^\+1(\d{3})(\d{3})(\d{4})$/); return us ? `(${us[1]}) ${us[2]}-${us[3]}` : /^(\+\d+|\d{3,8})$/.test(n) ? n : "Number withheld"; };
+const day = (t) => {
+  const d = new Date(t), now = new Date();
+  if (d.toDateString() === now.toDateString()) return "Today";
+  now.setDate(now.getDate() - 1);
+  return d.toDateString() === now.toDateString() ? "Yesterday" : d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+};
+const clock = (t) => new Date(t).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+const long = (s) => (s ? `, ${s < 60 ? `${s} sec` : `${Math.round(s / 60)} min`}` : "");
+// Blue: the assistant did it. Black: Matthew did it. Red: missed. Always with words.
+function label(c, tookMessage, voicemailSeconds) {
+  if (c.blocked) return [`Blocked caller${voicemailSeconds ? `, voicemail${long(voicemailSeconds)}` : ""}`, ""];
+  if (c.outcome === "text") return [c.blocked ? "Text from a blocked number" : "Text", ""];
+  // A call back. Their voicemail picking up counts as an answer, so it doesn't say "You talked".
+  if (c.outgoing) return c.outcome === "owner" ? [`You called${long(c.ownerSeconds)}`, "black"] : [c.ownerSeconds === 0 ? "You called, no answer" : "You called", ""];
+  if (c.fresh) return ["Just called", ""];
+  if (c.collect === "accepted") return [`Collect call accepted${tookMessage ? ", message taken" : ""}${long(c.assistantSeconds)}`, "blue"];
+  if (c.collect) return [`Collect call, not accepted${c.collect === "limit" ? " (limit used up)" : ""}`, "red"];
+  if (c.outcome === "owner") return [`You talked${long(c.ownerSeconds)}`, "black"];
+  if (c.chat) return [tookMessage ? "Website chat, message taken" : "Website chat", "blue"];
+  if (c.outcome === "assistant") return [`${tookMessage ? "Assistant took a message" : "Assistant answered"}${long(c.assistantSeconds)}`, "blue"];
+  if (c.outcome === "voicemail") return [`Voicemail${long(voicemailSeconds)}`, "red"];
+  if (c.web && tookMessage) return ["Website message", ""];
+  return ["Missed call", "red"];
+}
+
+function row(c) {
+  const who = c.name || phone(c.number), [text, color] = label(c, c.tookMessage, c.voicemailSeconds);
+  const initials = c.name ? c.name.split(/\s+/).slice(0, 2).map((w) => [...w][0]).join("").toUpperCase() : "?";
+  const tags = [c.urgent && tag("Urgent", "urgent"), c.open && tag("Needs you")].filter(Boolean);
+  const a = make("a", { href: `#${c.id}` },
+    make("span", { className: "face", ariaHidden: "true", textContent: initials }, color === "blue" && make("span", { className: "mark" })),
+    make("span", { className: "what" },
+      make("span", { className: "top" }, make("span", { textContent: who }), make("time", { textContent: day(c.at) === "Today" ? clock(c.at) : day(c.at) })),
+      c.reason && make("span", { className: "preview", textContent: c.reason }),
+      make("span", { className: `outcome ${color}`, textContent: text }),
+      tags.length && make("span", { className: "tags" }, ...tags)));
+  if (c.id === openId()) a.setAttribute("aria-current", "true");
+  return a;
+}
+
+const tag = (text, more = "") => make("span", { className: `tag ${more}`, textContent: text });
+// A tap is only shown once the server confirms it: the page reloads what the server has.
+const act = (method, path, body) => busy(async () => {
+  const r = await ask(method, path, body);
+  await load();
+  if (!r.ok && r.status !== 401) error(r.error);
+});
+const button = (textContent, onclick, className = "plain") => make("button", { type: "button", className, textContent, onclick });
+// Reminders are at 3 PM Central, wherever the browser is.
+const central = (t) => new Date(t).toLocaleDateString("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric" });
+const threeOn = (t) => `${central(t) === central(Date.now()) ? "today" : central(t) === central(Date.now() + 86400e3) ? "tomorrow" : central(t)} at 3 PM Central`;
+function reminder(call, next) {
+  const path = `/api/calls/${call.id}/reminder`;
+  if (call.remindAt) return make("div", { className: "actions status" }, make("span", { textContent: `Reminder email ${threeOn(call.remindAt)}` }), button("Cancel", () => act("DELETE", path), "link"));
+  return button(`Email me ${threeOn(next)}`, () => act("PUT", path, { at: next }));
+}
+// "head" is what the page heading already says. "link" is where the transcript is, when the card isn't already on it.
+function card(call, next, head, { dated, link, tagged, topics = [] } = {}) {
+  const took = call.messages.some((m) => m.kind === "message");
+  const voicemail = call.messages.find((m) => m.kind === "voicemail");
+  const [text, color] = label(call, took, voicemail?.seconds);
+  // With one request, Done sits with the other buttons. With two, each has its own, so it's clear which one is finished.
+  const finish = (m) => {
+    const path = `/api/messages/${m.id}/done`;
+    return m.done ? [make("span", { textContent: "Done" }), button("Reopen", () => act("DELETE", path))] : [button("Done", () => act("PUT", path), "")];
+  };
+  const alone = call.messages.length === 1;
+  const lines = call.messages.flatMap((m) => {
+    const done = !alone && make("div", { className: "actions" }, ...finish(m));
+    if (m.kind === "text") return [m.reason && make("p", { className: "reason texted", textContent: m.reason }),
+      m.media && make("p", { className: "quiet", textContent: `${m.media} attachment${m.media === 1 ? "" : "s"}. See ${m.media === 1 ? "it" : "them"} in the Twilio console.` })].filter(Boolean);
+    if (m.kind === "voicemail") return [make("p", { textContent: "Listen in the Twilio console." }), done].filter(Boolean);
+    const facts = [["Call back", m.callback], ["Best time", m.bestTime]].filter(([, v]) => v);
+    // Kept per call, since a number can have several callers. Left out when the heading already says it.
+    const who = [m.name !== head.name && m.name, m.company !== head.company && m.company].filter(Boolean).join(", ");
+    return [make("p", { className: "reason", textContent: m.reason || "No reason given" }),
+      facts.length && make("dl", {}, ...facts.flatMap(([k, v]) => [make("dt", { textContent: k }), make("dd", { textContent: v })])),
+      m.answers.length && make("dl", { className: "answers" }, ...m.answers.flatMap((a) => [make("dt", { textContent: a.question }), make("dd", { textContent: a.answer })])),
+      who && make("div", { className: "quiet who", textContent: who }), done].filter(Boolean);
+  });
+  const open = call.messages.some((m) => !m.done);
+  const tags = [call.messages.some((m) => m.urgent && !m.done) && tag("Urgent", "urgent"), open && tagged && tag("Needs you")].filter(Boolean);
+  const remind = open && call.outcome !== "text" && reminder(call, next), waiting = remind && call.remindAt;
+  const more = [...(alone ? finish(call.messages[0]) : []), !waiting && remind, call.transcript && link && make("a", { href: link, textContent: "Transcript" })].filter(Boolean);
+  return make("article", { className: color === "blue" ? "blue" : "" },
+    make("div", { className: "head" },
+      make("div", { className: `label ${color}` }, color === "blue" && make("span", { className: "mark", ariaHidden: "true" }), text),
+      make("time", { className: "quiet", textContent: dated ? `${day(call.at)}, ${clock(call.at)}` : clock(call.at) })),
+    ...lines, call.outcome !== "text" && topicRow(call, topics), call.outcome !== "text" && noteRow(call), tagged && (call.rule || call.verified) && make("div", { className: "quiet who", textContent: [call.verified && "Number verified", call.rule && `Rule: ${call.rule}`].filter(Boolean).join(". ") }), tags.length && make("div", { className: "tags" }, ...tags), more.length && make("div", { className: "actions" }, ...more), waiting && remind);
+}
+// Matthew's note on a call: the words, or the box he's writing it in. "always" keeps the box open.
+function noteRow(call, { always, saved } = {}) {
+  const box = make("div", { className: "note" }), at = () => (noteDrafts[call.id] ??= { was: call.note, text: call.note || "" });
+  const draw = (focus) => {
+    if (!always && !noteDrafts[call.id]) return box.replaceChildren(
+      ...(call.note ? [make("span", { className: "label", textContent: "Your note" }), make("p", { textContent: call.note })] : []),
+      make("div", { className: "actions" }, button(call.note ? "Edit note" : "Add a note", () => { at(); keepNotes(); draw(true); }, "link")));
+    const text = make("textarea", { rows: 3, maxLength: 2000, ariaLabel: "Your note", value: noteDrafts[call.id]?.text || "" });
+    text.dataset.note = call.id;
+    text.oninput = () => { at().text = text.value; keepNotes(); };
+    const save = button("Save note", () => busy(async () => {
+      if (!(await saveNote(call, text))) return;
+      draw();
+      saved?.();
+      await load();
+    }), "");
+    box.replaceChildren(make("span", { className: "label", textContent: "Your note" }), text,
+      make("div", { className: "actions" }, save, !always && button("Cancel", () => { delete noteDrafts[call.id]; keepNotes(); draw(); })));
+    if (focus) text.focus();
+  };
+  draw();
+  return box;
+}
+// True once the server has it. Words typed while it was saving stay as a new draft.
+async function saveNote(call, text) {
+  const note = text.value, was = noteDrafts[call.id] ? noteDrafts[call.id].was : call.note;
+  const r = await ask("PUT", `/api/calls/${call.id}/note`, { note, was });
+  if (r.status === 401) return void load();
+  if (!r.ok) {
+    // Changed on another device: show what's there now, and let the next Save replace it.
+    if (r.status === 409) { noteDrafts[call.id] = { was: r.note, text: text.value }; keepNotes(); }
+    return void error(r.status === 409 ? `${r.error} It now says: ${r.note || "nothing"}` : r.error);
+  }
+  call.note = r.note;
+  if (text.value === note) delete noteDrafts[call.id]; else noteDrafts[call.id] = { was: r.note, text: text.value };
+  keepNotes();
+  return text.value === note;
+}
+// A call's tags, each saying who set it, and the topics that can still be added.
+function topicRow(call, topics) {
+  const path = (id) => `/api/calls/${call.id}/topics/${id}`;
+  const more = topics.filter((t) => !t.retired && !call.topics.some((x) => x.id === t.id));
+  if (!call.topics.length && !more.length) return null;
+  const add = more.length && select([["", call.topics.length ? "Add topic" : "No topic. Add one"], ...more.map((t) => [String(t.id), t.name])], "");
+  if (add) { add.ariaLabel = "Add a topic to this call"; add.onchange = () => add.value && act("PUT", path(add.value)); }
+  const by = { assistant: "the assistant", rule: "a rule", owner: "you" };
+  return make("div", { className: "topics" }, ...call.topics.map((t) => {
+    const b = button(`${t.name} \u00d7`, () => act("DELETE", path(t.id)));
+    b.ariaLabel = `Remove topic ${t.name}, set by ${by[t.by]}`;
+    b.title = `Set by ${by[t.by]}. Tap to remove.`;
+    return b;
+  }), add || null);
+}
+// The message first, then what was said.
+function said(one, head) {
+  const who = one.name?.split(/\s+/)[0] || "Caller";
+  return [card(one.call, one.nextThree, head, { dated: true, tagged: true, topics: one.topics }), make("h2", { textContent: "What was said" }),
+    ...(one.lines.length ? one.lines.map((l, i) => make("div", { className: "line" },
+      make("span", { className: `label ${l.who === "Assistant" ? "blue" : ""}`, textContent: l.who === "Caller" ? who : l.who }),
+      make("p", { textContent: l.text }),
+        l.who === "Assistant" && make("div", {}, button("Fix this", () => fixAnswer(l.text, one.lines.slice(0, i).findLast((x) => x.who !== "Assistant")?.text, who), "link"))))
+      : [make("p", { textContent: "No transcript is kept for this call." })])];
+}
+// "Fix this answer". It changes one fact in the draft, and nothing callers hear until he publishes.
+function fixAnswer(answer, asked, who) {
+  const right = make("textarea", { id: "right", rows: 3, maxLength: 600 }), next = make("div", {});
+  $("fix").replaceChildren(make("article", {},
+    make("div", { className: "head" }, make("b", { textContent: "Fix this answer" }), button("Close", () => $("fix").replaceChildren(), "plain")),
+    asked && make("p", { textContent: `${who} said: ${asked}` }), make("p", { className: "blue", textContent: `Assistant: ${answer}` }),
+    make("label", { htmlFor: "right", textContent: "What\u2019s the right answer?" }), right,
+    button("Find the fact", () => busy(async () => {
+      next.replaceChildren();
+      const r = await ask("POST", "/api/setup/fix", { right: right.value });
+      if (r.status === 401) return load();
+      if (!r.ok) return error(r.error);
+      next.replaceChildren(fixForm(r));
+    }), ""), next));
+  $("fix").scrollIntoView({ block: "nearest" });
+  right.focus({ preventScroll: true });
+}
+function fixForm(r) {
+  const label = (f) => (f.where ? `${f.title} (${f.where})` : f.title);
+  const which = select([["", "Pick the fact to change"], ...r.facts.map((f) => [f.key, label(f)]), ["new", "Add a new fact"]], r.pick || "");
+  which.ariaLabel = "Fact to change";
+  const title = make("input", { maxLength: 80, ariaLabel: "Fact name", placeholder: "Name, such as Hours" });
+  const text = make("textarea", { rows: 4, maxLength: 1000, ariaLabel: "What it says" });
+  const old = make("p", {}), status = make("p", { role: "status" });
+  const save = button("Save to draft", () => busy(async () => {
+    if (dirty) return error("You have unsaved changes on the Assistant screen. Save them there first.");
+    const f = r.facts.find((x) => x.key === which.value);
+    const done = await ask("POST", "/api/setup/fix/save", { key: which.value, was: f && { title: f.title, text: f.text }, title: title.value, text: text.value });
+    if (done.status === 401) return load();
+    if (!done.ok) return error(done.error);
+    if (f) Object.assign(f, { title: title.value.trim(), text: text.value.trim() });
+    save.hidden = true;
+    status.replaceChildren(`Saved to your draft: ${title.value.trim()}. Callers hear the old answer until you publish. `, make("a", { href: "#assistant", textContent: "Open the draft" }));
+  }), "");
+  const choose = () => {
+    const f = r.facts.find((x) => x.key === which.value), picked = which.value === r.pick;
+    title.hidden = which.value !== "new";
+    title.value = picked ? r.title : f?.title || "";
+    text.value = picked ? r.text : f ? f.text : r.right;
+    old.textContent = f ? `Now: ${f.text}` : "";
+    text.hidden = save.hidden = !which.value;
+    status.replaceChildren();
+  };
+  which.onchange = choose;
+  const warnings = r.conflicts.map((c) => {
+    const f = r.facts.find((x) => x.key === c.key);
+    return make("article", { className: "warn" }, make("b", { className: "red", textContent: `${label(f)} also disagrees` }), make("p", { textContent: c.why }),
+      button("Change this one too", () => { which.value = c.key; choose(); which.focus(); }));
+  });
+  choose();
+  return make("div", {}, make("label", { textContent: "Changes one fact" }), which, title, old, text,
+    !r.checked && make("p", { textContent: "Couldn\u2019t check your other facts. Read them through for anything that disagrees." }),
+    ...warnings, make("div", { className: "actions" }, save), status);
+}
+// Open requests first, newest on top. Then the rest, under a heading for each day.
+function timeline({ calls, sent, nextThree, topics }, head, id) {
+  const open = calls.filter((c) => c.messages.some((m) => !m.done)), rest = [...calls.filter((c) => !open.includes(c)), ...sent].sort((a, b) => a.at - b.at);
+  return [open.length && make("h2", { textContent: "Needs you" }), ...open.reverse().map((c) => card(c, nextThree, head, { dated: true, link: `#${id}/${c.id}`, topics })),
+    ...rest.flatMap((c, i) => [(!i || day(c.at) !== day(rest[i - 1].at)) && make("h2", { textContent: day(c.at) }), ...(c.messages ? [card(c, nextThree, head, { link: `#${id}/${c.id}`, topics })] : sentText(c))])].filter(Boolean);
+}
+
+// Fetches the list and the open conversation. Only redraws when something changed, so focus stays put.
+async function load() {
+  const mine = ++asked, [, id, sid] = route(), devices = location.hash === "#devices";
+  if (location.hash === "#search") return showSearch(mine);
+  if (location.hash === "#assistant") return showAssistant(mine);
+  if (location.hash === "#line" || location.hash === "#answers") return showLine(await ask("GET", "/api/line"), mine);
+  const [list, one] = await Promise.all([
+    ask("GET", devices ? "/api/devices" : `/api/inbox?filter=${filter}&topic=${about}`),
+    !devices && id ? ask("GET", sid ? `/api/calls/${sid}` : `/api/conversations/${id}`) : null,
+  ]);
+  if (mine !== asked) return; // something newer was asked for
+  if (list.status === 401 || one?.status === 401) return show(waiting.get() ? "enter" : "start");
+  if (!list.ok) return lost(list);
+  if (devices) return showDevices(list.devices);
+  if (list.lineOff !== undefined) offFlag(list.lineOff);
+  // A retired topic whose last tag was just removed can't be picked any more.
+  if (about && !list.topics.some((t) => String(t.id) === about)) { about = ""; return load(); }
+  if (one && !one.ok && one.status !== 404) return lost(one);
+  error();
+  show("inbox");
+  heard.inbox = Date.now();
+  $("inbox").className = id ? "open" : "";
+  for (const b of document.querySelectorAll("[data-filter]")) {
+    const n = list.counts[b.dataset.filter];
+    b.textContent = { all: "All", needs: "Needs you", missed: "Missed" }[b.dataset.filter] + (n ? ` ${n}` : "");
+    b.setAttribute("aria-pressed", String(b.dataset.filter === filter));
+  }
+  const now = JSON.stringify([filter, about, list.topics, id, sid, fromSearch, day(Date.now()), list.conversations, one]);
+  if (now === drawn) return;
+  drawn = now;
+  $("about").replaceChildren(...[["", "All topics"], ...list.topics.map((t) => [String(t.id), t.retired ? `${t.name} (retired)` : t.name])].map(([value, textContent]) => make("option", { value, textContent })));
+  $("about").value = about;
+  $("about").hidden = !list.topics.length;
+  const topic = list.topics.find((t) => String(t.id) === about)?.name;
+  $("rows").replaceChildren(...(list.conversations.length ? list.conversations.map(row)
+    : [make("p", { textContent: topic ? { all: `No calls about ${topic}.`, needs: `Nothing about ${topic} needs you.`, missed: `No missed calls about ${topic}.` }[filter]
+      : { all: "No calls yet.", needs: "Nothing needs you.", missed: "No missed calls." }[filter] })]));
+  // Nothing has ever called: say so once, and don't ask for a pick from an empty list.
+  const first = !id && filter === "all" && !about && !list.conversations.length;
+  $("inbox").classList.toggle("first", first);
+  $("title").textContent = first ? "No calls yet" : one?.ok ? one.name || phone(one.number) : "";
+  $("up").hidden = !sid;
+  $("back").hidden = !!sid;
+  const back = sid && sid === fromSearch;
+  if (sid) $("up").href = back ? "#search" : `#${id}`;
+  $("up").textContent = back ? "Back to search" : "Back to conversation";
+  const head = { name: one?.name, company: one?.company || one?.call?.messages.findLast((m) => m.company)?.company };
+  $("sub").textContent = one?.ok ? [head.company, one.name && phone(one.number), one.optedOut && "Opted out of texts"].filter(Boolean).join(", ") : id ? "That conversation isn't here any more." : first ? "Calls will appear here after someone calls your business line." : list.conversations.length ? "Select a conversation." : "";
+  $("callBack").replaceChildren(...(one?.callBack ? [callBack(one.callBack, sid ? one.conversation : id)] : []));
+  // A withheld number can't have a rule of its own.
+  const caller = one?.ok && (sid ? one.conversation : id).startsWith("p") && one.number;
+  const visitor = one?.ok && (one.number || "").startsWith("web:") && one.number;
+  $("makeRule").replaceChildren(...(visitor ? [make("div", { className: "actions" }, button("Block this visitor", async () => {
+    const r = await ask("PUT", "/api/line/blocked", { number: visitor });
+    if (!r.ok) return error(r.error);
+    $("makeRule").replaceChildren(make("p", { textContent: "Blocked. They can still leave a written message, with no email to you. Unblock on the Business line screen." }));
+  }))] : caller ? [make("div", { className: "actions" }, button("Make a rule for this caller", () => { ruleFor = { number: caller, name: head.name || phone(caller) }; location.hash = "#assistant"; }))] : []));
+  const at = document.activeElement?.dataset.note && $("calls").contains(document.activeElement) && document.activeElement;
+  $("calls").replaceChildren(...(one?.ok ? (sid ? said(one, head) : timeline(one, head, id)) : []));
+  // Someone writing a note keeps their place when a new call redraws the page.
+  const again = at && $("calls").querySelector(`[data-note="${at.dataset.note}"]`);
+  if (again) { again.focus({ preventScroll: true }); again.setSelectionRange(at.selectionStart, at.selectionEnd); }
+  $("compose").hidden = !(one?.ok && !sid && one.canText);
+  if (id && $("say").dataset.for !== id) { $("say").dataset.for = id; $("say").value = drafts[id]?.body || ""; }
+}
+
+// "Sent" isn't "delivered", and when we don't know, say so.
+const failedText = (code) => code === 21610 ? "Not sent. They opted out of texts." : [30032, 30034].includes(code) ? "Not sent. Texting registration isn't approved." : `Not sent${code ? ` (Twilio error ${code})` : ""}.`;
+function sentText(t) {
+  const state = t.state === "failed" ? failedText(t.error) : { sending: "Sending", sent: "Sent", delivered: "Delivered", unknown: "Not sure it went. Check before sending it again." }[t.state];
+  return [make("div", { className: "said", textContent: t.body }), make("p", { className: `quiet state ${t.state === "failed" ? "red" : ""}`, textContent: `${state} \u00b7 ${clock(t.at)}` })];
+}
+// The same words keep the same id until the server answers, so pressing Send again can't text twice.
+async function sendText() {
+  const key = $("say").dataset.for, body = $("say").value.trim();
+  if (!body) return;
+  const was = drafts[key], id = was?.id && was.sent === body ? was.id : crypto.randomUUID();
+  const draft = (drafts[key] = { body, sent: body, id });
+  keepDrafts();
+  const r = await ask("POST", `/api/conversations/${key}/text`, { id, body });
+  if (r.ok && r.state !== "failed") {
+    if ($("say").dataset.for === key && $("say").value.trim() === body) $("say").value = "";
+    if (drafts[key]?.body.trim() === body || drafts[key] === draft) delete drafts[key];
+    else if (drafts[key]) delete drafts[key].id; // newer words, still being written
+  } else if (r.ok) delete drafts[key]?.id; // it didn't go, so the next press is a new try
+  keepDrafts();
+  await load();
+  if (!r.ok && r.status !== 401) error(r.status ? r.error : `${r.error} Pressing Send again won't text twice.`);
+}
+
+// The server rings Matthew's cell. Nobody else is called until he presses 1 there.
+function callBack({ calling }, key) {
+  if (calling) return make("p", { textContent: "Calling your cell. Answer it and press 1 to connect." });
+  return make("div", { className: "actions" }, button("Call back", () => act("POST", `/api/conversations/${key}/call`), ""), make("span", { className: "quiet", textContent: "Rings your cell first" }));
+}
+
+// "Caller said", "Your note" and so on, above the words that matched.
+const where = (r) => r.source === "line" ? [r.who === "Caller" ? "Caller said" : r.who === "Assistant" ? "Assistant said" : `${r.who} said`, r.who === "Assistant" ? "blue" : ""]
+  : r.source === "text" && r.who ? ["You texted", "black"]
+  : [{ topic: "Topic", message: "Message", text: "Text", note: "Your note", number: "Phone number", person: "Name" }[r.source], ""];
+function marked(text, marks) {
+  let at = 0;
+  return [...marks.flatMap(([a, b]) => { const before = text.slice(at, a); at = b; return [before, make("mark", { textContent: text.slice(a, b) })]; }), text.slice(at)];
+}
+function hit(r) {
+  const [what, color] = where(r);
+  return make("a", { href: r.id.startsWith("CA") ? `#${r.conversation}/${r.id}` : `#${r.conversation}`, onclick: () => (fromSearch = r.id) },
+    make("span", { className: "top" }, make("span", { textContent: r.name || phone(r.number) }), make("time", { textContent: day(r.at) === "Today" ? clock(r.at) : day(r.at) })),
+    make("span", { className: `label ${color}`, textContent: what }),
+    make("span", { className: "found" }, ...(r.source === "number" ? [phone(r.number)] : marked(r.text, r.marks))),
+    r.source !== "topic" && r.topics.length && make("span", { className: "quiet", textContent: r.topics.join(", ") }));
+}
+const HINT = "Names, numbers, topics, anything said, and notes. Type at least 2 characters.";
+async function find() {
+  const mine = ++searched, q = $("q").value.trim();
+  if (q.length < 2) { $("count").textContent = HINT; return $("hits").replaceChildren(); }
+  const r = await ask("POST", "/api/search", { q });
+  if (mine !== searched) return; // more has been typed since
+  if (r.status === 401) return load();
+  if (!r.ok) return error(r.error);
+  error();
+  const n = r.results.length;
+  $("count").textContent = r.more ? `The newest ${n} calls that match` : n ? `${n} call${n === 1 ? "" : "s"}` : "Nothing found.";
+  $("hits").replaceChildren(...r.results.map(hit));
+}
+// Asking for the devices list first proves this browser is still signed in before the page shows.
+async function showSearch(mine) {
+  if (!$("search").hidden) return;
+  const r = await ask("GET", "/api/devices");
+  if (mine !== asked) return;
+  if (r.status === 401) return show(waiting.get() ? "enter" : "start");
+  if (!r.ok) return error(r.error);
+  show("search");
+  $("q").focus();
+  await find(); // results may be older than a tap on "Done" or a new call
+}
+// The assistant's setup. `setup` is what the server has, `form` is what's on the screen.
+let setup = null, form = {}, dirty = false;
+const audio = new Audio();
+const CHOICES = {
+  talk: [["brief", "Brief"], ["normal", "Normal"], ["chatty", "Chatty"]],
+  tone: [["casual", "Casual"], ["friendly", "Friendly"], ["formal", "Formal"]],
+  pauseMs: [[900, "Waits"], [500, "Normal"], [300, "Jumps in"]],
+};
+async function showAssistant(mine) {
+  if (!$("assistant").hidden) return; // never redraw over what's being typed
+  const r = await ask("GET", "/api/setup");
+  if (mine !== asked) return;
+  if (r.status === 401) return show(waiting.get() ? "enter" : "start");
+  if (!r.ok) return error(r.error);
+  error();
+  // Unsaved typing survives a look at another tab. An old draft is refused when saved.
+  if (!dirty) fill(r);
+  show("assistant");
+  if (ruleFor) ruleForCaller(ruleFor);
+  ruleFor = null;
+}
+function fill(r) {
+  setup = r; dirty = false;
+  form = { ...(r.draft || r.live)?.data };
+  for (const id of ["greetingOpen", "greetingClose"]) $(id).value = form[id] ?? r.builtIn[id];
+  $("manner").value = form.manner || "";
+  $("own").value = form.own || "";
+  $("facts").replaceChildren(...(form.facts ?? r.builtIn.facts).map(factRow));
+  $("questions").replaceChildren(...(form.questions ?? r.builtIn.questions).map(questionRow));
+  $("groups").replaceChildren(...(form.groups ?? []).map(groupRow));
+  $("rules").replaceChildren(...(form.rules ?? []).map(ruleRow));
+  // A topic still being typed in stays put.
+  const fresh = [...$("topicList").children].filter((c) => !c.dataset.id);
+  $("topicList").replaceChildren(...r.topics.map((t) => topicCard(t, form.topicNotes?.[t.id])), ...fresh);
+  $("tried").replaceChildren(); $("tested").replaceChildren();
+  draw();
+  const when = (v) => v.publishedAt ? `Published ${day(v.publishedAt).replace(/^[TY]/, (c) => c.toLowerCase())}, ${clock(v.publishedAt)}` : "Built-in setup";
+  $("past").replaceChildren(...r.past.map((v) => make("li", {}, make("div", {}, make("b", { textContent: when(v) })),
+    make("button", { type: "button", className: "plain", textContent: "Use again", ariaLabel: `Use again: ${when(v)}`, onclick: () => goBack(v.id) }))));
+  $("pastTitle").hidden = !r.past.length;
+}
+const edited = () => { dirty = true; $("tested").replaceChildren(); words(); };
+// One fact or question being edited. What's typed stays in the boxes until it's saved.
+const small = (textContent, ariaLabel, onclick) => make("button", { type: "button", className: "plain", textContent, ariaLabel, onclick });
+function factRow(f) {
+  const item = make("div", { className: "item" },
+    make("input", { value: f.title, maxLength: 80, ariaLabel: "Fact name", placeholder: "Name, such as Hours" }),
+    make("textarea", { value: f.text, rows: 3, maxLength: 1000, ariaLabel: "What it says", placeholder: "What it can tell callers" }),
+    small("Remove", `Remove fact ${f.title}`, () => { item.remove(); edited(); }));
+  return item;
+}
+function questionRow(q) {
+  const item = make("div", { className: "item" },
+    make("textarea", { value: q, rows: 2, maxLength: 200, ariaLabel: "Question" }),
+    make("div", { className: "row" },
+      small("Move up", "Move this question up", () => { if (item.previousElementSibling) { item.previousElementSibling.before(item); edited(); } }),
+      small("Remove", "Remove this question", () => { item.remove(); edited(); })));
+  return item;
+}
+const addRow = (id, row) => { $(id).append(row); row.querySelector("input, textarea").focus(); edited(); };
+// Rows left completely empty are dropped.
+const typedFacts = () => [...$("facts").children].map((i) => ({ title: i.querySelector("input").value.trim(), text: i.querySelector("textarea").value.trim() })).filter((f) => f.title || f.text);
+const typedQuestions = () => [...$("questions").children].map((i) => i.querySelector("textarea").value.trim()).filter(Boolean);
+const pick = (key, value) => { form[key] = value; dirty = true; $("tested").replaceChildren(); draw(); };
+// The parts that follow what's picked and typed. The text boxes are left alone.
+function draw() {
+  const { screen } = setup, voice = form.voice || screen.voice, held = document.activeElement?.dataset.key;
+  $("voices").replaceChildren(...screen.voices.map((v) => {
+    const choose = make("button", { type: "button", className: "pick", onclick: () => pick("voice", v.id) }, v.name, make("span", { textContent: v.about }));
+    choose.setAttribute("aria-pressed", String(v.id === voice));
+    choose.dataset.key = `voice ${v.id}`;
+    const playing = !audio.paused && audio.dataset.voice === v.id;
+    const hear = make("button", { type: "button", className: "plain", textContent: playing ? "Stop" : "Hear", ariaLabel: `${playing ? "Stop" : "Hear"} ${v.name}`, onclick: () => listen(v.id) });
+    hear.dataset.key = `hear ${v.id}`;
+    return make("div", { className: "voice" }, choose, hear);
+  }));
+  const now = { talk: form.talk || "brief", tone: form.tone || "friendly", pauseMs: form.pauseMs || screen.pauseMs };
+  for (const [key, choices] of Object.entries(CHOICES)) $(key).replaceChildren(...choices.map(([value, name]) => {
+    const b = make("button", { type: "button", textContent: name, onclick: () => pick(key, value) });
+    b.setAttribute("aria-pressed", String(now[key] === value));
+    b.dataset.key = `${key} ${value}`;
+    return b;
+  }));
+  if (held) document.querySelector(`[data-key="${held}"]`)?.focus();
+  words();
+}
+function words() {
+  $("heardText").textContent = `${$("greetingOpen").value.trim()} ${setup.screen.automated} ${$("greetingClose").value.trim()}`;
+  $("draftState").textContent = dirty ? "Changes not saved" : setup.draft ? "Draft saved. Callers don't hear it until you publish." : "This is what callers hear now.";
+  $("publish").hidden = !dirty && !setup.draft;
+  $("saveDraft").hidden = !dirty;
+}
+function listen(id) {
+  if (!audio.paused && audio.dataset.voice === id) return audio.pause();
+  audio.dataset.voice = id;
+  audio.src = `/api/voices/${id}`;
+  error();
+  audio.play().catch((e) => e.name !== "AbortError" && error("The sample didn't play. Try again."));
+}
+audio.onplay = audio.onpause = audio.onended = () => setup && draw();
+// Saves what's on the screen as the draft. Says whether it worked.
+async function saveDraft() {
+  const data = { ...form, greetingOpen: $("greetingOpen").value, greetingClose: $("greetingClose").value, manner: $("manner").value.trim(), own: $("own").value.trim(), facts: typedFacts(), questions: typedQuestions() };
+  try { Object.assign(data, typedRules()); } catch (e) { panel("callers"); error(e.message); return false; }
+  try { data.topicNotes = typedTopicNotes(); } catch (e) { panel("topics"); error(e.message); return false; }
+  if (!data.manner) delete data.manner;
+  if (!data.own) delete data.own;
+  if (data.facts.some((f) => !f.title || !f.text)) { error("Each fact needs a name and what it says."); return false; }
+  if (!data.greetingOpen.trim() || !data.greetingClose.trim()) { error("The greeting needs both its opening and closing words."); return false; }
+  const r = await ask("PUT", "/api/setup/draft", { data, base: setup.draft?.id ?? null });
+  return settle(r);
+}
+function settle(r) {
+  if (r.status === 401) { load(); return false; }
+  if (!r.ok) { error(r.error); return false; }
+  fill(r);
+  return true;
+}
+const publish = () => busy(async () => {
+  if (dirty && !(await saveDraft())) return;
+  settle(await ask("POST", "/api/setup/publish", { draft: setup.draft?.id }));
+});
+const goBack = (id) => busy(async () => {
+  if (dirty) return error("Save your changes as a draft first.");
+  settle(await ask("POST", `/api/setup/versions/${id}/live`));
+});
+// Topics. The name and how to recognize it save at once. Facts and questions go with the draft.
+function topicCard(t, notes = {}) {
+  const name = make("input", { value: t.name || "", maxLength: 60, ariaLabel: "Topic name", placeholder: "Name, such as Phone assistants" });
+  const hint = area(t.hint, 2, 300, "How to recognize it, such as: asks about answering missed calls");
+  hint.ariaLabel = "How to recognize it";
+  const facts = make("div", {}, ...(notes.facts ?? []).map(factRow)), questions = make("div", {}, ...(notes.questions ?? []).map(questionRow));
+  const add = (rows, row, text) => make("div", { className: "row" }, small(text, text, () => { const r = row(); rows.append(r); edited(); r.querySelector("input, textarea").focus(); }));
+  const extra = make("div", { hidden: !t.id || t.retired }, make("b", { className: "label", textContent: "Facts for this topic" }), facts,
+    add(facts, () => factRow({ title: "", text: "" }), "Add a fact"),
+    make("b", { className: "label", textContent: "Questions for this topic" }), questions,
+    add(questions, () => questionRow(""), "Add a question"));
+  extra.oninput = edited;
+  const item = make("div", { className: "topic" });
+  const read = () => ({
+    facts: [...facts.children].map((i) => ({ title: i.querySelector("input").value.trim(), text: i.querySelector("textarea").value.trim() })).filter((f) => f.title || f.text),
+    questions: [...questions.children].map((i) => i.querySelector("textarea").value.trim()).filter(Boolean),
+  });
+  const keep = (retired) => busy(async () => {
+    const r = await ask(t.id ? "PUT" : "POST", t.id ? `/api/topics/${t.id}` : "/api/topics", { name: name.value, hint: hint.value, retired });
+    if (r.status === 401) return load();
+    if (!r.ok) return error(r.error);
+    setup.topics = r.topics;
+    item.replaceWith(topicCard(r.topic, read()));
+    for (const rule of $("rules").children) rule.topics();
+  });
+  item.append(name, hint, make("div", { className: "row" },
+    small(t.id ? "Save topic" : "Add topic", "Save topic", () => keep(!!t.retired)),
+    t.id ? small(t.retired ? "Bring back" : "Retire", `${t.retired ? "Bring back" : "Retire"} ${t.name}`, () => keep(!t.retired)) : small("Cancel", "Cancel new topic", () => item.remove())),
+    t.retired ? make("span", { className: "quiet", textContent: "Retired. Old calls keep the tag." }) : "", extra);
+  if (t.id) item.dataset.id = t.id;
+  item.read = read;
+  return item;
+}
+// Notes for topics with nothing on screen, such as retired ones, are kept as they were.
+function typedTopicNotes() {
+  const notes = { ...form.topicNotes };
+  for (const card of $("topicList").children) {
+    const id = card.dataset.id;
+    if (!id || setup.topics.find((t) => String(t.id) === id)?.retired) continue;
+    const n = card.read();
+    if (n.facts.some((f) => !f.title || !f.text)) throw new Error("Each fact needs a name and what it says.");
+    if (n.facts.length || n.questions.length) notes[id] = n; else delete notes[id];
+  }
+  return Object.keys(notes).length ? notes : undefined;
+}
+// Caller rules. Each rule and group keeps what's typed in its boxes until it's saved.
+let ruleFor = null; // a caller picked in the inbox, waiting for the screen to load
+const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const ANSWER = [["", "As usual"], ["ring", "Ring me first"], ["assistant", "Assistant answers first"], ["voicemail", "Straight to voicemail"]];
+const WHO = [["numbers", "These numbers"], ["group", "A group"], ["first", "First-time callers"], ["returning", "People who've called before"], ["withheld", "Callers who hide their number"]];
+function panel(name) {
+  for (const b of document.querySelectorAll("[data-panel]")) {
+    b.setAttribute("aria-pressed", String(b.dataset.panel === name));
+    $(b.dataset.panel).hidden = b.dataset.panel !== name;
+  }
+}
+const lines = (text) => text.split(/[\n,;]+/).map((n) => n.trim()).filter(Boolean);
+const select = (choices, value) => {
+  const s = make("select", {}, ...choices.map(([v, textContent]) => make("option", { value: v, textContent })));
+  // A value the screen has no name for is kept, not quietly dropped on the next save.
+  if (value && !choices.some(([v]) => v === value)) s.append(make("option", { value, textContent: value }));
+  s.value = value ?? "";
+  return s;
+};
+const field = (text, control) => make("label", {}, text, control);
+const area = (value, rows, maxLength, placeholder) => make("textarea", { value: value || "", rows, maxLength, placeholder });
+const check = (text, checked) => { const box = make("input", { type: "checkbox", checked }); return [box, make("label", { className: "check" }, box, text)]; };
+const groupNames = () => [...$("groups").children].map((g) => g.querySelector("input").value.trim()).filter(Boolean);
+
+function groupRow(g) {
+  const item = make("div", { className: "group" },
+    make("input", { value: g.name, maxLength: 60, ariaLabel: "Group name", placeholder: "Name, such as Suppliers" }),
+    area(g.numbers.map(phone).join("\n"), 3, 2000, "One number per line"),
+    small("Remove group", `Remove group ${g.name}`, () => { item.remove(); syncGroups(); edited(); }));
+  item.querySelector("textarea").setAttribute("aria-label", "Numbers in this group");
+  item.dataset.name = g.name;
+  return item;
+}
+// A renamed group takes its rules with it.
+function syncGroups() {
+  const renamed = new Map([...$("groups").children].map((g) => [g.dataset.name, g.querySelector("input").value.trim()]));
+  for (const g of $("groups").children) g.dataset.name = g.querySelector("input").value.trim();
+  for (const r of $("rules").children) r.groups(renamed);
+}
+
+function ruleRow(rule) {
+  const then = rule.then, when = rule.when || {};
+  let off = !!rule.off;
+  const name = make("input", { value: rule.name, maxLength: 60, placeholder: "Name, such as Mom" });
+  const who = select(WHO, rule.who.kind || (rule.who.group ? "group" : "numbers"));
+  const numbers = area((rule.who.numbers || []).map(phone).join("\n"), 2, 2000, "One number per line");
+  const group = select([], "");
+  const setGroups = (value) => {
+    const names = [...new Set([...groupNames(), ...(value ? [value] : [])])];
+    group.replaceChildren(...[["", "Pick a group"], ...names.map((n) => [n, n])].map(([v, textContent]) => make("option", { value: v, textContent })));
+    group.value = value;
+  };
+  setGroups(rule.who.group || "");
+  const timed = select([["", "Always"], ["some", "Only certain days or hours"]], rule.when ? "some" : "");
+  const days = DAYS.map((d, i) => check(d, when.days ? when.days.includes(i) : true));
+  const from = make("input", { type: "time", value: when.from || "" }), to = make("input", { type: "time", value: when.to || "" });
+  const answer = select(ANSWER, then.answer);
+  const [urgent, urgentRow] = check("Mark the message urgent", !!then.urgent);
+  const [accepts, acceptsRow] = check("Press a key to accept their collect call", !!then.accept);
+  const key = make("input", { value: then.accept?.key ?? "1", maxLength: 1, inputMode: "tel" });
+  const heard = make("input", { value: then.accept?.words ?? "", maxLength: 80, placeholder: "to accept" });
+  const count = (n, most) => select(Array.from({ length: most }, (_, i) => [String(i + 1), String(i + 1)]), String(n));
+  const perDay = count(then.accept?.perDay ?? 1, 5), perMonth = count(then.accept?.perMonth ?? 5, 31);
+  const accepting = make("div", {}, make("p", { className: "faked", textContent: "Accepting may cost you money, so use a prepaid account with automatic refill off. The assistant answers these callers first and listens before it speaks. Asking for you still rings your cell, but adding you may end a collect call." }),
+    field("Key to press", key), field("Words the recording says", heard), field("Most to accept in a day", perDay), field("Most in a month", perMonth),
+    make("span", { className: "quiet", textContent: "The limits count every collect call accepted, under any rule." }));
+  const acceptField = make("div", {}, acceptsRow, accepting);
+  const topic = select([], "");
+  const setTopics = (value) => {
+    const usable = setup.topics.filter((t) => !t.retired || String(t.id) === value);
+    topic.replaceChildren(...[["", "No tag"], ...usable.map((t) => [String(t.id), t.retired ? `${t.name} (retired)` : t.name])].map(([v, textContent]) => make("option", { value: v, textContent })));
+    topic.value = value;
+  };
+  setTopics(then.topic ? String(then.topic) : "");
+  const minutes = select([["", "As usual"], ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => [String(n), `${n} minute${n > 1 ? "s" : ""}`])], then.minutes && String(then.minutes));
+  const voice = select([["", "As usual"], ...setup.screen.voices.map((v) => [v.id, `${v.name} (${v.about})`])], then.voice);
+  const tone = select([["", "As usual"], ...CHOICES.tone], then.tone), talk = select([["", "As usual"], ...CHOICES.talk], then.talk);
+  const pause = select([["", "As usual"], ...CHOICES.pauseMs.map(([v, n]) => [String(v), n])], then.pauseMs && String(then.pauseMs));
+  const open = area(then.greetingOpen, 2, 300, "Leave empty for the usual words"), close = area(then.greetingClose, 2, 300, "Leave empty for the usual words");
+  const manner = area(then.manner, 2, 600, "Leave empty for the usual"), own = area(then.own, 3, 2000, "Leave empty for the usual");
+  // Facts and questions replace the usual list only when ticked.
+  const list = (text, items, row, blank, addText) => {
+    const [box, label] = check(text, !!items);
+    const rows = make("div", {}, ...(items || []).map(row));
+    const add = small(addText, addText, () => { rows.append(row(blank)); edited(); });
+    const holder = make("div", {}, rows, add);
+    box.onchange = () => { if (box.checked && !rows.children.length) rows.append(row(blank)); };
+    return { box, rows, holder, all: [label, holder] };
+  };
+  const facts = list("Use different facts", then.facts, factRow, { title: "", text: "" }, "Add a fact");
+  const questions = list("Ask different questions", then.questions, questionRow, "", "Add a question");
+  const numbersField = field("Numbers", numbers), groupField = field("Group", group);
+  const hours = make("div", {}, make("div", { className: "days" }, ...days.map(([, l]) => l)), field("From (Central time)", from), field("To", to), make("span", { className: "quiet", textContent: "Leave both times empty for the whole day." }));
+  const faked = make("p", { className: "faked", textContent: "Anyone who fakes this number can hear this." });
+  const title = make("b"), about = make("span");
+
+  const item = make("details", { className: "rule" });
+  const onOff = small("", "", () => { off = !off; look(); edited(); });
+  const move = (step) => {
+    const other = step < 0 ? item.previousElementSibling : item.nextElementSibling;
+    if (!other) return;
+    step < 0 ? other.before(item) : other.after(item);
+    edited();
+  };
+  item.append(make("summary", {}, title, about),
+    field("Name", name),
+    make("div", { className: "row" }, small("Move up", "Move this rule up", () => move(-1)), small("Move down", "Move this rule down", () => move(1)), onOff,
+      small("Remove", "Remove this rule", () => { item.remove(); edited(); })),
+    field("Who", who), numbersField, groupField, field("When", timed), hours,
+    field("Who answers", answer), acceptField, urgentRow, field("Tag the call with", topic), field("Longest assistant call", minutes),
+    make("h2", { textContent: "What changes for them" }), faked,
+    field("Voice", voice), field("Opening words", open), field("Closing words", close), field("How it sounds", tone), field("How much it says", talk), field("When a caller pauses", pause),
+    field("How to come across", manner), field("Your instructions", own), ...facts.all, ...questions.all);
+
+  // The heading, and which boxes matter for what's picked.
+  function look() {
+    numbersField.hidden = who.value !== "numbers";
+    groupField.hidden = who.value !== "group";
+    hours.hidden = !timed.value;
+    acceptField.hidden = who.value !== "numbers";
+    accepting.hidden = !accepts.checked;
+    answer.disabled = who.value === "numbers" && accepts.checked; // the assistant has to hear the recording
+    facts.holder.hidden = !facts.box.checked;
+    questions.holder.hidden = !questions.box.checked;
+    faked.hidden = !["numbers", "group"].includes(who.value) || !(open.value.trim() || close.value.trim() || manner.value.trim() || own.value.trim() || facts.box.checked || questions.box.checked);
+    onOff.textContent = off ? "Turn on" : "Turn off";
+    item.classList.toggle("off", off);
+    title.textContent = `${name.value.trim() || "New rule"}${off ? " (off)" : ""}`;
+    const n = lines(numbers.value).length;
+    const whom = who.value === "numbers" ? (n === 1 ? lines(numbers.value)[0] : `${n} numbers`) : who.value === "group" ? group.value || "a group" : WHO.find(([v]) => v === who.value)[1];
+    about.textContent = [whom, timed.value ? "certain times" : "always", answer.value ? ANSWER.find(([v]) => v === answer.value)[1].toLowerCase() : "", urgent.checked ? "urgent" : "", who.value === "numbers" && accepts.checked ? "accepts collect calls" : ""].filter(Boolean).join(", ");
+  }
+  item.addEventListener("input", look);
+  item.addEventListener("change", look);
+  item.addEventListener("click", () => queueMicrotask(look));
+  item.groups = (renamed) => { setGroups(renamed.get(group.value) ?? (groupNames().includes(group.value) ? group.value : "")); look(); };
+  item.topics = () => setTopics(topic.value);
+  item.numbers = () => (who.value === "numbers" ? lines(numbers.value) : []);
+  item.read = () => {
+    const called = name.value.trim(), stop = (text) => { item.open = true; throw new Error(`${called ? `"${called}"` : "A rule"}: ${text}`); };
+    if (!called) stop("give it a name.");
+    const whom = who.value === "numbers" ? { numbers: lines(numbers.value) } : who.value === "group" ? { group: group.value } : { kind: who.value };
+    if (whom.numbers && !whom.numbers.length) stop("add at least one number.");
+    if (whom.group === "") stop("pick a group.");
+    let times;
+    if (timed.value) {
+      const picked = days.flatMap(([box], i) => (box.checked ? [i] : []));
+      if (!picked.length) stop("pick at least one day.");
+      if (!from.value !== !to.value) stop("fill in both times, or neither.");
+      if (from.value && from.value === to.value) stop("the two times can't be the same.");
+      // Every day and no hours is the same as always.
+      if (picked.length < 7 || from.value) times = { ...(picked.length < 7 && { days: picked }), ...(from.value && { from: from.value, to: to.value }) };
+    }
+    const changes = {};
+    for (const [key, control] of Object.entries({ answer, voice, tone, talk })) if (control.value) changes[key] = control.value;
+    for (const [key, control] of Object.entries({ greetingOpen: open, greetingClose: close, manner, own })) if (control.value.trim()) changes[key] = control.value.trim();
+    if (minutes.value) changes.minutes = +minutes.value;
+    if (pause.value) changes.pauseMs = +pause.value;
+    if (urgent.checked) changes.urgent = true;
+    if (accepts.checked && whom.numbers) {
+      if (!/^[0-9*#]$/.test(key.value.trim())) stop("the key to press is one of 0 to 9, * or #.");
+      if (heard.value.trim().length < 4) stop("type words the recording says, such as \"to accept\".");
+      delete changes.answer;
+      changes.accept = { key: key.value.trim(), words: heard.value.trim(), perDay: +perDay.value, perMonth: +perMonth.value };
+    }
+    if (topic.value) changes.topic = +topic.value;
+    if (facts.box.checked) {
+      changes.facts = [...facts.rows.children].map((i) => ({ title: i.querySelector("input").value.trim(), text: i.querySelector("textarea").value.trim() })).filter((f) => f.title || f.text);
+      if (changes.facts.some((f) => !f.title || !f.text)) stop("each fact needs a name and what it says.");
+    }
+    if (questions.box.checked) changes.questions = [...questions.rows.children].map((i) => i.querySelector("textarea").value.trim()).filter(Boolean);
+    return { name: called, ...(off && { off }), who: whom, ...(times && { when: times }), then: changes };
+  };
+  look();
+  return item;
+}
+// Empty lists are left out, so a setup without rules stays as it was.
+function typedRules() {
+  const rules = [...$("rules").children].map((r) => r.read());
+  const groups = [...$("groups").children].map((g) => {
+    const name = g.querySelector("input").value.trim(), numbers = lines(g.querySelector("textarea").value);
+    if (!name && !numbers.length) return null;
+    if (!name || !numbers.length) throw new Error("Each group needs a name and at least one number.");
+    return { name, numbers };
+  }).filter(Boolean);
+  return { rules: rules.length ? rules : undefined, groups: groups.length ? groups : undefined };
+}
+function addRule(rule, first) {
+  const item = ruleRow(rule);
+  item.open = true;
+  first ? $("rules").prepend(item) : $("rules").append(item);
+  item.querySelector("input").focus();
+  item.scrollIntoView({ block: "nearest" });
+  edited();
+}
+// A new rule for one number goes first, or it could be hidden by a broader one.
+function ruleForCaller({ number, name }) {
+  panel("callers");
+  const had = [...$("rules").children].find((r) => r.numbers().some((n) => n.replace(/\D/g, "").slice(-10) === number.replace(/\D/g, "").slice(-10)));
+  if (!had) return addRule({ name: name.slice(0, 60), who: { numbers: [number] }, then: {} }, true);
+  had.open = true;
+  had.scrollIntoView({ block: "nearest" });
+}
+// The server fills in a rule from plain words. It lands on the screen like one typed by hand.
+async function describeRule() {
+  const text = $("words").value.trim();
+  if (!text) return error("Say what the rule should do.");
+  $("filled").replaceChildren(make("p", { textContent: "Filling in the form…" }));
+  const r = await ask("POST", "/api/setup/describe", { text, groups: groupNames() });
+  $("filled").replaceChildren();
+  if (r.status === 401) return load();
+  if (!r.ok) return error(r.error);
+  if ($("nav").hidden) return; // signed out while it was working
+  // A rule for certain numbers goes first, or a broader one could hide it. Others go last, so they hide nothing.
+  const first = !!r.rule.who.numbers?.length;
+  addRule(r.rule, first);
+  $("words").value = "";
+  $("filled").replaceChildren(make("article", {},
+    make("p", { className: "reason", textContent: `Filled in as the ${first ? "first" : "last"} rule. Check it, then save the draft.` }),
+    r.notes.length && make("ul", {}, ...r.notes.map((n) => make("li", { textContent: n })))));
+}
+async function tryNumber() {
+  let data;
+  try { data = typedRules(); } catch (e) { return error(e.message); }
+  const day = $("tryDay").value;
+  const r = await ask("POST", "/api/setup/try", { ...data, number: $("tryNumber").value, ...(day && { when: { day: +day, time: $("tryTime").value } }) });
+  if (r.status === 401) return load();
+  if (!r.ok) return error(r.error);
+  error();
+  $("tried").replaceChildren(make("article", {},
+    make("p", { className: "reason", textContent: r.first || (r.rule ? `Uses the rule "${r.rule}"` : "No rule matches, so the usual setup is used") }),
+    r.checks.length && make("ul", {}, ...r.checks.map((c) => make("li", {}, make("b", { textContent: c.name }), c.why)))));
+}
+// What the draft would say. It saves what's on the screen first, so that's what gets tested.
+const DOES = { transfer: "Then it would try to connect them to you.", message: "Then it would save a message.", end: "Then it would end the call." };
+async function testDraft() {
+  if (!$("testWords").value.trim()) return error("Type what the caller would say.");
+  $("tested").replaceChildren();
+  if (dirty && !(await saveDraft())) return;
+  $("tested").replaceChildren(make("p", { textContent: "Asking the draft\u2026" }));
+  const day = $("testDay").value;
+  const r = await ask("POST", "/api/setup/test", { question: $("testWords").value, number: $("testNumber").value, draft: setup.draft?.id ?? null, ...(day && { when: { day: +day, time: $("testTime").value } }) });
+  $("tested").replaceChildren();
+  if (r.status === 401) return load();
+  if (!r.ok) return error(r.error);
+  if ($("nav").hidden) return; // signed out while it was working
+  $("tested").replaceChildren(
+    make("p", { textContent: [r.rule ? `Uses the rule "${r.rule}".` : "No rule applies.", ...r.notes].join(" ") }),
+    r.greeting && make("p", { textContent: `It greets them: ${r.greeting}` }),
+    ...r.runs.flatMap((run) => [make("p", { className: "said", textContent: run.question }),
+      make("article", { className: "blue" }, make("div", { className: "label", textContent: "Assistant" }), make("p", { textContent: run.answer }),
+        DOES[run.action] && make("p", { className: "label", textContent: DOES[run.action] }))]));
+}
+// "Talk to the draft". The microphone goes to the Worker as 16 kHz sound, and the voice comes back at 24 kHz.
+// Nothing is asked of the Worker until the microphone is allowed.
+let talking = null;
+const ENDED = { time: "Time's up.", idle: "Stopped: no sound was arriving.", transfer: "The test ends here.", end_call: "The assistant ended the call." };
+function stopTalk(words, playOut) {
+  const t = talking;
+  if (!t) return;
+  talking = null;
+  $("talkStart").textContent = "Start talking";
+  if (words !== undefined) $("talkState").textContent = words;
+  t.ws?.close();
+  t.mic?.getTracks().forEach((track) => track.stop());
+  t.tap?.disconnect();
+  // Let a goodbye finish before the sound is switched off.
+  setTimeout(() => t.sound.close(), playOut ? Math.max(0, t.until - t.sound.currentTime) * 1000 : 0);
+}
+async function startTalk() {
+  error();
+  // Made during the tap, before anything is waited for, or some phones won't play it.
+  const t = talking = { sound: new (window.AudioContext || window.webkitAudioContext)(), playing: [], until: 0, last: null };
+  $("talkStart").textContent = "Stop";
+  if (dirty && !(await saveDraft())) { if (talking === t) stopTalk(""); return; }
+  if (talking !== t) return;
+  $("talked").replaceChildren();
+  $("talkState").textContent = "Waiting for the microphone\u2026";
+  try { t.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+  catch { if (talking === t) stopTalk("The microphone isn't available. Allow it for this site and try again."); return; }
+  if (talking !== t) return t.mic.getTracks().forEach((track) => track.stop());
+  t.sound.resume();
+  $("talkState").textContent = "Connecting\u2026";
+  t.ws = new WebSocket(`${location.origin.replace(/^http/, "ws")}/api/setup/talk`);
+  t.ws.binaryType = "arraybuffer";
+  const day = $("testDay").value;
+  t.ws.onopen = () => t.ws.send(JSON.stringify({ number: $("testNumber").value, draft: setup.draft?.id ?? null, ...(day && { when: { day: +day, time: $("testTime").value } }) }));
+  t.ws.onclose = () => { if (talking === t) stopTalk("The test stopped. Check your connection and try again."); };
+  t.ws.onmessage = (e) => { if (talking === t) typeof e.data === "string" ? talkSaid(t, JSON.parse(e.data)) : talkPlay(t, new Int16Array(e.data)); };
+}
+function talkSaid(t, m) {
+  const add = (...e) => $("talked").append(...e);
+  if (m.error) { stopTalk(""); return error(m.error); }
+  if (m.about) add(make("p", { textContent: m.about }));
+  if (m.note) add(make("p", { textContent: m.note }));
+  if (m.did) { t.last = null; add(make("p", { className: "label", textContent: m.did })); }
+  if (m.ready) { $("talkState").textContent = "Listening. Talk when you like."; talkListen(t); }
+  if (m.clear) { t.playing.forEach((s) => s.stop()); t.playing = []; t.until = 0; }
+  if (m.text) {
+    if (t.last?.who !== m.who) {
+      const words = make("p", {});
+      t.last = { who: m.who, words };
+      add(make("article", { className: m.who === "You" ? "" : "blue" }, make("div", { className: "label", textContent: m.who }), words));
+    }
+    t.last.words.textContent += m.text;
+  }
+  if (m.ended) stopTalk(ENDED[m.ended] ?? "Stopped.", true);
+}
+function talkListen(t) {
+  const from = t.sound.createMediaStreamSource(t.mic), step = t.sound.sampleRate / 16000;
+  t.tap = t.sound.createScriptProcessor(2048, 1, 1); // old, but works everywhere and needs no second script
+  t.tap.onaudioprocess = (e) => {
+    if (t.ws.readyState !== 1) return;
+    const heard = e.inputBuffer.getChannelData(0), out = new Int16Array(Math.floor(heard.length / step));
+    if (!t.muted) for (let i = 0; i < out.length; i++) { // muted sends silence, so the other side knows it's still here
+      const a = Math.floor(i * step), b = Math.floor((i + 1) * step);
+      let sum = 0;
+      for (let k = a; k < b; k++) sum += heard[k];
+      out[i] = Math.max(-1, Math.min(1, sum / (b - a || 1))) * 32767;
+    }
+    t.ws.send(out.buffer);
+  };
+  from.connect(t.tap);
+  t.tap.connect(t.sound.destination); // it only runs while connected, and plays nothing
+}
+function talkPlay(t, pcm) {
+  if (!pcm.length) return;
+  const sound = t.sound.createBuffer(1, pcm.length, t.rate || 24000), to = sound.getChannelData(0);
+  for (let i = 0; i < pcm.length; i++) to[i] = pcm[i] / 32768;
+  const s = t.sound.createBufferSource();
+  s.buffer = sound;
+  s.connect(t.sound.destination);
+  const at = Math.max(t.sound.currentTime, t.until);
+  s.start(at);
+  t.until = at + sound.duration;
+  t.playing.push(s);
+  s.onended = () => (t.playing = t.playing.filter((x) => x !== s));
+}
+// Calls from the website (webring.js). While signed in, this page keeps one connection open that says when a
+// visitor is calling. The server picks who gets the call, so this only shows what it's told.
+let standing = null, tries = 0, rings = [], onWeb = null, bell = null;
+const plainTitle = document.title;
+function standBy() {
+  if (standing || $("nav").hidden) return;
+  const s = standing = { ws: new WebSocket(`${location.origin.replace(/^http/, "ws")}/api/screen`) };
+  s.ws.onopen = () => { tries = 0; s.hello = setInterval(() => s.ws.readyState === 1 && s.ws.send("ping"), 25e3); };
+  s.ws.onmessage = (e) => {
+    if (standing !== s || e.data === "pong") return;
+    const m = JSON.parse(e.data);
+    if (m.event === "ring") {
+      const ring = { ...m, until: Date.now() + (m.secs + 3) * 1000 };
+      rings = [...rings.filter((r) => r.id !== m.id), ring];
+      setTimeout(() => stopped(ring, "The ringing stopped."), ring.until - Date.now()); // if the word that it stopped never came
+      if (document.hidden && window.Notification?.permission === "granted") try { ring.alert = new Notification("Website visitor calling", { tag: m.id, body: "Open Front Desk to answer." }); ring.alert.onclick = () => { focus(); ring.alert.close(); }; } catch {}
+      drawWeb();
+    }
+    // Signed out from another device. Every section goes, also one that wouldn't redraw over what's being typed.
+    if (m.event === "signedOut") { s.ws.close(); show(waiting.get() ? "enter" : "start"); }
+    if (m.event === "stop") stopped(rings.find((r) => r.id === m.id), m.why);
+  };
+  s.ws.onclose = () => {
+    clearInterval(s.hello);
+    if (standing !== s) return;
+    standing = null;
+    s.again = setTimeout(standBy, Math.min(60e3, 2e3 * 2 ** tries++));
+  };
+}
+function standDown() {
+  const s = standing;
+  standing = null; rings = [];
+  s?.ws.close();
+  leaveWeb();
+}
+function stopped(ring, why) {
+  if (!ring || !rings.includes(ring)) return;
+  rings = rings.filter((r) => r !== ring);
+  ring.alert?.close();
+  if (!onWeb) onWeb = { over: why };
+  drawWeb();
+}
+// Two short tones every three seconds. A browser only lets a page make sound after a tap or a key on it.
+let chime = null;
+addEventListener("pointerdown", unlock); addEventListener("keydown", unlock);
+function unlock() { chime ??= new (window.AudioContext || window.webkitAudioContext)(); chime.resume(); }
+function ding() {
+  if (chime?.state !== "running") return;
+  for (const [i, hz] of [660, 880].entries()) {
+    const o = chime.createOscillator(), g = chime.createGain(), at = chime.currentTime + i * 0.25;
+    o.frequency.value = hz; g.gain.setValueAtTime(0.25, at); g.gain.exponentialRampToValueAtTime(0.001, at + 0.6);
+    o.connect(g).connect(chime.destination); o.start(at); o.stop(at + 0.6);
+  }
+}
+function drawWeb() {
+  const busy = onWeb && !onWeb.over, ring = !busy && rings[0], on = busy && onWeb.began;
+  $("webCall").hidden = !onWeb && !ring;
+  if (ring && !bell) { ding(); bell = setInterval(() => { ding(); document.title = document.title === plainTitle ? "Website visitor calling" : plainTitle; }, 3e3); }
+  if (!ring && bell) { clearInterval(bell); bell = null; document.title = plainTitle; }
+  $("webState").textContent = ring ? "Calling now" : on ? "You're on a call" : busy ? "Connecting\u2026" : "Website call";
+  $("webSays").textContent = ring ? ring.why || "They asked your assistant for you. If you don't answer, they can leave a message." : busy ? (onWeb.take && !on ? "The assistant is telling them you're joining." : "This part isn't written down.") : onWeb?.over || "";
+  for (const [id, yes] of [["webAnswer", ring], ["webPass", ring], ["webMute", on], ["webHang", busy], ["webClose", onWeb?.over && !ring]]) $(id).hidden = !yes;
+  webClock();
+  drawEnded(); // waits its turn under this card
+}
+function webClock() {
+  const s = onWeb?.began && !onWeb.over && Math.floor((Date.now() - onWeb.began) / 1000);
+  $("webTime").textContent = onWeb?.began && !onWeb.over ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : "";
+}
+setInterval(webClock, 500);
+const answerWeb = () => rings[0] && joinWeb(rings[0]);
+// Answers a ring, or with `take`, takes the call from the assistant, which tells the visitor he's joining.
+async function joinWeb(ring) {
+  if (onWeb && !onWeb.over) return;
+  stopTalk("Stopped.");
+  const t = onWeb = { sound: new (window.AudioContext || window.webkitAudioContext)(), playing: [], until: 0, rate: 16000, take: ring.take };
+  drawWeb();
+  try { t.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+  catch { if (onWeb === t && ring.take) leaveWeb("The microphone isn't available. Allow it for this site, then try again. The assistant still has the call."); else if (onWeb === t) { leaveWeb(); ring.why = "The microphone isn't available. Allow it for this site, then answer again."; drawWeb(); } return; }
+  if (onWeb !== t) return t.mic.getTracks().forEach((track) => track.stop());
+  t.sound.resume();
+  t.ws = new WebSocket(`${location.origin.replace(/^http/, "ws")}/api/calls/${ring.id}/talk?${ring.take ? "take=1" : `round=${ring.round}`}`);
+  t.ws.binaryType = "arraybuffer";
+  t.ws.onclose = () => { if (onWeb === t) leaveWeb(ring.take && !t.began ? "The connection dropped. The assistant still has the call." : "The connection dropped. They can leave a message."); };
+  t.ws.onmessage = (e) => {
+    if (onWeb !== t) return;
+    if (typeof e.data !== "string") return talkPlay(t, new Int16Array(e.data));
+    const m = JSON.parse(e.data);
+    if (m.event === "joined" && ring.take) { hiddenCalls.add(ring.id); drawLive(); } // this card shows it now
+    if (m.event === "joined") { rings = rings.filter((r) => r.id !== ring.id); ring.alert?.close(); t.began = Date.now(); $("webMute").textContent = "Mute"; $("webMute").setAttribute("aria-pressed", "false"); talkListen(t); drawWeb(); }
+    // He's on another website call. This one still rings, so he can answer it once he hangs up there.
+    if (m.event === "ended" && m.still && !ring.take) { leaveWeb(); ring.why = m.why; return drawWeb(); }
+    if (m.event === "ended") { rings = rings.filter((r) => r.id !== ring.id); leaveWeb(m.why || (m.how === "failed" ? "The connection dropped. They can leave a message." : "They hung up.")); }
+  };
+}
+// Ends his side, if he's on one. With `why`, the card stays to say so.
+function leaveWeb(why) {
+  const t = onWeb;
+  onWeb = why ? { over: why } : null;
+  if (t?.sound) {
+    if (t.ws?.readyState === 1) t.ws.send(JSON.stringify({ event: "hangup" }));
+    t.ws?.close();
+    t.mic?.getTracks().forEach((track) => track.stop());
+    t.tap?.disconnect();
+    t.sound.close();
+    if (t.began) setTimeout(() => $("nav").hidden || load(), 1500); // the inbox has it by then
+  }
+  drawWeb();
+}
+$("webAnswer").onclick = answerWeb;
+$("webHang").onclick = () => leaveWeb();
+$("webClose").onclick = () => { onWeb = null; drawWeb(); };
+$("webMute").onclick = () => { onWeb.muted = !onWeb.muted; $("webMute").textContent = onWeb.muted ? "Unmute" : "Mute"; $("webMute").setAttribute("aria-pressed", !!onWeb.muted); };
+$("webPass").onclick = async () => {
+  const ring = rings[0];
+  $("webPass").disabled = true;
+  const r = await ask("POST", `/api/calls/${ring.id}/ring`, { action: "assistant", round: ring.round });
+  $("webPass").disabled = false;
+  if (r.ok) { rings = rings.filter((o) => o.id !== ring.id); ring.alert?.close(); if (onWeb?.over) onWeb = null; } else ring.why = r.error;
+  drawWeb();
+};
+addEventListener("pagehide", () => onWeb?.sound && leaveWeb());
+// The microphone and alerts are asked for ahead of time, so the first call isn't spent on questions.
+async function answerReady() {
+  const mic = await navigator.permissions?.query({ name: "microphone" }).then((p) => p.state, () => "") || "";
+  $("answerNote").textContent = mic === "denied" ? "The microphone is blocked for this site. Allow it in your browser's settings." : mic === "granted" ? `Ready. If a website visitor asks for you, it rings here while Front Desk is open${window.Notification?.permission === "granted" ? "." : ", but with no alert when it's in the background."}` : "If a website visitor asks for you, it rings here while Front Desk is open. Set up allows the microphone and alerts, and plays the ring.";
+  $("answerSet").textContent = mic === "granted" ? "Test the ring" : "Set up";
+}
+$("answerSet").onclick = async () => {
+  unlock();
+  try { (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks().forEach((track) => track.stop()); } catch {}
+  await window.Notification?.requestPermission?.();
+  ding();
+  answerReady();
+};
+const money = (n) => `$${(n / 1e6).toFixed(2)}`;
+const NAMES = {
+  monthlyLimit: (v) => `$${v}`, callsPerDay: (v) => `${v} calls`, minutes: (v) => `${v} minutes`,
+  transcriptDays: (v) => ({ 30: "30 days", 90: "3 months", 182: "6 months", 365: "1 year", 730: "2 years" }[v] || `${v} days`),
+  hidden: (v) => ({ answer: "Answer as usual", voicemail: "Straight to voicemail" }[v]),
+  ringSeconds: (v) => `${v} seconds`,
+};
+// Live words. The server is asked every 2 seconds during a call and every 6 otherwise, only while the
+// page is in view. Each ask stands alone, so a dropped one costs nothing but a moment.
+let onAir = [], watching = false, behind = false, taking = null, refused = null;
+const RINGING_YOU = "Ringing your cell. Answer and press 1. The assistant stays on until you do.";
+const hiddenCalls = new Set();
+// A call that's gone from the answer stays on screen, marked over, until it's closed. A hidden one just goes.
+function heardLive(before, calls) {
+  const now = calls.map((c) => (c.unsure ? before.find((b) => b.id === c.id) : { ...c, started: Date.now() - c.seconds * 1000 })).filter(Boolean);
+  const over = before.filter((b) => !b.mine && !hiddenCalls.has(b.id) && !now.some((c) => c.id === b.id)).map((b) => ({ ...b, ended: b.ended || Date.now() }));
+  return [...now, ...over];
+}
+async function watchLive() {
+  if (watching) return;
+  watching = true;
+  try {
+    while (!document.hidden && !$("nav").hidden) {
+      const r = await ask("GET", "/api/live", undefined, 5e3);
+      if ($("nav").hidden) break; // signed out while it was asking
+      if (r.status === 401) { show(waiting.get() ? "enter" : "start"); break; }
+      behind = !r.ok;
+      if (r.ok) {
+        const was = onAir.filter((c) => !c.ended).length;
+        onAir = heardLive(onAir, [...r.calls, ...(r.yours || []).map((c) => ({ ...c, mine: true, lines: [] }))]);
+        if (onAir.filter((c) => !c.ended).length < was) load(); // the inbox has the finished call
+        endedNow = heardEnded(endedNow, r.ended, noteDrafts);
+        nextThree = r.nextThree;
+      }
+      drawLive();
+      await new Promise((done) => setTimeout(done, onAir.some((c) => !c.ended) ? 2e3 : 6e3));
+    }
+  } finally { watching = false; }
+}
+// "After your call": what the caller still has open, and a note. It comes up by itself when he hangs up, on
+// every screen, until he saves a note or closes it here.
+let endedNow = [], nextThree = 0;
+const closed = new Set(JSON.parse(sessionStorage.getItem("closed") || "[]"));
+// Half an hour later, or when the server can't say, a note he has started keeps its call on screen.
+function heardEnded(before, ended, drafts) {
+  if (!ended) return before;
+  return [...ended, ...before.filter((b) => drafts[b.id]?.text.trim() && !ended.some((c) => c.id === b.id))];
+}
+function closeEnded(id) {
+  closed.add(id);
+  sessionStorage.setItem("closed", JSON.stringify([...closed].slice(-20)));
+  drawEnded();
+}
+function drawEnded() {
+  const c = endedNow.find((e) => !closed.has(e.id)), box = $("ended");
+  box.hidden = !c || !$("live").hidden || !$("webCall").hidden; // a call going on now comes first
+  if (!c) { box.dataset.drawn = ""; return box.replaceChildren(); }
+  const now = JSON.stringify([c, nextThree]);
+  if (box.dataset.drawn === now) return;
+  const same = box.dataset.call === c.id && box.querySelector(".note"); // the box he may be typing in stays put
+  box.dataset.drawn = now;
+  box.dataset.call = c.id;
+  const parts = [make("span", { className: "label", textContent: label({ outcome: "owner", ownerSeconds: c.seconds, outgoing: c.outgoing })[0] }), make("h2", { textContent: c.name || phone(c.from) }),
+    c.requests.length && make("p", { textContent: c.requests.length > 1 ? "Which of these are taken care of?" : "Is this taken care of?" }),
+    ...c.requests.map((m) => make("div", { className: `request ${m.kind === "message" ? "" : "own"}` },
+      make("p", { textContent: m.reason || { voicemail: "Left a voicemail", text: "Sent an attachment" }[m.kind] || "No reason given" }),
+      make("div", { className: "actions" }, button("Done", () => endedAct("PUT", `/api/messages/${m.id}/done`), ""),
+        m.kind !== "text" && !m.remindAt && button(`Email me ${threeOn(nextThree)}`, () => endedAct("PUT", `/api/calls/${m.call}/reminder`, { at: nextThree })),
+        m.remindAt && make("span", { textContent: `Reminder email ${threeOn(m.remindAt)}` }))))].filter(Boolean);
+  const link = make("a", { href: `#${c.conversation}`, textContent: "See the conversation" });
+  if (same) {
+    while (same.previousSibling) same.previousSibling.remove();
+    return same.before(...parts);
+  }
+  const shut = button("Close", () => closeEnded(c.id));
+  box.replaceChildren(...parts, noteRow({ id: c.id, note: null }, { always: true, saved: () => closeEnded(c.id) }), make("div", { className: "row" }, shut, link));
+}
+const endedAct = async (method, path, body) => {
+  await act(method, path, body);
+  const r = await ask("GET", "/api/live", undefined, 5e3);
+  if (r.ok) { endedNow = heardEnded(endedNow, r.ended, noteDrafts); nextThree = r.nextThree; }
+  drawEnded();
+};
+const liveShown = () => onAir.find((c) => !hiddenCalls.has(c.id));
+function drawLive() {
+  const c = liveShown(), words = $("liveWords");
+  $("live").hidden = !c;
+  $("liveShow").hidden = !!c || !onAir.some((o) => !o.ended);
+  drawEnded();
+  if (!c) return words.replaceChildren();
+  if (words.dataset.call !== c.id) { words.dataset.call = c.id; words.replaceChildren(); }
+  const atEnd = words.scrollHeight - words.scrollTop - words.clientHeight < 40; // don't pull back someone reading
+  // Only what changed is touched, so a screen reader doesn't start over.
+  c.lines.forEach((l, i) => {
+    let row = words.children[i];
+    if (!row) words.append((row = make("div", {}, make("b"), make("span"))));
+    const who = l.who === "Assistant" ? "Assistant" : c.name || "Caller";
+    row.className = l.who === "Assistant" ? "blue" : "";
+    if (row.firstChild.textContent !== who) row.firstChild.textContent = who;
+    if (row.lastChild.textContent !== l.text) row.lastChild.textContent = l.text;
+  });
+  while (words.children.length > c.lines.length) words.lastChild.remove();
+  const state = c.mine ? "You're on a call" : c.ended ? "The assistant is off this call" : "Assistant is on the call";
+  if ($("liveState").textContent !== state) $("liveState").textContent = state;
+  $("liveWho").textContent = c.name || phone(c.from || "");
+  $("liveTake").hidden = !!c.ended;
+  $("liveTake").disabled = !!c.ringing || taking === c.id;
+  $("liveTake").textContent = c.mine ? "Hand off to the assistant" : "Take over the call";
+  words.hidden = !!c.mine;
+  $("liveNote").textContent = c.mine ? (behind ? "Lost the connection. This may be out of date." : refused?.id === c.id ? refused.why : "It takes a message for you, and your phone hangs up.") : c.ended ? "The call is in your inbox." : behind ? "Lost the connection. These words may be behind." : c.ringing ? RINGING_YOU : refused?.id === c.id ? refused.why : "Words show up a second or two late.";
+  $("liveHide").textContent = c.ended ? "Close" : "Hide";
+  if (atEnd) words.scrollTop = words.scrollHeight;
+  liveClock();
+}
+function liveClock() {
+  const c = liveShown(), s = c && Math.max(0, Math.round(((c.ended || Date.now()) - c.started) / 1000));
+  $("liveTime").textContent = c ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : "";
+}
+const offFlag = (off) => { $("offFlag").hidden = !off; };
+function showLine(r, mine) {
+  if (mine !== undefined && mine !== asked) return;
+  if (r.status === 401) return show(waiting.get() ? "enter" : "start");
+  if (!r.ok) return lost(r);
+  error();
+  heard.line = heard.answers = Date.now();
+  const { settings: s, costs: c } = r;
+  showAnswers((confirmed = s));
+  $("lineNumber").textContent = r.number ? `${phone(r.number)}. ` : "";
+  $("limit").textContent = `$${s.monthlyLimit} limit`;
+  $("total").textContent = money(c.total);
+  $("bar").value = Math.min(100, c.total / s.monthlyLimit / 1e4);
+  $("parts").replaceChildren(...[["Assistant", c.assistant], ["Phone calls", c.calls], ...(c.texts ? [["Texts you sent", c.texts]] : []), ["Phone number", c.number]].flatMap(([k, v]) => [make("dt", { textContent: k }), make("dd", { textContent: money(v) })]));
+  offFlag(s.off);
+  $("power").className = s.off ? "off" : "";
+  $("powerTitle").textContent = s.off ? "Your line is off" : "Your line is on";
+  $("powerNote").textContent = s.off ? "Callers hear a short message and can leave voicemail. Your cell doesn't ring and the assistant doesn't answer. Twilio still charges a little for these calls. Call back still works."
+    : "Turn it off to stop calls from using assistant time or ringing your cell. Callers can still leave voicemail.";
+  $("powerButton").textContent = s.off ? "Turn line on" : "Turn line off";
+  $("powerButton").className = s.off ? "" : "plain";
+  $("powerButton").onclick = () => save("off", !s.off); // says which way, so a tap on an old page can't flip it back
+  $("webTitle").textContent = s.web ? "Website calls and chats are on" : "Website calls and chats are off";
+  $("webNote").textContent = s.off && s.web ? "Your line is off, so visitors can only leave a message." : s.web ? "Visitors can call your assistant from consult-matt.com, up to 10 times a day, or chat with it by typing, up to 200 replies a day. If they ask for you, your open Front Desk screens ring." : "Visitors can only leave a written message.";
+  $("webButton").textContent = s.web ? "Turn off" : "Turn on";
+  $("webButton").className = "plain";
+  answerReady();
+  $("webButton").onclick = () => save("web", !s.web);
+  $("state").textContent = s.off ? "Off" : { month: "Paused: monthly limit", day: "Paused: daily limit" }[c.paused] || "Assistant ready";
+  $("state").className = c.paused || s.off ? "" : "green";
+  $("stateNote").textContent = s.off ? "The line is off, so no assistant time is being used." : { month: "There's no room left this month for another call at its longest. Calls ring your cell, then go to voicemail, until the 1st or a higher limit.",
+    day: "Today's assistant calls are used up. Calls ring your cell, then go to voicemail, until midnight Central or a higher limit." }[c.paused] || "At a limit, calls ring your cell, then go to voicemail.";
+  $("basis").textContent = `Worked out from Twilio's and Google's list prices on ${r.pricesChecked}, before taxes. The assistant counts at Google's paid price even while Google's billing is off. A call in progress counts at its longest. Your real bills are in Twilio and Google.`;
+  $("today").textContent = `${c.today} so far today. Starts over at midnight Central.`;
+  for (const [name, called] of Object.entries(NAMES)) {
+    const now = s[name], all = r.choices[name].includes(now) ? r.choices[name] : [...r.choices[name], now].sort((a, b) => a - b);
+    if ($(name).options.length !== all.length) $(name).replaceChildren(...all.map((v) => make("option", { value: v, textContent: called(v) })));
+    if (document.activeElement !== $(name)) $(name).value = now; // a list that's open stays as it is
+    $(name).dataset.saved = now;
+  }
+  const list = JSON.stringify(r.blocked);
+  if ($("blocked").dataset.list !== list || !$("blocked").children.length) {
+    $("blocked").dataset.list = list;
+    $("blocked").replaceChildren(...r.blocked.map((b) => make("div", { className: "set" }, make("b", {}, phone(b.number), make("span", { textContent: `Blocked ${day(b.at).replace(/^[TY]/, (c) => c.toLowerCase())}` })),
+      make("button", { type: "button", className: "plain", textContent: "Unblock", ariaLabel: `Unblock ${phone(b.number)}`, onclick: () => busy(async () => changed(await ask("DELETE", "/api/line/blocked", { number: b.number }))) }))));
+  }
+  show(location.hash === "#answers" ? "answers" : "line");
+  // The screen refreshes every 30 seconds. Balances move slower than that.
+  if (location.hash === "#line" && Date.now() - usageAt > 300e3) readUsage();
+}
+// The usage meters (usage.js). Asked for on their own, so a slow answer from Twilio doesn't hold up the screen.
+let usageAsked = 0, usageAt = 0;
+async function readUsage(change) {
+  const mine = ++usageAsked;
+  if (!$("usage").children.length) $("usage").replaceChildren(make("p", { textContent: "Checking…" }));
+  const r = change ? await ask("PUT", "/api/usage", change) : await ask("GET", "/api/usage");
+  if (mine !== usageAsked) return;
+  if (r.status === 401) return load();
+  if (!r.ok) {
+    if (change) return error(r.error); // what was typed stays, to be fixed
+    return $("usage").replaceChildren(make("p", { textContent: `Couldn't check what's used. ${r.error}` }));
+  }
+  if (change) error();
+  usageAt = Date.now();
+  drawUsage(r);
+}
+function drawUsage(r) {
+  // The month's estimate has its own card above.
+  $("usage").replaceChildren(...r.meters.filter((m) => m.id !== "month").map((m) => make("div", {}, make("div", { className: "top" }, make("span", { textContent: m.name }), make("b", { textContent: m.figure })),
+    ...(m.share === null ? [] : [make("progress", { className: "meter", max: 1, value: m.share, ariaLabel: `${m.name}, share used` })]), make("p", { textContent: m.note }))));
+  for (const [kind, limit] of Object.entries(r.limits)) if (document.activeElement !== $(`limit-${kind}`)) $(`limit-${kind}`).value = limit ?? "";
+}
+let confirmed = null; // the settings as the server last gave them
+// Who answers (route.js). Half-typed hours are left alone until the server's own change.
+function showAnswers(s) {
+  $("answersNow").textContent = { ring: "Your cell rings first", assistant: "The assistant answers", only: "Only your cell rings" }[s.answer] + (s.work.on ? ", except at work" : "");
+  $("answersOff").hidden = !s.off;
+  for (const radio of document.querySelectorAll("[name=answer]")) radio.checked = radio.value === s.answer;
+  $("favoritesRing").checked = s.favoritesRing;
+  $("workOn").checked = s.work.on;
+  const hours = JSON.stringify(s.work);
+  if ($("hours").dataset.saved !== hours) {
+    $("hours").dataset.saved = hours;
+    for (const day of $("days").querySelectorAll("input")) day.checked = s.work.days.includes(+day.value);
+    $("workFrom").value = s.work.from;
+    $("workTo").value = s.work.to;
+  }
+  const list = JSON.stringify(s.favorites);
+  if ($("favorites").dataset.list === list && $("favorites").children.length) return;
+  $("favorites").dataset.list = list;
+  $("favorites").replaceChildren(...s.favorites.map((n) => make("div", { className: "set" }, make("b", { textContent: phone(n) }),
+    make("button", { type: "button", className: "plain", textContent: "Remove", ariaLabel: `Remove ${phone(n)}`, onclick: () => busy(async () => changed(await ask("DELETE", "/api/line/favorites", { number: n }))) }))));
+}
+// Shows what the server now has, whether it took the change or not.
+async function changed(r) {
+  asked++;
+  if (r.ok) return showLine(r);
+  if (confirmed) showAnswers(confirmed); // a switch goes back until the server says it changed
+  await load();
+  if (r.status !== 401) error(r.error);
+}
+const save = (name, value, confirm) => busy(async () => {
+  const r = await ask("PUT", "/api/line", { name, value, ...(confirm !== undefined && { confirm }) });
+  $(name)?.blur(); // the line switch is a button, with no list to close
+  if (r.status === 409 && r.deletes !== undefined) {
+    asking = { name, value, deletes: r.deletes };
+    $(name).value = $(name).dataset.saved; // still the saved time until there's a yes
+    const what = `${r.deletes} transcript${r.deletes === 1 ? "" : "s"}`, time = NAMES[name](value);
+    $("confirmTitle").textContent = r.deletes ? `Delete ${what} permanently?` : `Keep transcripts for only ${time}?`;
+    $("confirm").querySelector("strong").hidden = !r.deletes;
+    $("confirmChange").textContent = `${r.deletes ? `${r.deletes === 1 ? "It's" : "They're"} more than ${time} old. ` : "Nothing is that old yet. "}From now on, every transcript is deleted after ${time}.`;
+    $("confirmText").textContent = "They go from search too. Messages stay, and so do the copies already in your email.";
+    $("confirmYes").textContent = r.deletes ? `Delete ${what}` : `Keep for ${time}`;
+    $("confirm").hidden = false;
+    $("confirm").scrollIntoView({ block: "nearest" });
+    return;
+  }
+  closeConfirm();
+  await changed(r);
+});
+function closeConfirm() { asking = null; $("confirm").hidden = true; }
+// Asks for each table in pieces and puts one file together. If any piece fails, there's no file.
+const download = () => busy(async () => {
+  const button = $("download"), file = { madeAt: new Date().toISOString(), timesAre: "milliseconds since 1970, UTC" };
+  button.textContent = "Preparing…";
+  try {
+    const line = await ask("GET", "/api/line");
+    if (!line.ok) return line.status === 401 ? load() : error(line.error);
+    Object.assign(file, { settings: line.settings, blocked: line.blocked });
+    for (const table of ["people", "calls", "messages", "transcript_lines", "reminders", "usage", "topics", "call_topics", "texts", "sent_texts"]) {
+      file[table] = [];
+      for (let after = 0; after !== null;) {
+        const part = await ask("GET", `/api/download/${table}?after=${after}`);
+        if (!part.ok) return part.status === 401 ? load() : error("The download didn't finish. Try again in a minute.");
+        for (const row of part.rows) file[table].push(row);
+        after = part.next;
+      }
+    }
+    const url = URL.createObjectURL(new Blob([JSON.stringify(file, null, 1)], { type: "application/json" }));
+    make("a", { href: url, download: `front-desk-${new Date().toLocaleDateString("en-CA")}.json` }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 60e3);
+  } finally { button.textContent = "Download"; }
+});
+function showDevices(devices) {
+  const when = (t) => new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  $("list").replaceChildren(...devices.map((d) => {
+    const out = make("button", { className: "plain", textContent: "Sign out", ariaLabel: `Sign out ${d.name}`, onclick: () => busy(() => signOut(`/api/devices/${d.id}`)) });
+    return make("li", {}, make("div", {}, make("b", { textContent: d.name }),
+      make("span", { textContent: d.thisOne ? "This device" : `Signed in ${when(d.signedInAt)}, last used ${when(d.lastSeenAt)}` })), out);
+  }));
+  show("devices");
+}
+async function signOut(path) {
+  const r = await ask("DELETE", path);
+  if (!r.ok && r.status !== 401) return error(r.error);
+  await load();
+}
+const send = () => busy(async () => {
+  const r = await ask("POST", "/api/code");
+  if (!r.ok) return error(r.error);
+  waiting.set(true);
+  $("code").value = "";
+  show("enter");
+});
+$("send").onclick = $("again").onclick = send;
+$("everywhere").onclick = () => busy(() => signOut("/api/devices"));
+$("say").oninput = () => { drafts[$("say").dataset.for] = { ...drafts[$("say").dataset.for], body: $("say").value }; keepDrafts(); };
+$("compose").onsubmit = (e) => { e.preventDefault(); busy(sendText); };
+$("enter").onsubmit = (e) => {
+  e.preventDefault();
+  busy(async () => {
+    const r = await ask("POST", "/api/session", { code: $("code").value });
+    if (!r.ok) {
+      if (r.expired) { waiting.set(false); show("start"); }
+      return error(r.error);
+    }
+    waiting.set(false);
+    await load();
+  });
+};
+for (const name of Object.keys(NAMES)) $(name).onchange = () => save(name, name === "hidden" ? $(name).value : +$(name).value);
+$("days").replaceChildren(...["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d, i) => make("label", {}, make("input", { type: "checkbox", value: i }), d)));
+for (const radio of document.querySelectorAll("[name=answer]")) radio.onchange = () => save("answer", radio.value);
+$("favoritesRing").onchange = () => save("favoritesRing", $("favoritesRing").checked);
+// The switch changes only on and off. The days and times change with "Save hours".
+$("workOn").onchange = () => save("work", { ...JSON.parse($("hours").dataset.saved), on: $("workOn").checked });
+$("hours").onsubmit = (e) => {
+  e.preventDefault();
+  const days = [...$("days").querySelectorAll("input:checked")].map((d) => +d.value);
+  save("work", { on: $("workOn").checked, days, from: $("workFrom").value, to: $("workTo").value });
+};
+$("favorite").onsubmit = (e) => {
+  e.preventDefault();
+  busy(async () => {
+    const r = await ask("PUT", "/api/line/favorites", { number: $("favoriteNumber").value });
+    if (r.ok) $("favoriteNumber").value = "";
+    await changed(r);
+  });
+};
+$("confirmYes").onclick = () => save(asking.name, asking.value, asking.deletes);
+$("confirmNo").onclick = () => { closeConfirm(); load(); };
+$("download").onclick = download;
+for (const kind of ["voice", "text"]) $(`limit-${kind}`).onchange = (e) => {
+  const typed = e.target.value.replace(/[\s,]/g, "");
+  readUsage({ kind, limit: typed ? +typed || 0 : null });
+};
+$("block").onsubmit = (e) => {
+  e.preventDefault();
+  busy(async () => {
+    const r = await ask("PUT", "/api/line/blocked", { number: $("blockNumber").value });
+    if (r.ok) $("blockNumber").value = "";
+    await changed(r);
+  });
+};
+$("saveDraft").onclick = () => busy(saveDraft);
+$("publish").onclick = publish;
+for (const id of ["greetingOpen", "greetingClose", "manner", "own", "facts", "questions", "rules"]) $(id).oninput = edited;
+$("groups").oninput = () => { syncGroups(); edited(); };
+for (const b of document.querySelectorAll("[data-panel]")) b.onclick = () => { stopTalk("Stopped."); panel(b.dataset.panel); };
+panel("answers");
+$("addRule").onclick = () => addRule({ name: "", who: { numbers: [] }, then: {} });
+$("addGroup").onclick = () => addRow("groups", groupRow({ name: "", numbers: [] }));
+$("tryDay").replaceChildren(make("option", { value: "", textContent: "Right now" }), ...DAYS.map((d, i) => make("option", { value: i, textContent: d })));
+$("tryDay").onchange = () => ($("tryTime").hidden = !$("tryDay").value);
+$("testDay").replaceChildren(...[...$("tryDay").options].map((o) => o.cloneNode(true)));
+$("testDay").onchange = () => ($("testTime").hidden = !$("testDay").value);
+$("typed").onsubmit = (e) => { e.preventDefault(); busy(testDraft); };
+// Not through busy(): that would disable the button needed to stop.
+$("talkStart").onclick = () => (talking ? stopTalk("Stopped.") : startTalk());
+addEventListener("pagehide", () => stopTalk("Stopped."));
+$("describe").onsubmit = (e) => { e.preventDefault(); busy(describeRule); };
+$("try").onsubmit = (e) => { e.preventDefault(); busy(tryNumber); };
+$("addTopic").onclick = () => { const card = topicCard({}); $("topicList").append(card); card.querySelector("input").focus(); };
+$("addFact").onclick = () => addRow("facts", factRow({ title: "", text: "" }));
+$("addQuestion").onclick = () => addRow("questions", questionRow(""));
+$("q").oninput = () => { clearTimeout(typing); typing = setTimeout(find, 300); };
+for (const b of document.querySelectorAll("[data-filter]")) b.onclick = () => { filter = b.dataset.filter; load(); };
+$("about").onchange = () => { about = $("about").value; load(); };
+onhashchange = () => { stopTalk("Stopped."); audio.pause(); closeConfirm(); error(); $("fix").replaceChildren(); load(); };
+$("liveHide").onclick = () => {
+  const c = liveShown();
+  if (c.ended) onAir = onAir.filter((o) => o !== c);
+  else hiddenCalls.add(c.id);
+  drawLive();
+};
+// The assistant stays on until you press 1, so nothing here can strand the caller.
+$("liveTake").onclick = async () => {
+  const { id, mine, from } = liveShown();
+  if (from?.startsWith("web:")) return joinWeb({ id, take: true }); // no phone in this: he talks from this screen
+  taking = id;
+  refused = null;
+  drawLive();
+  const r = await ask("POST", `/api/calls/${id}/${mine ? "handoff" : "takeover"}`);
+  taking = null;
+  if (r.ok) onAir = mine ? onAir.filter((c) => c.id !== id) : onAir.map((c) => (c.id === id ? { ...c, ringing: true } : c));
+  else refused = { id, why: r.error || "Couldn't do that. The assistant still has the call." };
+  drawLive();
+};
+$("liveShow").onclick = () => { hiddenCalls.clear(); drawLive(); };
+setInterval(liveClock, 1000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("nav").hidden) watchLive(); });
+// New calls show up by themselves while the tab is in view.
+const refresh = () => { if (!document.hidden && !$("nav").hidden) load(); };
+setInterval(refresh, 30e3);
+document.addEventListener("visibilitychange", refresh);
+addEventListener("online", () => load()); // also before sign-in, where nothing else asks again
+load();
+</script>
+</body>
+</html>

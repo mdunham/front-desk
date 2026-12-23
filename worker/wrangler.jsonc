@@ -4,15 +4,23 @@
   "compatibility_date": "2026-06-01",
   "durable_objects": { "bindings": [{ "name": "CALL", "class_name": "Call" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Call"] }],
+  "d1_databases": [{ "binding": "DB", "database_name": "frontdesk", "database_id": "9b683f7d-3639-47c2-b7f4-34615a21c35b" }],
+  "triggers": { "crons": ["* * * * *"] }, // every minute: sends due reminders, deletes what is too old to keep
   "observability": { "enabled": true },
+  "preview_urls": false, // uploading would otherwise put older versions at public addresses
   "vars": {
     "GEMINI_MODEL": "gemini-live-1",
-    "VOICE": "Kore",
+    "TEXT_MODEL": "gemini-3.5-flash-lite", // fills in a caller rule from a description
+    "VOICE": "en-us-varo",
     "RING_ME_SECONDS": "18",
     "PAUSE_MS": "500",
+    "TEXTING": "off", // "on" once Twilio approves texting registration (plan 6.3)
+    // Where these four start. Once changed on the Business line screen, the screen wins.
+    "MONTHLY_LIMIT": "20",
     "MAX_MINUTES": "6",
-    "MAX_CALLS_PER_DAY": "60"
+    "MAX_CALLS_PER_DAY": "60",
+    "TRANSCRIPT_DAYS": "365"
   }
   // Private values are never stored here. "npm run setup" asks for them:
-  // GEMINI_API_KEY, TWILIO_AUTH_TOKEN, OWNER_CELL, OWNER_EMAIL, RESEND_API_KEY, RESEND_FROM
+  // GEMINI_API_KEY, TWILIO_AUTH_TOKEN, TWILIO_ACCOUNT_SID, TWILIO_API_KEY_SID, TWILIO_API_KEY_SECRET, OWNER_CELL, OWNER_EMAIL, RESEND_API_KEY, RESEND_FROM
 }

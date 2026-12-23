@@ -5,9 +5,10 @@
   "type": "module",
   "scripts": {
     "setup": "node setup.mjs",
-    "deploy": "wrangler deploy",
+    "deploy": "wrangler d1 migrations apply DB --remote && wrangler deploy",
     "logs": "wrangler tail",
-    "test": "node test/run.mjs"
+    "test": "node test/order.mjs && node test/run.mjs && node test/pretend.mjs && node test/page.mjs",
+    "call": "node pretend-twilio/run.mjs"
   },
   "devDependencies": { "wrangler": "^4.100.0", "ws": "^8.18.0" }
 }

@@ -16,7 +16,7 @@ An automated phone assistant for Consult Matt. It answers your Twilio number, ta
 
    Paste each private value when asked. Never put them in a file, a chat or GitHub.
 4. In the Twilio console, open your number. Under Voice, set:
-   - **A call comes in**: Webhook, POST, `https://YOUR-ADDRESS.workers.dev/voice`
+   - **A call comes in**: Webhook, POST, `https://fd.consult-matt.com/voice`
    - **Primary handler fails**: a TwiML Bin containing `<Response><Dial>YOUR CELL</Dial></Response>`, so calls still reach you if Cloudflare is down.
 5. Set a spending alert in both Twilio and Google.
 6. Call it.
@@ -28,7 +28,9 @@ Your cell rings first, showing your business number. Save that number as a conta
 - Press **1** to take the call.
 - Press **2**, hang up or ignore it, and the assistant takes over.
 
-Set `RING_ME_SECONDS` in `wrangler.jsonc` to 0 when you want the assistant to answer right away.
+While the assistant is talking, a caller can press **0** to ring your cell.
+
+To have the assistant answer right away, or only your cell ring, use **Who answers** on the Business line screen.
 
 ## Try to break it
 
@@ -37,14 +39,14 @@ Call at least 10 times before you give anyone the number. Check that it:
 - says it's automated
 - reads your name and number back correctly
 - stops when you talk over it
-- rings your cell when you say "talk to a person"
+- rings your cell when you say "talk to a person" or press 0
 - plays the Cottonwood demo when you ask for one
 - refuses a card number
 - tells you to get out and call 911 if you say you smell gas (tell it that you're testing afterward)
 
 ## Change what it says
 
-Edit `src/profile.js`, then run `npm run deploy`. Voice, call length and daily call limit are in `wrangler.jsonc`.
+Use the Assistant screen. `docs/guide/setting-up-the-assistant.md` has worked examples. `src/profile.js` holds only the built-in setup, used until a version is published. Limits, blocked numbers and how long transcripts are kept are on the web app's Business line screen.
 
 ## Make it feel quick
 
@@ -56,8 +58,12 @@ Each call email shows the reply delay. Aim for about 1 second typical.
 
 ## Good to know
 
-- Call notes and transcripts go to your email. The program itself forgets a call after an hour. Workers logs show errors, not conversations.
+- "Remind me at 3" on an open request emails you once at the next 3 PM Central. Nothing is sent unless you press it.
+- Call notes and transcripts go to your email and to the database, which keeps transcripts for a year (or what you pick on the Business line screen). If the database is down, calls carry on and are saved when it's back, for up to three days. Workers logs show errors, not conversations.
+- Sign in at https://fd.consult-matt.com with a code sent to `OWNER_EMAIL`. A device stays signed in until it goes 90 days unused, and you can sign out one device or all of them.
+- "Call back" on a conversation rings your cell. Press 1 and it calls them from your business number. A call back ends at 30 minutes.
+- At most 20 sign-in codes go out a day, 8 to one visitor, so a stranger can't flood your inbox. If a stranger uses them all up, signed-in devices keep working. To sign in on a new one that day, run `npx wrangler d1 execute DB --remote --command "DELETE FROM sign_in_codes"` in this folder.
 - No audio is recorded unless a caller leaves a voicemail.
-- It never sends texts. That needs carrier registration first.
+- It never sends texts by itself. Matthew can send one from the website once carrier registration is approved and `TEXTING` is on.
 - `npm test` runs pretend calls with no accounts. `npm run logs` shows live errors.
 - If calls cut out on Cloudflare's free plan, check the logs for a CPU limit. The $5 a month plan raises it.
