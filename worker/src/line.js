@@ -150,7 +150,7 @@ const methods = {
   // while he's on, so a call that vanished holds him for a minute at most.
   webTalk(sql, env, id, now = Date.now()) {
     sql.exec("DELETE FROM talking WHERE until < ?", now);
-    if (sql.exec("SELECT 1 FROM talking WHERE id <> ?", id).toArray().length) return { why: "You're already on another website call. Hang up there first." };
+    if (sql.exec("SELECT 1 FROM talking WHERE id <> ?", id).toArray().length) return { other: true, why: "You're already on another website call. Hang up there first." };
     sql.exec("INSERT INTO talking (id, until) VALUES (?1, ?2) ON CONFLICT DO UPDATE SET until = ?2", id, now + 60e3);
     return { ok: true };
   },

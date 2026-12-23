@@ -11,6 +11,7 @@ registerHooks({
     : url.endsWith(".html") ? { format: "module", shortCircuit: true, source: "export default ''" } : next(url, from),
 });
 const { default: worker, Call } = await import("../src/index.js");
+const { joinOwner } = await import("../src/webring.js");
 
 let fails = 0;
 const ok = (n, c, x = "") => { console.log(c ? "PASS" : "FAIL", n, c ? "" : x); if (!c) fails++; };
@@ -29,11 +30,11 @@ let voices = 0;
 globalThis.fetch = async () => { voices++; return { status: 101, webSocket: socket() }; };
 
 const TOKEN = "test-token", SID = "CA" + "1".repeat(32), FROM = "+16205550111";
-function world({ claim = async () => ({ minutes: 6 }), stored = {} } = {}) {
+function world({ claim = async () => ({ minutes: 6 }), stored = {}, settled = async () => ({}) } = {}) {
   const kept = new Map(Object.entries(stored)), env = { TWILIO_AUTH_TOKEN: TOKEN, MAX_MINUTES: "6", OWNER_CELL: "+16205550123", VOICE: "v", GEMINI_MODEL: "m", GEMINI_API_KEY: "k", GEMINI_URL: "http://voice.test" };
   const storage = { get: async (k) => kept.get(k), put: async (k, v) => void kept.set(k, v), delete: async (k) => void kept.delete(k), getAlarm: async () => 1, setAlarm: async () => {} };
   const call = new Call({ storage, waitUntil: (p) => void Promise.resolve(p).catch(() => {}) }, env);
-  const settings = { line: async (method) => (method === "claim" ? claim(call) : {}) };
+  const settings = { line: async (method) => (method === "claim" ? claim(call) : settled(method)), tellScreens: async () => 0 };
   env.CALL = { idFromName: (n) => n, get: (n) => (n === SID ? call : settings) };
   const post = async (path, more) => {
     const p = { CallSid: SID, From: FROM, To: "+16205550999", CallStatus: "in-progress", ...more }, url = "http://desk.test" + path;
@@ -142,6 +143,28 @@ let found;
 w.call.setup = () => new Promise((r) => (found = r));
 s = await lasts(w, async (w) => { await w.call.warm(FROM, 6); setTimeout(() => found({ ...PLAN, minutes: 3 }), 20e3); });
 ok("order: a rule found late still shortens the call", s === 210, s);
+
+// Matthew is on a website call, and his hold on being on one call at a time can't be renewed. It lapses after 60
+// seconds, and then he could answer another visitor, so this call has to be over by then.
+const talks = async (renewal) => {
+  let asked = 0;
+  w = world({ settled: async (method) => (method !== "webTalk" ? {} : asked++ ? renewal() : { ok: true }), stored: { rec: { id: SID, startedAt: 1 } } });
+  const { ring } = await w.call.referee({ type: "ring", key: "web", next: "voicemail", secs: 30 });
+  Object.assign(w.call, { web: true, calling: { id: SID, round: ring.round } });
+  mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: Date.now() });
+  await joinOwner(w.call, "laptop", ring.round);
+  let s = 0;
+  while (!w.call.gone && s < 120) { w.call.frameAt = w.call.ownerFrameAt = Date.now(); mock.timers.tick(1000); s++; await settle(); }
+  mock.timers.reset();
+  clearInterval(w.call.joined);
+  return s;
+};
+s = await talks(async () => ({ ok: true }));
+ok("order: a website call you're on goes on while the hold is renewed", s === 120 && !!w.call.owner, s);
+s = await talks(async () => { throw new Error("down"); });
+ok("order: it ends before a hold that can't be renewed lapses", s > 40 && s < 55, s);
+s = await talks(async () => ({ other: true, why: "On another." }));
+ok("order: it ends at once if another call holds you", s <= 11, s);
 
 console.error = quiet;
 console.log(fails ? `\n${fails} failed` : "\nAll passed");

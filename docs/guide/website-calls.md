@@ -52,7 +52,7 @@ Every signed-in Front Desk page keeps one connection open that says when a visit
 
 **Asking for Matthew** during the call rings the open screens for the usual ring time. If he doesn't answer, or presses **Can't talk now**, the visitor gets the message form. With no screen open, the assistant says he can't be connected and takes a message. His cell never rings for these, because that takes Twilio.
 
-**One at a time.** Matthew can be on one website call at a time, whichever pages or devices he has open. Two would both hear him. The server keeps this, not the page: a second Answer or Take over is refused with "You're already on another website call", and that visitor keeps ringing or stays with the assistant.
+**One at a time.** Matthew can be on one website call at a time, whichever pages or devices he has open. Two would both hear him. The server keeps this, not the page: a second Answer or Take over is refused with "You're already on another website call", and that visitor keeps ringing or stays with the assistant. The hold is renewed every 10 seconds while he talks. If it can't be renewed for 45, his call ends and the visitor can leave a message, because after 60 another visitor could be put through to him.
 
 **Taking over.** A website call shows as a live call with its words, like a phone call, and nothing rings. **Take over the call** connects Matthew from the page he's on, a phone's browser too. There is no cell and no key to press:
 

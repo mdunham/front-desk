@@ -158,7 +158,14 @@ async function join(call, by, round, take) {
 function bridge(call, server) {
   call.owner = server;
   const began = (call.frameAt = call.ownerFrameAt = Date.now());
-  let bytes = 0, held = began;
+  let bytes = 0, held = began, asked = began;
+  // Keeps his hold on being on one call. It lasts 60 seconds from the last time it was renewed, so without word for
+  // 45 this call ends, before another could be answered and both visitors heard him.
+  const renew = async (now) => {
+    const { ok, other } = await holdHim(call, (await call.record()).id);
+    if (ok) held = now;
+    if (other) await leave(call, "failed");
+  };
   server.addEventListener("message", (e) => {
     if (typeof e.data === "string") return void (/"hangup"/.test(e.data) && leave(call, "owner"));
     call.ownerFrameAt = Date.now();
@@ -169,8 +176,8 @@ function bridge(call, server) {
   for (const how of ["close", "error"]) server.addEventListener(how, () => leave(call, "failed"));
   call.joined = setInterval(() => {
     const now = Date.now();
-    if (now - held > 20e3) { held = now; call.ctx.waitUntil(call.record().then(({ id }) => holdHim(call, id))); }
-    if (now - call.ownerFrameAt > SILENT) leave(call, "failed");
+    if (now - asked >= 10e3) { asked = now; call.ctx.waitUntil(renew(now)); }
+    if (now - call.ownerFrameAt > SILENT || now - held > 45e3) leave(call, "failed");
     else if (now - call.frameAt > SILENT || now - began > OWNER_MINUTES * 60e3) leave(call, "owner");
   }, 1000);
   call.toVisitor({ event: "clear" });
