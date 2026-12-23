@@ -7,7 +7,7 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 
 ## Waiting on Matthew
 
-- [ ] Release (PR 39: phases 2, 5 and 7, with parts of 1, 3, 4 and 6): get a go from Astra's phase check, then merge. Codex reviewed it twice on Dec 22 and found three problems (issues 53, 54 and 56), all fixed. On GitHub it only reviews code and gives no go or no-go, so Matthew runs the phase-check prompt himself in Codex.
+- [ ] Release (PR 39: phases 2, 5, 7 and 8, with parts of 1, 3, 4 and 6): don't merge yet. Astra 6.3 ran the phase check in Codex on Matthew's laptop on Dec 23 (main ebe257e) and said no-go, with eight findings. The two worst are fixed: an old website call key could start the paid voice, and two website visitors could both hear Matthew. The other six are being fixed next, then the check runs again.
 - [ ] Upgrade Twilio (auto-recharge off) and buy one 620 number. Set "A call comes in" to POST `https://fd.consult-matt.com/voice`. Also set "Call status changes" to POST `https://fd.consult-matt.com/status`, so a hang-up ends the call everywhere. And "A message comes in" to POST `https://fd.consult-matt.com/sms`.
 - [ ] Then run the five calls in `docs/phase-1-test.md`.
 - [ ] For 6.3: finish texting registration (A2P 10DLC) and say when it's approved. Sending is built but off (`TEXTING` in `worker/wrangler.jsonc`).
@@ -15,7 +15,7 @@ Keep this under 60 lines. Replace old lines instead of adding to them.
 - [ ] For 2.7: connect Cloudflare to GitHub once. Unverified whether the GitHub billing lock affects Cloudflare's builds. Before using collect calls: a prepaid account with the calling service, automatic refill off.
 
 ## Needs a real phone
-Nothing here has taken a real call yet.
+No phone call through Twilio has been tried yet. Website calls have worked for real (Matthew, Dec 22 and 23).
 - [ ] After your call (4.2): take a call on your cell, let the caller hang up first (then try again hanging up yourself), then open the app and the website. Both should ask about that caller and take a note. Save it on one, and check it goes from the other. App file: `android-app/front-desk-notes.apk` in the project files.
 - [ ] Who answers (4.5, on Business line, web and app): try each of the three choices with a call from another phone, set work hours around now, and add that phone as a favorite. App file: `android-app/front-desk-4.5.apk` in the project files; its screen has only been built, not opened.
 - [ ] Take over (7.2): while the assistant is on a call, tap "Take over the call", answer your cell and press 1. The caller should hear "Matthew is joining" and then you. Then try it without pressing 1: the assistant should carry on. Hand off (7.3): while on a call on your cell, tap "Hand off to the assistant" (website or app); your phone should drop and the caller hear it offer to take a message. Try it on a call you took over too.
@@ -46,7 +46,7 @@ Nothing here has taken a real call yet.
 
 - Address: https://fd.consult-matt.com (Twilio webhook: POST `/voice`). It answers from outside; live audio through it is unproven. Fallback: https://frontdesk.md-inventory.workers.dev.
 - DNS stays at Hostinger. `fd` points at the Pages project `frontdesk-door`, whose only code is `worker/door/_worker.js`.
-- The Worker there runs `main` at 40cdfb4 (through 8.7, version b7f49dc2, migrations 0001 to 0014 applied, Dec 22). Not uploaded yet: a chat no longer saves the same message twice. Not yet proven there: a call saving to the live database, or a real call back.
+- The Worker there runs `main` at 40cdfb4 (through 8.7, version b7f49dc2, migrations 0001 to 0014 applied, Dec 22). Not uploaded yet: a chat no longer saves the same message twice, and Astra's two urgent website call fixes (no migration or new secret). Not yet proven there: a call saving to the live database, or a real call back.
 - To upload (manual until plan 2.7; Matthew has said to do it without asking): run `npm test`, then from a clean copy of `main`, `cd worker && npm ci && npm run deploy` on a computer signed in with `npx wrangler login`. It applies new migrations first and keeps the secrets. Voice samples aren't uploaded: the Worker reads them from `main` on GitHub, so they stop playing if the repository is made private.
 
 ## Learned the hard way

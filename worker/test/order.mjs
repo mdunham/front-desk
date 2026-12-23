@@ -73,6 +73,14 @@ ok("order: if the assistant can't be reached, the caller gets voicemail", /<Reco
 await settle();
 ok("order: and the money set aside is given back", w.kept.get("rec")?.voiceCost === 0, JSON.stringify(w.kept.get("rec")));
 
+// The key to a call's audio line never expires, so an old one must not start a voice nobody counted.
+for (const [when, stored] of [["the call is forgotten", {}], ["the assistant's turn is over", { minutes: 6, outcome: "done", rec: { id: SID, from: FROM } }]]) {
+  w = world({ stored });
+  voices = 0; line = null;
+  const r = await w.call.fetch(new Request("http://desk.test/media"));
+  ok(`order: an old key is refused once ${when}`, r.status === 409 && !line && voices === 0, `${r.status} ${voices}`);
+}
+
 // The assistant starts too slowly, so the caller is sent on. The start finishes afterwards.
 w = world({ stored: { plan: PLAN } });
 let read;

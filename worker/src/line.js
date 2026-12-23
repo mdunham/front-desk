@@ -146,6 +146,15 @@ const methods = {
     sql.exec("INSERT INTO costs (call_id, month, day, assistant) VALUES (?, ?, ?, ?)", id, month, day, most);
     return {};
   },
+  // Matthew can be on one website call at a time, whichever screens he has open. Two would both hear him. Renewed
+  // while he's on, so a call that vanished holds him for a minute at most.
+  webTalk(sql, env, id, now = Date.now()) {
+    sql.exec("DELETE FROM talking WHERE until < ?", now);
+    if (sql.exec("SELECT 1 FROM talking WHERE id <> ?", id).toArray().length) return { why: "You're already on another website call. Hang up there first." };
+    sql.exec("INSERT INTO talking (id, until) VALUES (?1, ?2) ON CONFLICT DO UPDATE SET until = ?2", id, now + 60e3);
+    return { ok: true };
+  },
+  webTalkOver(sql, env, id) { sql.exec("DELETE FROM talking WHERE id = ?", id); },
   webOver(sql, env, id, now = Date.now()) { sql.exec("UPDATE web SET until = min(until, ?) WHERE id = ?", now, id); },
   // Room for the assistant to take a call Matthew hands to it (handoff.js), on top of any time the call has had.
   handoff(sql, env, id, most, now = Date.now()) {
@@ -304,6 +313,7 @@ export function runLine(sql, env, method, args) {
     CREATE TABLE IF NOT EXISTS accepted (call_id TEXT PRIMARY KEY, month TEXT NOT NULL, day TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS google (day TEXT NOT NULL, kind TEXT NOT NULL, used INTEGER NOT NULL, over_at INTEGER, PRIMARY KEY (day, kind));
     CREATE TABLE IF NOT EXISTS web (id TEXT PRIMARY KEY, visitor TEXT NOT NULL, day TEXT NOT NULL, until INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS talking (id TEXT PRIMARY KEY, until INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS chats (id TEXT PRIMARY KEY, visitor TEXT NOT NULL, day TEXT NOT NULL, replies INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS blocked (number TEXT PRIMARY KEY, at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS costs (call_id TEXT PRIMARY KEY, month TEXT NOT NULL, day TEXT NOT NULL, started INTEGER NOT NULL DEFAULT 0, phone INTEGER NOT NULL DEFAULT 0, assistant INTEGER NOT NULL DEFAULT 0);

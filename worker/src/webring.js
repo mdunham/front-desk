@@ -112,18 +112,34 @@ export async function leave(call, how) {
   say(call.owner || call.joining?.server, { event: "ended", how });
   clearTimeout(call.joining?.timer);
   call.joining = null;
+  letGo(call);
   await call.referee({ type: "hangup" }); // no late tap gets it, and his time on the call is kept
   const { outcome, endedAt } = await call.record();
   // They wanted a person and didn't get one.
   if (outcome !== "owner" && (asked || !endedAt)) await call.save({ endedAt: Date.now(), ...(asked && { outcome: "missed" }) });
 }
 
+// Lets Matthew take another website call, once nothing here has him or is about to.
+function letGo(call) {
+  if (call.trying || call.joining || (call.owner && !call.gone)) return;
+  call.ctx.waitUntil(call.record().then(({ id }) => soon(line(call.env, "webTalkOver", id))));
+}
+const holdHim = (call, id) => soon(line(call.env, "webTalk", id), { why: "Something went wrong. Try again." });
+
 // Matthew's browser, connecting because he pressed Answer or Take over. The first one here has the call.
-export async function joinOwner(call, by, round, take) {
+export async function joinOwner(call, ...how) {
+  call.trying = (call.trying || 0) + 1;
+  try { return await join(call, ...how); }
+  finally { call.trying--; letGo(call); }
+}
+async function join(call, by, round, take) {
   const [client, server] = Object.values(new WebSocketPair()), page = new Response(null, { status: 101, webSocket: client });
   server.accept();
   server.binaryType = "arraybuffer";
-  const { id } = await call.record(), no = (why) => { try { server.send(JSON.stringify({ event: "ended", why })); server.close(1000, "done"); } catch {} return page; };
+  const { id } = await call.record(), no = (why, still) => { try { server.send(JSON.stringify({ event: "ended", why, still })); server.close(1000, "done"); } catch {} return page; };
+  // One website call at a time, or two visitors would hear him. If that can't be checked, he isn't joined.
+  const { why } = await holdHim(call, id);
+  if (why) return no(why, true);
   if (take && !call.calling) {
     if (!call.gone && (call.owner || call.joining)) return no("Answered on another device.");
     if (!call.web || !call.answered || call.over || call.leaving || call.gone) return no("The assistant is off that call now.");
@@ -142,7 +158,7 @@ export async function joinOwner(call, by, round, take) {
 function bridge(call, server) {
   call.owner = server;
   const began = (call.frameAt = call.ownerFrameAt = Date.now());
-  let bytes = 0;
+  let bytes = 0, held = began;
   server.addEventListener("message", (e) => {
     if (typeof e.data === "string") return void (/"hangup"/.test(e.data) && leave(call, "owner"));
     call.ownerFrameAt = Date.now();
@@ -153,6 +169,7 @@ function bridge(call, server) {
   for (const how of ["close", "error"]) server.addEventListener(how, () => leave(call, "failed"));
   call.joined = setInterval(() => {
     const now = Date.now();
+    if (now - held > 20e3) { held = now; call.ctx.waitUntil(call.record().then(({ id }) => holdHim(call, id))); }
     if (now - call.ownerFrameAt > SILENT) leave(call, "failed");
     else if (now - call.frameAt > SILENT || now - began > OWNER_MINUTES * 60e3) leave(call, "owner");
   }, 1000);
@@ -168,6 +185,7 @@ function takeOver(call, server, by) {
     if (call.joining !== joining) return;
     clearTimeout(joining.timer);
     call.joining = null;
+    letGo(call);
     if (!call.over) call.tell("Matthew couldn't join after all. Say so in one short sentence, and carry on helping.");
   };
   server.addEventListener("message", (e) => typeof e.data === "string" && /"hangup"/.test(e.data) && away());
