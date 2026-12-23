@@ -52,6 +52,8 @@ Every signed-in Front Desk page keeps one connection open that says when a visit
 
 **Asking for Matthew** during the call rings the open screens for the usual ring time. If he doesn't answer, or presses **Can't talk now**, the visitor gets the message form. With no screen open, the assistant says he can't be connected and takes a message. His cell never rings for these, because that takes Twilio.
 
+**One at a time.** Matthew can be on one website call at a time, whichever pages or devices he has open. Two would both hear him. The server keeps this, not the page: a second Answer or Take over is refused with "You're already on another website call", and that visitor keeps ringing or stays with the assistant. The hold is renewed every 10 seconds while he talks. If it can't be renewed for 45, his call ends and the visitor can leave a message, because after 60 another visitor could be put through to him.
+
 **Taking over.** A website call shows as a live call with its words, like a phone call, and nothing rings. **Take over the call** connects Matthew from the page he's on, a phone's browser too. There is no cell and no key to press:
 
 1. His browser connects with the microphone. The assistant stops and says he's joining.
@@ -94,7 +96,7 @@ Everything else on that connection uses the same messages Twilio uses ("clear", 
 |---|---|
 | `GET /call` | The page |
 | `POST /web/call` | Counts the visitor, saves the call, checks everything below, and starts the voice. Gives back the way in, or why nobody can talk |
-| `/media/<call>/<code>` | The live sound. The code is made the same way as for a phone call, and works only for that call. It is refused unless the checks passed and the voice was started, so a visitor who may only leave a message can't talk |
+| `/media/<call>/<code>` | The live sound. The code is made the same way as for a phone call, and works only for that call. The code itself doesn't expire, so the server refuses it once the assistant's turn is over or the call is forgotten. It is refused unless the checks passed and the voice was started, so a visitor who may only leave a message can't talk |
 | `POST /web/chat` | One typed message and the assistant's reply. The first starts the chat and gives back its key |
 | `POST /web/message` | A written message, one for each call |
 | `/api/screen` | A signed-in page waiting for calls. Closed when that device is signed out |

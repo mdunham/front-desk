@@ -139,6 +139,18 @@ export async function webCallTests({ BASE, ok, emails, sql, seen, script }) {
   c = await until(`SELECT outcome FROM calls WHERE id = '${way.id}'`, (c) => c?.outcome === "missed");
   ok("web ring: and it counts as missed", c?.outcome === "missed", x(c));
 
+  // One website call at a time, or both visitors would hear him.
+  ({ way, v, rung } = await call());
+  const other = await call();
+  won = await answer(way.id, rung.round); await wait(300);
+  let second = await answer(other.way.id, other.rung.round); await wait(300);
+  const heardBefore = other.v.bytes; second.w.send(Buffer.alloc(1280)); await wait(200);
+  ok("web ring: he can't answer a second visitor while he's on with the first, and it keeps ringing", won.said[0]?.event === "joined" && /already on another/.test(second.said[0]?.why) && second.said[0].still && other.v.bytes === heardBefore && !ended(other.v) && !ended(v), x([won.said, second.said]));
+  won.w.send(x({ event: "hangup" })); await wait(500);
+  second = await answer(other.way.id, other.rung.round); await wait(300);
+  ok("web ring: once he hangs up, he can answer the other", second.said[0]?.event === "joined", x(second.said));
+  second.w.send(x({ event: "hangup" })); await wait(400);
+
   // He can't talk, or doesn't answer.
   ({ way, v, rung } = await call());
   const passed = await go("POST", `/api/calls/${way.id}/ring`, { action: "assistant", round: rung.round }); await wait(400);

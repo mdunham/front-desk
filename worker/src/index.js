@@ -437,6 +437,9 @@ export class Call extends DurableObject {
     // A visitor who was turned away also holds a way in, for a written message. Only a call whose limits were
     // checked has a voice started, so without one no sound is taken.
     if (isWeb(from) && !this.queue) return new Response("no", { status: 409 });
+    // The way in never expires, but the call does. Without a voice running, only a call that was given its time and
+    // hasn't had it yet may start one (this object can restart in between). A forgotten call has neither.
+    if (!this.queue && (!minutes || (await this.ctx.storage.get("outcome")))) return new Response("no", { status: 409 });
     this.minutes ??= minutes;
     const [client, server] = Object.values(new WebSocketPair());
     server.accept();
