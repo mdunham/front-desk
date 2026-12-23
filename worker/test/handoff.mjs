@@ -69,6 +69,7 @@ export async function handOffTests({ BASE, ok, sql, post, mk, placed, twilio, ho
   ok("hand off: a late tap from another device doesn't move them again", r.status === 409 && placed.length === n, JSON.stringify(r));
   seen().ws.send(Buffer.from(JSON.stringify({ serverContent: { inputTranscription: { text: "Tell him Joe called." } } })));
   await wait(400);
+  w.send(JSON.stringify({ event: "stop" })); // the caller hangs up
   w.close();
   await wait(800);
   v = await post("/after", p);

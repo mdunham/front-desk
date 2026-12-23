@@ -7,7 +7,7 @@ import { screens, openScreens, passOn, startAssistant, afterAssistant, leave, jo
 import { api, webPage, visitorPage, forgetOldSignIns } from "./signin.js";
 import { sendReminders } from "./reminders.js";
 import { callBackTwiml } from "./callback.js";
-import { takeOverTwiml } from "./takeover.js";
+import { stopTakeOver, takeOverTwiml } from "./takeover.js";
 import { handedPlan, marks, HANDOFF_MINUTES } from "./handoff.js";
 import { line, runLine, pausedEmail } from "./line.js";
 import { phoneCost, reportedCost, guessedCost } from "./prices.js";
@@ -128,6 +128,8 @@ export default {
       return r;
     };
     const ringCell = (say) => ringOwner(env, to, sid, url.pathname, say);
+    // Whether the caller is blocked or the line is off. Asked twice, because without it nothing may ring.
+    const arrive = async () => { const r = await ask("arrive", from, to); return "blocked" in r ? r : ask("arrive", from, to); };
     const gone = () => p.get("CallStatus") === "completed";
     const dialed = () => ({ endedAt: Date.now(), ownerSeconds: +p.get("DialCallDuration") || 0 });
 
@@ -160,13 +162,15 @@ export default {
         .catch((e) => void console.error("setup", e.message));
       // "A" means the caller's own phone company vouches for the number. Shown, never trusted.
       const verified = p.get("StirVerstat") === "TN-Validation-Passed-A";
-      const [, caller, plan] = await Promise.all([save(verified ? { verified } : {}), ask("arrive", from, to), picked]); // saved before anything else can fail
+      const [, caller, plan] = await Promise.all([save(verified ? { verified } : {}), arrive(), picked]); // saved before anything else can fail
       // A transferred call that your cell forwards straight back would loop forever. Send it to voicemail.
       if (from === to) return twiml(voicemail());
       // Blocked callers never ring Matthew or cost assistant time, but someone blocked by mistake can still leave word.
       if (caller.blocked) { save({ blocked: true }); return twiml(voicemail(true)); }
       // Matthew switched the line off: a message and voicemail. Nothing rings and no assistant time starts.
       if (caller.off) return twiml(voicemail());
+      // The settings can't be read, so there's no telling if he blocked them or switched the line off.
+      if (!("blocked" in caller)) return twiml(voicemail());
       if (plan?.version) save({ version: plan.version, rule: plan.rule, ...(plan.topic && { ruleTopic: plan.topic }) });
       if (plan?.answer === "voicemail") return twiml(ruleVoicemail());
       // A caller rule's choice wins over Matthew's usual one (route.js). If his can't be read, the upload's applies.
@@ -227,6 +231,8 @@ export default {
       if (how === "done") return twiml("<Hangup/>");
       // A collect call that wasn't accepted. 0 still tries Matthew.
       if (how === "collect" || how === "limit") return twiml(ruleVoicemail());
+      // His cell may still be ringing because he tapped Take over. That stops first, so he isn't rung twice.
+      await within(4000, stopTakeOver(env, call())).catch((e) => console.error("take over", e.message));
       return twiml(await ringCell(how === "transfer" ? "Connecting you now." : "Sorry, I'm having trouble. Let me ring Matthew."));
     }
     if (url.pathname === "/dialed") {
@@ -272,8 +278,9 @@ export class Call extends DurableObject {
     const before = await this.ctx.storage.get("ring"), r = decide(before, event, Date.now());
     if (r.ring) await this.ctx.storage.put("ring", r.ring);
     if (!(await this.ctx.storage.getAlarm())) await this.ctx.storage.setAlarm(Date.now() + KEEP);
-    // A caller who hung up before the audio line opened leaves no voice running.
-    if (event.type === "hangup" && this.queue && !this.twilio) this.finish("done");
+    // A caller who hung up leaves no voice running, whether or not the audio line opened or has closed yet. A website
+    // call has already ended its own by now (webring.js).
+    if (event.type === "hangup" && this.queue && !(this.web && this.twilio)) this.finish("done");
     if (event.type === "hangup") await this.ownerOff(before).catch((e) => console.error("call not saved", e.message));
     if (event.type === "connect" && r.ok) await this.ownerOn({ id: event.id }).catch((e) => console.error("call not saved", e.message));
     return r;
@@ -307,7 +314,8 @@ export class Call extends DurableObject {
     for (const k of Object.keys(this)) if (!["ctx", "env", "rec", "copying", "gaveUp"].includes(k)) delete this[k];
     await this.ctx.storage.delete("outcome");
     this.prior = h;
-    if (!(await this.start(from, HANDOFF_MINUTES, h.voiceCost))) return "gone";
+    const cap = (await this.keptPlan())?.minutes;
+    if (!(await this.start(from, Math.min(HANDOFF_MINUTES, cap || HANDOFF_MINUTES), h.voiceCost))) return "gone";
     Object.assign(this, { lines: [...(rec.lines || [])], messages: [...(rec.messages || [])], topics: [...(rec.topics || [])] });
     return "ready";
   }
@@ -378,7 +386,9 @@ export class Call extends DurableObject {
     if (this.web || this.over || !this.answered || this.listening || this.leaving) return null;
     return { from: this.from, to: (await this.record()).to, name: this.messages.at(-1)?.name || null };
   }
-  takeRinging(until) { this.ringingUntil = until; } // your cell is ringing for this call, or 0
+  takeRinging(until, leg) { this.ringingUntil = until; this.ringingLeg = leg; } // your cell is ringing for this call, or 0
+  // The call to your cell, once. After this nobody else ends it. Null if you already have the caller.
+  endRinging() { const leg = !this.taken && this.ringingUntil > Date.now() && this.ringingLeg; this.takeRinging(0); return leg || null; }
   taking(yes) { this.taken = yes; } // the caller is being moved to you
 
   begin(from) {
@@ -480,7 +490,9 @@ export class Call extends DurableObject {
   hungUp() {
     if (this.web && this.over) return this.ctx.waitUntil(leave(this, "done"));
     if (this.web) this.left = true; // nobody is there to ring him for
-    this.finish("done");
+    // Twilio says "stop" when a caller hangs up. Without it, only the audio connection went, and they may still be
+    // there. Then Twilio asks /after what to do, and his cell rings.
+    this.finish(this.web ? "done" : this.leaving || "dropped");
   }
   // For webring.js and signin.js.
   tellScreens(message) { return screens.tell(this.ctx, message); }
@@ -563,7 +575,7 @@ export class Call extends DurableObject {
     const r = await dialVoice(this.env, this.ctx);
     const g = r.webSocket, chosen = await setup, plan = (this.plan = this.prior ? handedPlan(chosen) : chosen);
     // The rule was only found now, so its shorter time limit is too.
-    if (!this.prior && plan.minutes < this.minutes) {
+    if (plan.minutes < this.minutes) {
       this.minutes = plan.minutes;
       if (this.answered && !this.over) this.limit();
     }
@@ -767,7 +779,7 @@ export class Call extends DurableObject {
       try { this.gemini?.close(1000, "done"); } catch {}
       const now = Date.now(), since = (t) => Math.round((now - t) / 1000);
       const paidSeconds = Math.ceil((now - this.began) / 1000), before = this.prior || {}; // what an earlier turn on this call used
-      this.keep({ endedAt: now, paidSeconds: (before.paidSeconds || 0) + paidSeconds, voiceCost: (before.voiceCost || 0) + (this.ready ? Math.round(this.voiceCost || guessedCost(paidSeconds)) : 0), ...(this.answered && { assistantEnded: this.taken ? "transfer" : how === "collect" || how === "limit" ? "done" : how, assistantSeconds: (before.assistantSeconds || 0) + since(this.answered), ...(this.refused && { outcome: "assistant" }) }) });
+      this.keep({ endedAt: now, paidSeconds: (before.paidSeconds || 0) + paidSeconds, voiceCost: (before.voiceCost || 0) + (this.ready ? Math.round(this.voiceCost || guessedCost(paidSeconds)) : 0), ...(this.answered && { assistantEnded: this.taken ? "transfer" : ["collect", "limit", "dropped"].includes(how) ? "done" : how, assistantSeconds: (before.assistantSeconds || 0) + since(this.answered), ...(this.refused && { outcome: "assistant" }) }) });
       if (this.web) await afterAssistant(this, this.left ? "done" : how).catch((e) => console.error("after the assistant", e.message));
       if (this.answered) await this.report(how);
     })());
@@ -778,7 +790,7 @@ export class Call extends DurableObject {
     const secs = Math.round((Date.now() - this.answered) / 1000), urgent = this.messages.some((m) => m.urgent);
     const body = [
       ...written(this.messages),
-      `Caller ID: ${this.web ? "none, called from your website" : this.from || "unknown"}\nLength: ${Math.floor(secs / 60)}m ${secs % 60}s\nEnded: ${this.taken ? "you took over the call" : { done: "normally", transfer: `asked for you, so it rang your ${this.web ? "open Front Desk screens" : "cell"}`, failed: `assistant had a problem${this.web ? "" : ", so it rang your cell"}`, collect: "collect call, not accepted", limit: "collect call, not accepted: your limit is used up, or couldn't be checked" }[how]}${gaps.length ? `\nReply delay: ${sec(gaps[gaps.length >> 1])} typical, ${sec(gaps.at(-1))} slowest (add about half a second for the phone network)` : ""}`,
+      `Caller ID: ${this.web ? "none, called from your website" : this.from || "unknown"}\nLength: ${Math.floor(secs / 60)}m ${secs % 60}s\nEnded: ${this.taken ? "you took over the call" : { done: "normally", transfer: `asked for you, so it rang your ${this.web ? "open Front Desk screens" : "cell"}`, failed: `assistant had a problem${this.web ? "" : ", so it rang your cell"}`, dropped: "the audio connection dropped. If they were still there, it rang your cell", collect: "collect call, not accepted", limit: "collect call, not accepted: your limit is used up, or couldn't be checked" }[how]}${gaps.length ? `\nReply delay: ${sec(gaps[gaps.length >> 1])} typical, ${sec(gaps.at(-1))} slowest (add about half a second for the phone network)` : ""}`,
       "TRANSCRIPT\n" + (spoken(this.lines) || "(nothing said)"),
     ].join("\n\n");
     const who = this.messages[0]?.name || (this.web ? "a website visitor" : this.from) || "unknown caller";

@@ -103,7 +103,7 @@ async function call(kind, { hangup, key, keyOnMark } = {}) {
   let n = 0; const tick = setInterval(() => w.readyState === 1 && w.send(JSON.stringify({ event: "media", media: { track: "inbound", payload: Buffer.alloc(160, kind === "slow" && n++ < 9 ? 0x20 : 0xff).toString("base64") } })), 20);
   w.on("message", (d) => { const m = JSON.parse(d); if (m.event === "media") { got.first ??= Date.now() - t0; got.media++; got.bytes += Buffer.from(m.media.payload, "base64").length; got.sid = m.streamSid; } if (m.event === "clear") got.clear++; if (m.event === "mark") w.send(keyOnMark ? dtmf(keyOnMark) : JSON.stringify({ event: "mark", mark: m.mark })); });
   if (key) setTimeout(() => w.send(dtmf(key)), 900);
-  if (hangup) setTimeout(() => w.close(), hangup === true ? 900 : hangup);
+  if (hangup) setTimeout(() => { w.send(JSON.stringify({ event: "stop", streamSid: "MZ1" })); w.close(); }, hangup === true ? 900 : hangup);
   const guard = setTimeout(() => w.terminate(), 15000);
   await new Promise((r) => w.on("close", r)); clearTimeout(guard); clearInterval(tick); got.ms = Date.now() - t0;
   const after = await post("/after", p); await wait(400);

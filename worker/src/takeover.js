@@ -17,8 +17,9 @@ const OVER = "The assistant is off that call now.";
 
 const callOf = (env, sid) => env.CALL.get(env.CALL.idFromName(sid));
 
-// Asks Twilio for something. True if it did it, false if it clearly didn't, undefined if there's no telling.
-export async function twilioApi(env, path, form) {
+// Asks Twilio for something. True if it did it (or the new call's id, with `made`), false if it clearly didn't,
+// undefined if there's no telling.
+export async function twilioApi(env, path, form, made) {
   try {
     const r = await fetch(`${env.TWILIO_URL || "https://api.twilio.com"}/2010-04-01/Accounts/${env.TWILIO_ACCOUNT_SID}/${path}`, {
       method: "POST",
@@ -26,7 +27,7 @@ export async function twilioApi(env, path, form) {
       body: new URLSearchParams(form),
       signal: AbortSignal.timeout(8000),
     });
-    if (r.ok) return true;
+    if (r.ok) return (made && (await r.json().catch(() => null))?.sid) || true;
     console.error("move call", r.status);
     if (r.status < 500) return false;
   } catch (e) { console.error("move call", e.message); }
@@ -41,14 +42,26 @@ export async function takeOverApi(env, sid, origin) {
   if (why) return [409, { error: REFUSED[why] }];
   await call.takeRinging(until);
   const base = env.PUBLIC_URL || origin, q = `c=${sid}&id=${id}&n=${n}`;
-  const placed = await twilioApi(env, "Calls.json", { To: env.OWNER_CELL, From: on.to, Url: `${base}/takeover?${q}`, StatusCallback: `${base}/takeover/status?${q}`, Timeout: "15", TimeLimit: String(CALLBACK_MINUTES * 60) });
-  if (placed) return [200, { ringing: true }];
+  const placed = await twilioApi(env, "Calls.json", { To: env.OWNER_CELL, From: on.to, Url: `${base}/takeover?${q}`, StatusCallback: `${base}/takeover/status?${q}`, Timeout: "15", TimeLimit: String(CALLBACK_MINUTES * 60) }, true);
+  if (placed) {
+    await call.takeRinging(until, placed === true ? null : placed);
+    if (await call.takeable()) return [200, { ringing: true }];
+    await stopTakeOver(env, call); // the assistant let go while Twilio was being asked
+    return [409, { error: OVER }];
+  }
   if (placed === false) {
     await line(env, "endTakeover", id, 0);
     await call.takeRinging(0);
     return [502, { error: "Twilio wouldn't ring your cell. The assistant still has the call." }];
   }
   return [502, { error: "Couldn't tell if your cell is ringing. The assistant still has the call." }];
+}
+
+// Stops his cell ringing for a take over, because the caller is about to ring it another way. "completed" ends a
+// call that is still ringing too. Twilio then reports it to /takeover/status, which gives the money back.
+export async function stopTakeOver(env, call) {
+  const leg = await call.endRinging();
+  if (leg) await twilioApi(env, `Calls/${leg}.json`, { Status: "completed" });
 }
 
 // Twilio's requests during a take-over. index.js has already checked the signature.
