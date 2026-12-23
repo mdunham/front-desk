@@ -36,10 +36,23 @@ export async function twilioApi(env, path, form, made) {
 // Matthew pressed "Take over". Only reached with a signed-in session.
 export async function takeOverApi(env, sid, origin) {
   if (!(env.TWILIO_ACCOUNT_SID && env.TWILIO_API_KEY_SID && env.TWILIO_API_KEY_SECRET && env.OWNER_CELL)) return [503, { error: "Taking over isn't set up yet." }];
-  const call = callOf(env, sid), on = await call.takeable();
+  const call = callOf(env, sid), on = await call.startTaking();
   if (!on) return [409, { error: "The assistant can't hand over this call now." }];
-  const { id, n, until, why } = await line(env, "startTakeover", sid);
-  if (why) return [409, { error: REFUSED[why] }];
+  if (on.busy) return [409, { error: REFUSED.busy }];
+  let started;
+  try { started = await line(env, "startTakeover", sid); }
+  catch (e) { await call.takeRinging(0); throw e; }
+  const { id, n, until, why } = started;
+  if (why) {
+    await call.takeRinging(0);
+    return [409, { error: REFUSED[why] }];
+  }
+  // The assistant let go while the money was being set aside, so nothing rings.
+  if (!(await call.takeable())) {
+    await line(env, "endTakeover", id, 0);
+    await call.takeRinging(0);
+    return [409, { error: OVER }];
+  }
   await call.takeRinging(until);
   const base = env.PUBLIC_URL || origin, q = `c=${sid}&id=${id}&n=${n}`;
   const placed = await twilioApi(env, "Calls.json", { To: env.OWNER_CELL, From: on.to, Url: `${base}/takeover?${q}`, StatusCallback: `${base}/takeover/status?${q}`, Timeout: "15", TimeLimit: String(CALLBACK_MINUTES * 60) }, true);
@@ -84,7 +97,7 @@ export async function takeOverTwiml(env, url, params, { twiml, xml, voicemail })
     return twiml("");
   }
   if (path === "/takeover/ended") {
-    const joined = params.get("DialBridged") === "true" || params.get("DialCallStatus") === "completed";
+    const bridged = params.get("DialBridged"), joined = bridged ? bridged === "true" : params.get("DialCallStatus") === "completed";
     const gone = params.get("CallStatus") === "completed";
     // Matthew handed the caller to the assistant, which ended this Dial.
     if (!gone && (await call.handed())) {

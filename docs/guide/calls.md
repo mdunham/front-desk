@@ -122,6 +122,8 @@ From a number that isn't listed, a recording that says "collect call" and "press
 
 ## Taking over, handing off, calling back
 
+If Matthew presses 1 and his phone drops before Twilio has joined the two, he never had the caller. So the call goes on to what was next: the assistant, or voicemail.
+
 **Take over** (`takeover.js`). Matthew taps the button and his cell rings. The assistant keeps talking until he presses 1, so a mistaken tap changes nothing for the caller. Then his call waits in a Twilio queue, the caller is moved into the same queue, and Twilio joins them. If the caller presses 0 or asks for him while his cell is still ringing for this, that ring is stopped and his cell rings once more with the caller on the line. If Twilio can't stop it, the caller hears "One moment" for up to about 30 seconds while it rings out, so it never rings twice at once. If he drops off before they are joined, the caller gets voicemail. Once they have talked, the call ends when either side goes, like any phone call: Twilio reports a lost signal and a hang-up the same way, so nobody is asked for a voicemail after a finished call.
 
 **Hand off** (`handoff.js`). The other direction: Matthew is on a call and gives it to the assistant to take a message, for up to 3 minutes, or less if a caller rule sets a shorter limit. Messages from earlier in the call are kept, even if the call's object restarts in between. The server marks the call and sets the money aside, and only then moves the caller. If Twilio refuses, Matthew still has the call. It works for calls that came in, not ones he placed with Call back.

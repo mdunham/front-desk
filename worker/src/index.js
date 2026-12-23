@@ -123,7 +123,12 @@ export default {
     };
     // Trouble with the settings never holds up a caller either. It just means no paid assistant time.
     const ask = async (method, ...args) => {
-      const r = await within(2000, line(env, method, ...args)).catch((e) => console.error("settings", e.message)) || {};
+      const asked = line(env, method, ...args);
+      const r = await within(2000, asked).catch((e) => {
+        console.error("settings", e.message);
+        // Assistant time that is set aside after the caller was sent on is given back.
+        if (method === "claim") ctx.waitUntil(asked.then((late) => late.minutes && call().giveUp()).catch((x) => console.error("give up", x.message)));
+      }) || {};
       if (r.tell) ctx.waitUntil(email(env, ...pausedEmail(env, r.why)).catch((e) => console.error("email", e.message)));
       return r;
     };
@@ -131,6 +136,12 @@ export default {
     // Whether the caller is blocked or the line is off. Asked twice, because without it nothing may ring.
     const arrive = async () => { const r = await ask("arrive", from, to); return "blocked" in r ? r : ask("arrive", from, to); };
     const gone = () => p.get("CallStatus") === "completed";
+    // He pressed 1, but his phone dropped before Twilio joined the two. The caller is still waiting, so nobody has them.
+    const dropped = async (next) => {
+      if (gone() || p.get("DialBridged") !== "false") return;
+      const { ring } = await referee(env, sid, { type: "lost", next });
+      if (ring && !ring.owner) await save({ outcome: "missed", ownerAt: undefined });
+    };
     const dialed = () => ({ endedAt: Date.now(), ownerSeconds: +p.get("DialCallDuration") || 0 });
 
     const call = () => env.CALL.get(env.CALL.idFromName(sid));
@@ -204,6 +215,7 @@ export default {
     }
     if (url.pathname === "/voice" || url.pathname === "/ai") {
       if (url.pathname === "/ai") {
+        await dropped("assistant");
         const { ring } = await referee(env, sid, { type: "timeout", next: "assistant" });
         // Matthew took it, or the caller left while it rang: no assistant, and nothing to pay for.
         if (ring?.owner || ring?.state === "gone" || gone()) {
@@ -241,6 +253,7 @@ export default {
       return twiml(await ringCell(how === "transfer" ? "Connecting you now." : "Sorry, I'm having trouble. Let me ring Matthew."));
     }
     if (url.pathname === "/dialed") {
+      await dropped("voicemail");
       const { ring } = await referee(env, sid, { type: "timeout", next: "voicemail" }), took = ring?.owner;
       save({ cellLast: +p.get("DialCallDuration") || 0, ...(took ? dialed() : { outcome: "missed" }) }); // they wanted a person and didn't get one
       return twiml(took || ring?.state === "gone" || gone() ? "<Hangup/>" : voicemail());
@@ -392,6 +405,15 @@ export class Call extends DurableObject {
     return { from: this.from, to: (await this.record()).to, name: this.messages.at(-1)?.name || null };
   }
   takeRinging(until, leg) { this.ringingUntil = until; this.ringingLeg = leg; } // your cell is ringing for this call, or 0
+  // A tap on Take over. Marked before anything else is asked, so a caller who presses 0 meanwhile waits for this
+  // ring to stop, and doesn't start a second one. Null if the assistant can't hand the call over, or it's ringing.
+  async startTaking() {
+    const on = await this.takeable();
+    if (!on || this.over || this.leaving) return null;
+    if (this.ringingNow()) return { busy: true };
+    this.takeRinging(Date.now() + 30e3);
+    return on;
+  }
   // The call ringing your cell, with no `leg` until Twilio has said which it is. Null if nothing rings, or you have the caller.
   ringingNow() { return !this.taken && this.ringingUntil > Date.now() ? { leg: this.ringingLeg } : null; }
   taking(yes) { this.taken = yes; } // the caller is being moved to you

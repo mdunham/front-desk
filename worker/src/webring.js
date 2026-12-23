@@ -92,7 +92,9 @@ export async function passOn(call, by, round) {
 // "ready", or why not: "busy", "away" or "trouble".
 export async function startAssistant(call) {
   const { id, from } = await call.record();
-  const room = await soon(line(call.env, "webClaim", id, from), { why: "trouble" });
+  const asked = line(call.env, "webClaim", id, from), room = await soon(asked, { why: "trouble" });
+  // Time that is set aside after the visitor was turned away is given back.
+  if (room.why === "trouble") call.ctx.waitUntil(asked.then((late) => late.minutes && Promise.all([call.giveUp(), line(call.env, "webOver", id)])).catch((e) => console.error("give up", e.message)));
   if (room.tell) call.ctx.waitUntil(call.email(...pausedEmail(call.env, room.why)).catch((e) => console.error("email", e.message)));
   if (!room.minutes) return ["busy", "trouble"].includes(room.why) ? room.why : "away";
   try { return (await call.warm(from, room.minutes)) === "ready" ? "ready" : "away"; }
